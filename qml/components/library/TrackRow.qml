@@ -4,6 +4,7 @@ import QtQuick.Controls.impl
 import Velo.Backend as Backend
 import "../../theme"
 import ".."
+import "../mix"
 import "../flight"
 import "../../nav"
 
@@ -27,6 +28,12 @@ FocusScope {
     property real numberWidth: Theme.space.xxxl
     // F3: column widths, computed once per page width by TrackListPage (0 hides a column).
     property real titleWidth: 0
+    property bool narrowAnalysis: false
+    property bool showAnalysis: false
+    property int trackBpm: 0
+    property string trackTone: ""
+    property Item transitionControl: null
+    property real transitionSpace: 0
     property real albumWidth: 0
     property real addedWidth: 0
     // F4 "Ver como: Compacta": no artwork, title and artist on one line, shorter row.
@@ -37,7 +44,7 @@ FocusScope {
     readonly property TrackMenu contextMenu: sharedMenu ? sharedMenu : (ownMenu.item as TrackMenu)
     signal addToPlaylistRequested(string uri)
     signal selected(int rowIndex)
-    implicitHeight: compact ? Theme.trackList.compactRow : Theme.size.trackRow
+    implicitHeight: (compact ? Theme.trackList.compactRow : Theme.size.trackRow) + transitionSpace
     activeFocusOnTab: true
     // Mouse focus keeps keyboard actions available without showing the focus ring.
     property bool mouseFocus: false
@@ -69,7 +76,11 @@ FocusScope {
         function onError() { row.pending = false }
     }
     function focusFirst(reason) { mouseFocus = false; more.focus = false; forceActiveFocus(reason) }
-    function focusLast() { more.forceActiveFocus(Qt.BacktabFocusReason) }
+    function focusMore() { more.forceActiveFocus(Qt.BacktabFocusReason) }
+    function focusLast() {
+        if (transitionControl) transitionControl.forceActiveFocus(Qt.BacktabFocusReason)
+        else focusMore()
+    }
     function openMenu() {
         if (!sharedMenu) ownMenu.active = true
         contextMenu.openFor(row, width - contextMenu.width, height)
@@ -96,6 +107,11 @@ FocusScope {
         } else if (ListView.view) {
             const backwards = event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))
             const forwards = event.key === Qt.Key_Tab && !backwards
+            if (forwards && more.activeFocus && transitionControl) {
+                transitionControl.forceActiveFocus(Qt.TabFocusReason)
+                event.accepted = true
+                return
+            }
             if (forwards && !more.activeFocus) {
                 more.forceActiveFocus(Qt.TabFocusReason)
                 event.accepted = true
@@ -128,6 +144,7 @@ FocusScope {
     readonly property bool surfaceShown: pointer.containsMouse || activeFocus
     Rectangle {
         anchors.fill: parent
+        anchors.bottomMargin: row.transitionSpace
         radius: Theme.radius.md
         color: row.activeFocus ? Theme.accentSoft : Theme.surface2
         opacity: row.surfaceShown ? 1 : 0
@@ -142,6 +159,7 @@ FocusScope {
     Rectangle {
         objectName: "trackPressLayer"
         anchors.fill: parent
+        anchors.bottomMargin: row.transitionSpace
         radius: Theme.radius.md
         color: Theme.surface3
         opacity: pointer.pressed || numberHit.pressed ? 1 : 0
@@ -166,6 +184,7 @@ FocusScope {
     MouseArea {
         id: pointer
         anchors.fill: parent
+        anchors.bottomMargin: row.transitionSpace
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: mouse => {
@@ -178,7 +197,7 @@ FocusScope {
     Row {
         anchors.fill: parent
         anchors.topMargin: Theme.space.sm
-        anchors.bottomMargin: Theme.space.sm
+        anchors.bottomMargin: Theme.space.sm + row.transitionSpace
         anchors.leftMargin: Theme.trackList.rowInset
         anchors.rightMargin: Theme.trackList.rowInset
         spacing: Theme.space.md
@@ -264,7 +283,7 @@ FocusScope {
                 }
             }
         }
-        LibraryArtwork {
+        MixCover {
             id: rowArt
             objectName: "trackRowArt"
             visible: !row.compact
@@ -342,6 +361,20 @@ FocusScope {
             }
         }
         LibraryLabel {
+            visible: row.showAnalysis
+            width: Theme.m3c.bpmWidth
+            anchors.verticalCenter: parent.verticalCenter
+            text: row.trackBpm > 0 ? row.trackBpm : "—"
+            font.features: Theme.tabularFeatures
+            color: Theme.textSecondary
+        }
+        CamelotBadge {
+            visible: row.showAnalysis
+            width: Theme.m3c.toneWidth
+            anchors.verticalCenter: parent.verticalCenter
+            tone: row.trackTone
+        }
+        LibraryLabel {
             id: albumLabel
             width: row.albumWidth
             visible: width > 0
@@ -363,6 +396,7 @@ FocusScope {
         // focused (opacity, no relayout). Mouse only: the row's menu has the same action for
         // the keyboard, so the row keeps two Tab stops (row and "…").
         Item {
+            visible: !row.narrowAnalysis
             width: Theme.icon.sm
             height: Theme.size.iconButton
             anchors.verticalCenter: parent.verticalCenter
@@ -388,6 +422,7 @@ FocusScope {
         }
         LibraryLabel {
             id: duration
+            visible: !row.narrowAnalysis
             width: Theme.trackList.durationWidth
             anchors.verticalCenter: parent.verticalCenter
             text: qsTr("%1:%2").arg(Math.floor(row.durationMs / 60000)).arg(("0" + Math.floor(row.durationMs / 1000) % 60).slice(-2))

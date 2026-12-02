@@ -1184,4 +1184,14 @@ QtObject {
         readonly property real pinnedHeight: theme.px(48)
         readonly property real swipe: theme.px(72)
     }
+    // M3c
+    readonly property QtObject m3c: QtObject {
+        readonly property int panelWidth: theme.px(452)
+        readonly property int bpmWidth: theme.px(36)
+        readonly property int toneWidth: theme.px(39)
+        readonly property color volume: theme.dark ? "#82cfff" : "#125981"
+        readonly property color eq: theme.dark ? "#ffd48d" : "#764900"
+        readonly property color filter: theme.dark ? "#ffadd6" : "#89285e"
+        readonly property color loopInk: theme.dark ? "#ffb198" : "#863c22"
+    }
 }

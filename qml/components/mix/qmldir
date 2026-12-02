@@ -1,1 +1,6 @@
 MixEditor 1.0 MixEditor.qml
+CamelotBadge 1.0 CamelotBadge.qml
+MixGraph 1.0 MixGraph.qml
+MixPairChip 1.0 MixPairChip.qml
+MixPlayButton 1.0 MixPlayButton.qml
+MixCover 1.0 MixCover.qml

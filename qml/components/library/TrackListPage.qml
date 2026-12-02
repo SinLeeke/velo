@@ -1,4 +1,7 @@
 import QtQuick
+import QtQml.Models
+import QtQuick.Shapes
+import "../mix/recipes.js" as Recipes
 import "../motion"
 import QtQuick.Controls.Basic
 import QtQuick.Controls.impl
@@ -81,20 +84,65 @@ Item {
         active: false
         sourceComponent: MediaMenu { uri: page.listUri; owned: page.ownPlaylist; mediaTitle: Backend.Library.currentTitle }
     }
-    // M2: the transition editor, built on first use; it grows out of «Transiciones».
+    readonly property bool mixingList: transitionsEditable && Backend.Library.mixCurrent
+    readonly property bool editing: mixEditor.item !== null && mixEditor.item.opened
+    property int recipeRevision: 0
+    property int orderRevision: 0
+    property int editingIndex: -1
+    DelegateModel { id: lookup; model: page.mixingList ? Backend.Library.tracks : null; delegate: Item {} }
+    function neighbor(index) {
+        if (!mixingList || index < 0 || index >= lookup.items.count) return null
+        return lookup.items.get(index).model
+    }
+    function snapshot(row) {
+        return { uri:row.uri, title:row.title, artist:row.artist, imageUrl:row.imageUrl, durationMs:row.durationMs }
+    }
+    function focusPair(index) {
+        if (index < 0 || index >= tracks.count - 1) return
+        tracks.currentIndex = index
+        tracks.positionViewAtIndex(index,ListView.Contain)
+        tracks.forceLayout()
+        const row = tracks.itemAtIndex(index)
+        if (row && row.transitionControl) row.transitionControl.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function closeEditor() { if (editing) mixEditor.item.close() }
+    function orderChanged() { ++orderRevision; editingIndex = -1; closeEditor() }
+    Connections {
+        target: page.mixingList ? Backend.Library.tracks : null
+        function onModelReset() { page.orderChanged() }
+        function onRowsMoved() { page.orderChanged() }
+        function onRowsRemoved() { page.orderChanged() }
+        function onRowsInserted(parent, first, last) {
+            if (page.editing && first <= page.editingIndex + 1) page.orderChanged()
+            else ++page.orderRevision
+        }
+        function onLayoutChanged() { page.orderChanged() }
+    }
     Loader {
         id: mixEditor
+        z: 4
+        anchors.fill: parent
         active: false
-        sourceComponent: MixEditor {}
+        // The host supplies the page geometry without resizing the editor itself.
+        sourceComponent: Item {
+            readonly property alias opened: editor.opened
+            function close() { editor.close() }
+            function editPair(list,a,b) { editor.editPair(list,a,b) }
+            MixEditor {
+                id: editor
+                onDismissed: {
+                    if (page.mixingList && page.visible) page.focusPair(page.editingIndex)
+                    page.editingIndex = -1
+                }
+            }
+        }
     }
-    function openMixEditor(anchor) {
-        mixEditor.active = true
-        const editor = mixEditor.item as MixEditor
-        if (editor.visible) editor.close()
-        else editor.openFrom(anchor, page.playlistId)
+    onPlaylistIdChanged: closeEditor()
+    onVisibleChanged: if (!visible) closeEditor()
+    onMixingListChanged: {
+        if (mixingList) Backend.Library.requestAnalysis()
+        else closeEditor()
     }
-    onPlaylistIdChanged: if (mixEditor.item) mixEditor.item.close()
-    onVisibleChanged: if (!visible && mixEditor.item) mixEditor.item.close()
     function openListMenu(anchor) {
         listMenu.active = true
         const menu = listMenu.item as MediaMenu
@@ -121,11 +169,14 @@ Item {
     property bool searchOpen: false
     readonly property real rowWidth: tracks.width - Theme.space.sm
     readonly property real artWidth: compact ? 0 : Theme.trackList.rowArt
+    readonly property bool narrowMix: mixingList && rowWidth < Theme.px(480)
     readonly property bool showAlbum: kind !== "album" && rowWidth >= Theme.trackList.albumMinRowWidth
     readonly property bool showAdded: datedList && rowWidth >= Theme.trackList.addedMinRowWidth
     readonly property real addedWidth: showAdded ? Theme.trackList.addedWidth : 0
     readonly property real flexWidth: rowWidth - 2 * Theme.trackList.rowInset - numberWidth
         - (compact ? 0 : artWidth + Theme.space.md) - (showAdded ? addedWidth + Theme.space.md : 0)
+        - (mixingList ? Theme.m3c.bpmWidth + Theme.m3c.toneWidth + 2 * Theme.space.md : 0)
+        + (narrowMix ? Theme.trackList.durationWidth + Theme.icon.sm + 2 * Theme.space.md : 0)
         - Theme.trackList.trailingWidth - 4 * Theme.space.md
     readonly property real albumWidth: showAlbum ? Math.round(flexWidth * Theme.trackList.albumShare) : 0
     readonly property real titleWidth: Math.max(0, flexWidth - (showAlbum ? albumWidth + Theme.space.md : 0))
@@ -157,6 +208,50 @@ Item {
         font.features: Theme.tabularFeatures
     }
 
+    component ListMeta: Row {
+        width: parent ? parent.width : 0
+        LibraryLabel {
+            id: ownerLink
+            objectName: parent && parent.visible ? "listOwnerLink" : ""
+            visible: page.ownerLinked
+            width: Math.min(implicitWidth, parent.width / 2)
+            text: Backend.Library.currentSubtitle
+            font.weight: Theme.type.semibold
+            font.underline: ownerArea.containsMouse || activeFocus
+            activeFocusOnTab: visible
+            Accessible.role: Accessible.Link
+            Accessible.name: qsTr("Ver el perfil de %1").arg(text)
+            Accessible.onPressAction: page.profileRequested(Backend.Library.currentOwnerId)
+            Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
+            Keys.onReturnPressed: page.profileRequested(Backend.Library.currentOwnerId)
+            Keys.onSpacePressed: page.profileRequested(Backend.Library.currentOwnerId)
+            // P3-7: a visible focus ring around the link, not only the underline.
+            Rectangle {
+                anchors.fill: parent
+                anchors.margins: -Theme.space.xxs
+                visible: ownerLink.activeFocus
+                radius: Theme.radius.xs
+                color: Theme.library.clearPaint
+                border.width: Theme.stroke.focus
+                border.color: Theme.focusRing
+            }
+            MouseArea {
+                id: ownerArea
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.PointingHandCursor
+                onClicked: page.profileRequested(Backend.Library.currentOwnerId)
+            }
+        }
+        LibraryLabel {
+            objectName: parent && parent.visible ? "listSummary" : ""
+            width: parent.width - (ownerLink.visible ? ownerLink.width : 0)
+            text: page.ownerLinked && page.summary !== "" ? qsTr(" · %1").arg(page.summary) : page.summary
+            color: Theme.textSecondary
+            wrapMode: Text.Wrap
+        }
+    }
+
     function resetResults() {
         requestedAtCount = -1
         tracks.currentIndex = -1
@@ -185,6 +280,7 @@ Item {
     }
     Connections {
         target: Backend.Player
+        function onTransitionsChanged(id) { if (id === page.playlistId) ++page.recipeRevision }
         function onError(message) {
             if (page.visible && Backend.Library.loading && !page.searchResults) page.localLoadError = message
         }
@@ -194,6 +290,7 @@ Item {
         SmoothWheel { parent: tracks }
         objectName: "libraryTracks"
         anchors.fill: parent
+        anchors.rightMargin: page.editing && page.width >= Theme.px(960) ? Theme.m3c.panelWidth : 0
         clip: true
         reuseItems: true
         model: Backend.Library.currentListable ? Backend.Library.tracks : null
@@ -229,74 +326,82 @@ Item {
         onHeightChanged: Qt.callLater(page.fetchNearEnd)
         keyNavigationEnabled: true
         header: Column {
+            readonly property real pinAt: hero.height
             width: tracks.width - Theme.space.sm
             spacing: Theme.space.xl
-            LibraryPageHeader {
+            Item {
+                id: hero
                 visible: !page.searchResults
                 width: parent.width
-                kindLabel: page.kindLabel
-                title: Backend.Library.currentTitle
-                titleObjectName: "listTitle"
-                artSource: Backend.Library.currentImageUrl
-                likedArt: page.listKind === "liked"
-                // "Juan · 48 canciones, 2 h 31 min": the owner is a link to the profile,
-                // underlined on hover / keyboard focus, as in Spotify.
-                meta: [
-                    Row {
-                        width: parent ? parent.width : 0
-                        LibraryLabel {
-                            id: ownerLink
-                            objectName: "listOwnerLink"
-                            visible: page.ownerLinked
-                            width: Math.min(implicitWidth, parent.width / 2)
-                            text: Backend.Library.currentSubtitle
-                            font.weight: Theme.type.semibold
-                            font.underline: ownerArea.containsMouse || activeFocus
-                            activeFocusOnTab: visible
-                            Accessible.role: Accessible.Link
-                            Accessible.name: qsTr("Ver el perfil de %1").arg(text)
-                            Accessible.onPressAction: page.profileRequested(Backend.Library.currentOwnerId)
-                            Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
-                            Keys.onReturnPressed: page.profileRequested(Backend.Library.currentOwnerId)
-                            Keys.onSpacePressed: page.profileRequested(Backend.Library.currentOwnerId)
-                            // P3-7: a visible focus ring around the link, not only the underline.
-                            Rectangle {
-                                anchors.fill: parent
-                                anchors.margins: -Theme.space.xxs
-                                visible: ownerLink.activeFocus
-                                radius: Theme.radius.xs
-                                color: Theme.library.clearPaint
-                                border.width: Theme.stroke.focus
-                                border.color: Theme.focusRing
-                            }
-                            MouseArea {
-                                id: ownerArea
-                                anchors.fill: parent
-                                hoverEnabled: true
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: page.profileRequested(Backend.Library.currentOwnerId)
-                            }
-                        }
-                        LibraryLabel {
-                            objectName: "listSummary"
-                            width: parent.width - (ownerLink.visible ? ownerLink.width : 0)
-                            text: page.ownerLinked && page.summary !== "" ? qsTr(" · %1").arg(page.summary) : page.summary
-                            color: Theme.textSecondary
-                            wrapMode: Text.Wrap
+                height: page.transitionsEditable ? mixHero.height + 2 * Theme.space.lg : header.height
+                Rectangle {
+                    visible: page.transitionsEditable
+                    anchors.fill: parent
+                    color: Theme.surface1
+                    Image {
+                        anchors.fill: parent; asynchronous: true; fillMode: Image.Stretch
+                        sourceSize: Qt.size(1,1); source: visible ? Backend.Library.currentImageUrl : ""
+                        opacity: Theme.dark ? 0.21 : 0.12
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        gradient: Gradient {
+                            orientation: Gradient.Horizontal
+                            GradientStop { position: 0; color: "transparent" }
+                            GradientStop { position: 1; color: Theme.bg }
                         }
                     }
-                ]
+                }
+                Row {
+                    id: mixHero
+                    visible: page.transitionsEditable
+                    anchors.centerIn: parent
+                    width: parent.width - 2 * Theme.space.lg
+                    spacing: width < Theme.px(460) ? Theme.space.md : Theme.space.xl
+                    MixCover {
+                        id: art
+                        width: mixHero.width < Theme.px(460) ? Theme.px(80) : Theme.library.headerCover
+                        height: width; anchors.verticalCenter: parent.verticalCenter
+                        source: visible ? Backend.Library.currentImageUrl : ""
+                    }
+                    Column {
+                        width: mixHero.width - art.width - mixHero.spacing
+                        anchors.verticalCenter: parent.verticalCenter; spacing: Theme.space.sm
+                        LibraryLabel { text: page.kindLabel; font.pixelSize: Theme.type.caption; color: Theme.textSecondary }
+                        LibraryLabel {
+                            width: parent.width; objectName: mixHero.visible ? "listTitle" : ""
+                            text: Backend.Library.currentTitle; font.weight: Theme.type.bold
+                            readonly property int headingSize: mixHero.width < Theme.px(460) ? Theme.type.lyric : Theme.type.hero
+                            font.pixelSize: headingSize
+                            font.letterSpacing: Theme.type.tracking(headingSize)
+                            wrapMode: Text.Wrap; maximumLineCount: 2
+                            Accessible.role: Accessible.Heading
+                        }
+                        ListMeta {}
+                    }
+                }
+                LibraryPageHeader {
+                    id: header
+                    visible: !page.transitionsEditable
+                    anchors.centerIn: parent
+                    width: parent.width
+                    kindLabel: page.kindLabel
+                    title: Backend.Library.currentTitle
+                    titleObjectName: visible ? "listTitle" : ""
+                    artSource: visible ? Backend.Library.currentImageUrl : ""
+                    likedArt: page.listKind === "liked"
+                    meta: [ListMeta {}]
+                }
             }
             Item {
                 id: actions
                 width: parent.width
                 // Very narrow page (minimum window with the queue docked): tools drop to a
                 // second line instead of covering the play buttons.
-                readonly property real buttonRun: 2 * Theme.library.cardWidth + Theme.space.lg
-                    + (page.canSave ? Theme.size.titleBar + Theme.space.lg : 0)
-                    + (page.listUri !== "" && !page.searchResults ? Theme.size.titleBar + Theme.space.lg : 0)
-                    + (page.mixable ? Theme.size.titleBar + Theme.space.lg : 0)
-                    + (page.transitionsEditable ? transitionsButton.implicitWidth + Theme.space.lg : 0)
+                readonly property real buttonRun: playButton.width + shuffleButton.width + Theme.space.md
+                    + (page.canSave ? Theme.size.titleBar + Theme.space.md : 0)
+                    + (page.listUri !== "" && !page.searchResults ? Theme.size.titleBar + Theme.space.md : 0)
+                    + (page.mixable ? mixButton.width + Theme.space.md : 0)
                 readonly property bool stacked: page.listTools
                     && width < buttonRun + Theme.space.lg + 2 * Theme.size.iconButton + tools.spacing
                 height: playButtons.height + (stacked ? Theme.size.titleBar + Theme.space.sm : 0)
@@ -304,24 +409,18 @@ Item {
                 readonly property bool roomy: width >= Theme.trackList.toolbarRoomyWidth
                 Flow {
                     id: playButtons
-                    width: Math.min(actions.buttonRun, parent.width)
-                    spacing: Theme.space.lg
-                    LibraryButton {
-                        objectName: "playCurrentButton"
-                        width: Theme.library.cardWidth
-                        primary: true
-                        text: qsTr("Reproducir")
-                        iconSource: Qt.resolvedUrl("../../icons/play_arrow_fill.svg")
-                        enabled: Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium)   // starting needs no active session
-                        // v0.9.2: always in order; «Aleatorio» next to it plays shuffled.
-                        onClicked: Backend.Library.playCurrent()
+                    width: Math.min(actions.buttonRun + 1, parent.width)
+                    spacing: Theme.space.md
+                    MixPlayButton {
+                        id: playButton; objectName: "playCurrentButton"
+                        contextUri: page.listKind === "liked" ? "spotify:collection" : page.listUri
                     }
                     // v0.9.2 (user: "un botón de reproducir aleatorio además del normal"): replaces
                     // the M2 shuffle switch. Every press loads the list again with shuffle on, so
                     // the engine draws a new order each time.
                     LibraryButton {
-                        objectName: "shufflePlayButton"
-                        width: Theme.library.cardWidth
+                        id: shuffleButton; objectName: "shufflePlayButton"
+                        height: playButton.height
                         text: qsTr("Aleatorio")
                         iconSource: Qt.resolvedUrl("../../icons/shuffle.svg")
                         enabled: Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium)
@@ -330,32 +429,42 @@ Item {
                     // v0.9.5 Mixear: crossfade between this playlist's songs. A toggle (green when on);
                     // it needs gapless playback in Velo's own engine, otherwise it stays disabled.
                     IconButton {
-                        objectName: "mixButton"
+                        id: mixButton; objectName: "mixButton"
                         visible: page.mixable
-                        width: Theme.size.titleBar
-                        height: Theme.size.titleBar
+                        width: mixWords.implicitWidth + Theme.px(52); height: playButton.height
                         enabled: Backend.Player.mixAvailable
-                        text: !Backend.Player.mixAvailable ? qsTr("Requiere reproducción sin pausas")
-                            : Backend.Library.mixCurrent ? qsTr("Desactivar Mixear") : qsTr("Activar Mixear")
-                        iconSource: Qt.resolvedUrl("../../icons/tune.svg")
-                        iconSize: Theme.icon.lg
+                        text: !enabled ? qsTr("Requiere reproducción sin pausas")
+                            : active ? qsTr("Desactivar Mixear") : qsTr("Activar Mixear")
                         ink: Theme.textSecondary
                         toggle: true
                         active: Backend.Library.mixCurrent
-                        activeFill: hovered ? Theme.surface2 : Theme.library.clearPaint
                         activeInk: Theme.accent
                         onClicked: Backend.Library.toggleMixCurrent()
-                    }
-                    // M2: opens the transition editor of this playlist (one per pair of songs).
-                    LibraryButton {
-                        id: transitionsButton
-                        objectName: "mixTransitionsButton"
-                        visible: page.transitionsEditable
-                        width: implicitWidth
-                        text: qsTr("Transiciones")
-                        iconSource: Qt.resolvedUrl("../../icons/graphic_eq.svg")
-                        enabled: tracks.count > 1
-                        onClicked: page.openMixEditor(transitionsButton)
+                        contentItem: Row {
+                            spacing: Theme.space.sm
+                            leftPadding: Theme.space.md
+                            Shape {
+                                id: waves
+                                width: 22; height: 20; anchors.verticalCenter: parent.verticalCenter
+                                property real phase: mixButton.active ? 1 : 0
+                                Behavior on phase { NumberAnimation { duration: Theme.motion.base; easing.type: Easing.OutCubic } }
+                                ShapePath {
+                                    strokeWidth: 2; strokeColor: mixButton.active ? Theme.accent : Theme.textSecondary
+                                    fillColor: "transparent"; startX: 0; startY: 5
+                                    PathCubic { control1X: 9; control1Y: 5; control2X: 12; control2Y: 4 + 12 * waves.phase; x: 22; y: 4 + 12 * waves.phase }
+                                }
+                                ShapePath {
+                                    strokeWidth: 2; strokeColor: mixButton.active ? Theme.accent : Theme.textSecondary
+                                    fillColor: "transparent"; startX: 0; startY: 16
+                                    PathCubic { control1X: 9; control1Y: 16; control2X: 12; control2Y: 16 - 12 * waves.phase; x: 22; y: 16 - 12 * waves.phase }
+                                }
+                            }
+                            LibraryLabel {
+                                id: mixWords; anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("Mezclar"); color: mixButton.active ? Theme.accent : Theme.text
+                                font.weight: Theme.type.semibold
+                            }
+                        }
                     }
                     // R4 (P2-2): save the album / someone else's playlist, and the list's own menu
                     // (queue, radio, link), as on the artist page.
@@ -550,6 +659,16 @@ Item {
                         font.pixelSize: Theme.type.caption
                     }
                     LibraryLabel {
+                        visible: page.mixingList; width: Theme.m3c.bpmWidth
+                        anchors.verticalCenter: parent.verticalCenter; text: qsTr("BPM")
+                        color: Theme.textSecondary; font.pixelSize: Theme.type.caption
+                    }
+                    LibraryLabel {
+                        visible: page.mixingList; width: Theme.m3c.toneWidth
+                        anchors.verticalCenter: parent.verticalCenter; text: qsTr("Tono")
+                        color: Theme.textSecondary; font.pixelSize: Theme.type.caption
+                    }
+                    LibraryLabel {
                         width: page.albumWidth
                         visible: width > 0
                         anchors.verticalCenter: parent.verticalCenter
@@ -565,8 +684,9 @@ Item {
                         color: Theme.textSecondary
                         font.pixelSize: Theme.type.caption
                     }
-                    Item { width: Theme.icon.sm; height: parent.height }
+                    Item { visible: !page.narrowMix; width: Theme.icon.sm; height: parent.height }
                     Item {
+                        visible: !page.narrowMix
                         width: Theme.trackList.durationWidth
                         height: parent.height
                         IconImage {
@@ -590,6 +710,48 @@ Item {
             }
         }
         delegate: TrackRow {
+            id: track
+            required property int bpm
+            required property string camelotKey
+            narrowAnalysis: page.narrowMix
+            showAnalysis: page.mixingList
+            trackBpm: bpm; trackTone: camelotKey
+            transitionSpace: pairLoader.active ? Theme.mix.connector : 0
+            transitionControl: pairLoader.item
+            Loader {
+                id: pairLoader
+                active: page.mixingList && track.index >= 0 && track.index + 1 < tracks.count
+                anchors.left: parent.left; anchors.bottom: parent.bottom; height: track.transitionSpace
+                sourceComponent: MixPairChip {
+                    id: pair
+                    objectName: "mixPair_" + track.index
+                    readonly property var next: { page.orderRevision; return page.neighbor(track.index + 1) }
+                    readonly property var saved: {
+                        page.recipeRevision
+                        return next ? JSON.parse(Backend.Player.transitionJson(page.playlistId,track.uri,next.uri)) : Recipes.preset("auto")
+                    }
+                    titleA: track.title; titleB: next ? next.title : ""
+                    manual: saved.mode === "manual"; presetName: Recipes.label("preset",saved.preset)
+                    editing: page.editing && page.editingIndex === track.index
+                    stemX: Theme.trackList.rowInset + page.numberWidth + (page.compact ? 0 : Theme.space.md + page.artWidth/2)
+                    stagger: Math.min(track.index,5) * 24
+                    onStep: delta => page.focusPair(track.index + delta)
+                    onPreviousControl: track.focusMore()
+                    onNextRow: {
+                        tracks.currentIndex = track.index + 1
+                        tracks.positionViewAtIndex(tracks.currentIndex,ListView.Contain)
+                        tracks.forceLayout()
+                        if (tracks.currentItem) tracks.currentItem.focusFirst(Qt.TabFocusReason)
+                    }
+                    onClicked: {
+                        if (!next) return
+                        tracks.currentIndex = track.index
+                        page.editingIndex = track.index
+                        mixEditor.active = true
+                        mixEditor.item.editPair(page.playlistId,page.snapshot(track),page.snapshot(next))
+                    }
+                }
+            }
             width: tracks.width - Theme.space.sm
             numberWidth: page.numberWidth
             titleWidth: page.titleWidth
@@ -655,4 +817,32 @@ Item {
             Item { width: parent.width; height: Theme.space.xl }
         }
     }
+    Rectangle {
+        id: compactBar
+        objectName: "mixCompactHeader"
+        opacity: pinned ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.mix.fade } }
+        z: 2; width: tracks.width; height: Theme.p5b.pinnedHeight
+        visible: opacity > 0
+        readonly property bool pinned: page.transitionsEditable && tracks.headerItem !== null
+            && tracks.contentY - tracks.headerItem.y >= tracks.headerItem.pinAt
+            && !tracks.atYBeginning
+        color: Theme.surface1
+        Image {
+            anchors.fill: parent; source: visible ? Backend.Library.currentImageUrl : ""; asynchronous: true
+            sourceSize: Qt.size(1,1); fillMode: Image.Stretch; opacity: 0.14
+        }
+        Row {
+            anchors.fill: parent; leftPadding: Theme.space.md; spacing: Theme.space.md
+            MixCover {
+                anchors.verticalCenter: parent.verticalCenter
+                width: Theme.px(32); height: width; source: Backend.Library.currentImageUrl
+            }
+            LibraryLabel {
+                width: parent.width - Theme.px(72); anchors.verticalCenter: parent.verticalCenter
+                text: Backend.Library.currentTitle; font.weight: Theme.type.bold
+            }
+        }
+    }
+
 }
