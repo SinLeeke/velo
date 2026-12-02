@@ -2359,6 +2359,14 @@ impl PlayerCtl {
                     return api.transfer(&device_id, true).await;
                 }
                 if let Some(engine) = this.env.audio.engine() {
+                    // Pulling playback to Velo itself: Spirc's own transfer, the same path Play
+                    // uses; the Connect transfer request to our own id did not move playback.
+                    if engine.device_id() == device_id {
+                        return engine
+                            .transfer_here()
+                            .and_then(|()| engine.play())
+                            .map_err(|e| VeloError::Other(audio_message(&e)));
+                    }
                     if let Some(cluster) =
                         velo_player::queue::connect_snapshot::cluster_state(engine.session())
                     {

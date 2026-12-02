@@ -53,12 +53,17 @@ Item {
     readonly property bool flightAllowed: hostVisible && windowShown && Theme.interactionAllowed
                                           && !Theme.performanceMode && !Theme.reduceMotion
 
-    // Live target center & scale in layer coordinates (tracks window resizes mid-flight).
-    readonly property rect targetRect: {
-        if (!targetBar || !targetBar.coverTile)
-            return Qt.rect(Theme.space.lg, height - (Theme.size.playerBar + baseSize) / 2, baseSize, baseSize)
-        return targetBar.coverTile.mapToItem(layer, 0, 0, targetBar.coverTile.width, targetBar.coverTile.height)
+    // Target center & scale in layer coordinates. mapToItem() is not reactive, so a binding froze on
+    // the pre-layout position (top-left corner): refresh on every launch and on resize instead.
+    property rect targetRect: Qt.rect(0, 0, baseSize, baseSize)
+    function refreshTarget() {
+        targetRect = (!targetBar || !targetBar.coverTile)
+            ? Qt.rect(Theme.space.lg, height - (Theme.size.playerBar + baseSize) / 2, baseSize, baseSize)
+            : targetBar.coverTile.mapToItem(layer, 0, 0, targetBar.coverTile.width, targetBar.coverTile.height)
     }
+    onWidthChanged: refreshTarget()
+    onHeightChanged: refreshTarget()
+    Component.onCompleted: refreshTarget()
     readonly property point p3: Qt.point(targetRect.x + targetRect.width / 2,
                                          targetRect.y + targetRect.height / 2)
     readonly property real endScale: Math.max(0.2, targetRect.width / baseSize)
@@ -131,6 +136,7 @@ Item {
             return
         }
 
+        refreshTarget()
         const srcRect = sourceItem.mapToItem(layer, 0, 0, sourceItem.width, sourceItem.height)
         if (srcRect.width <= 0 || srcRect.height <= 0)
             return

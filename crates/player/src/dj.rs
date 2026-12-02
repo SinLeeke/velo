@@ -329,11 +329,13 @@ const MAX_HOPS: usize = 9;
 /// Sets recordados entre reinicios (con `MAX_HOPS` siempre queda uno nuevo en la cadena).
 const SEEN_SETS: usize = 8;
 
-/// Identidad musical de un bloque (sus canciones, en orden), estable entre ejecuciones.
+/// Identidad de un bloque entre ejecuciones: su canción de apertura. Spotify reordena o cambia
+/// las canciones que siguen en cada sesión nueva, así que con la lista completa el primer bloque
+/// parecía siempre nuevo y el DJ arrancaba siempre con la misma canción.
 fn set_key(block: &DjBlock) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut hasher = DefaultHasher::new();
-    block.uris().hash(&mut hasher);
+    block.tracks.first().map(|t| t.uri.as_str()).hash(&mut hasher);
     hasher.finish()
 }
 
@@ -2069,6 +2071,15 @@ mod tests {
         let mut block = block_starting_with(uri, "Hola");
         block.next_page_url = next.map(|n| format!("hm://lexicon/{n}"));
         block
+    }
+
+    #[test]
+    fn set_key_is_the_opening_song_so_a_reshuffled_first_block_counts_as_played() {
+        let first = chain_block(A, None);
+        let mut reshuffled = chain_block(A, Some("b"));
+        reshuffled.tracks.push(chain_block(B, None).tracks.remove(0));
+        assert_eq!(set_key(&first), set_key(&reshuffled));
+        assert_ne!(set_key(&first), set_key(&chain_block(B, None)));
     }
 
     #[tokio::test]
