@@ -11,6 +11,8 @@ import "../motion"
 IconButton {
     id: root
     readonly property alias outputPopup: popup
+    // B1bar: the item the panel rises from (the player bar opens it from «Más»).
+    property Item popupAnchor: root
     text: qsTr("Salida de audio del sistema")
     iconSource: Qt.resolvedUrl("../../icons/speaker.svg")
     active: popup.opened
@@ -21,7 +23,8 @@ IconButton {
 
     T.Popup {
         id: popup
-        x: root.width - width
+        parent: root.popupAnchor
+        x: root.popupAnchor.width - width
         y: -height - Theme.space.sm
         width: Theme.panel.devicePopoverWidth
         height: contentItem.implicitHeight + topPadding + bottomPadding
@@ -46,7 +49,7 @@ IconButton {
             list.keyboardNav = false
             list.forceActiveFocus()
         }
-        onClosed: root.forceActiveFocus(Qt.OtherFocusReason)
+        onClosed: root.popupAnchor.forceActiveFocus(Qt.OtherFocusReason)
         background: Rectangle {
             color: Theme.surface1
             radius: Theme.radius.lg

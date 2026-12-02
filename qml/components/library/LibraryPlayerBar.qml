@@ -87,7 +87,7 @@ Rectangle {
                 || y < barGlass.y || y > barGlass.y + barGlass.height))
             return false
         const m = Theme.nowPlayingClicks.barMargin
-        for (const item of [track, transportButtons, seek, actions]) {
+        for (const item of [track, likeButton, transportButtons, seek, actions]) {
             const p = item.mapToItem(bar, 0, 0)
             if (x >= p.x - m && x <= p.x + item.width + m && y >= p.y - m && y <= p.y + item.height + m)
                 return false
@@ -110,8 +110,9 @@ Rectangle {
     Menu {
         id: vizMenu
         objectName: "playerBarVizMenu"
-        // Parented to its button by popup(): pressing the button again toggles it shut.
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+        // B1bar: opened only by a right click on the bar now (its choices also live in «Más»), so
+        // any press outside the menu, the bar included, closes it.
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         transformOrigin: Popup.Bottom
         enter: null
         exit: null
@@ -356,13 +357,54 @@ Rectangle {
         heldArtistColor = liveArtist.color
         burstForUri = Backend.Player.liked ? Backend.Player.trackUri : ""
     }
+    // B1bar: the heart follows the title (as in Spotify); the track button hugs its text, inside a
+    // fixed slot, so the transport never moves when the song changes.
+    readonly property real trackSlotWidth: Math.min(barGlass.width / 3, Theme.size.coverMax + Theme.space.xxl)
+    IconButton {
+        id: likeButton
+        objectName: "playerBarLike"
+        anchors.left: track.right
+        anchors.leftMargin: Theme.space.xs
+        anchors.verticalCenter: barGlass.verticalCenter
+        visible: Backend.Player.hasSession
+        text: Backend.Player.liked ? qsTr("Quitar de Tus me gusta") : qsTr("Añadir a Tus me gusta")
+        iconSource: Backend.Player.liked ? Qt.resolvedUrl("../../icons/favorite_fill.svg") : Qt.resolvedUrl("../../icons/favorite.svg")
+        ink: Backend.Player.liked ? Theme.accent : Theme.text
+        enabled: Backend.Player.hasSession
+        // C6 + V5: saving pops the heart and fires one small particle burst; removing does neither.
+        onClicked: {
+            if (!Backend.Player.liked) {
+                pop()
+                bar.triggerLikeBurst()
+            } else {
+                bar.burstForUri = ""
+                unpop()
+            }
+            Backend.Player.toggleLiked()
+        }
+    }
+    // A-S3: a like that arrives from elsewhere (menu, search, another surface) pops the heart too.
+    Connections {
+        target: Backend.Actions
+        function onSavedChanged(uri, saved) {
+            if (uri !== Backend.Player.trackUri)
+                return
+            if (saved) {
+                likeButton.pop()
+                bar.triggerLikeBurst()
+            } else {
+                bar.burstForUri = ""
+            }
+        }
+    }
     LibraryButton {
         id: track
         objectName: "playerBarTrack"
         anchors.left: barGlass.left
         anchors.leftMargin: Theme.space.lg
         anchors.verticalCenter: barGlass.verticalCenter
-        width: Math.min(barGlass.width / 3, Theme.size.coverMax + Theme.space.xxl)
+        width: Math.min(bar.trackSlotWidth - likeButton.width - Theme.space.xs, Theme.size.trackRow + Theme.space.md
+                        + Math.ceil(Math.max(liveTitle.implicitWidth, liveArtist.implicitWidth)))
         height: Theme.size.trackRow
         // E2: with nothing playing and Velo's own audio off, the button offers to turn it on.
         readonly property bool offerAudio: !Backend.Player.hasSession && Backend.Account.signedIn && !Backend.Account.audioReady
@@ -435,9 +477,9 @@ Rectangle {
     }
     Column {
         id: transport
-        anchors.left: track.right
+        anchors.left: barGlass.left
         anchors.right: actions.left
-        anchors.leftMargin: Theme.space.xl
+        anchors.leftMargin: Theme.space.lg + bar.trackSlotWidth + Theme.space.xl
         anchors.rightMargin: Theme.space.xl
         anchors.verticalCenter: barGlass.verticalCenter
         spacing: Theme.space.xs
@@ -812,87 +854,43 @@ Rectangle {
             }
         }
     }
+    // B1bar: the heart sits by the title (above); the right side keeps what is used every song
+    // (Letra, Cola, Dispositivos, DJ, Volumen) plus Mixear while it is on (a mode), and «Más»
+    // holds the rest (panel Reproduciendo, salida de audio, Mixear off, visualizador). When the
+    // transport (with shuffle/repeat) would get squeezed, the optional buttons fall into «Más» in
+    // this order: Letra, Dispositivos, Cola, Mixear. Nothing is ever clipped.
+    function toggleLyrics() {
+        Backend.Settings.showLyrics = !Backend.Settings.showLyrics
+        if (Backend.Settings.showLyrics && !bar.sidePanelActive)
+            bar.sidePanelToggled()
+    }
     Row {
         id: actions
         anchors.right: barGlass.right
         anchors.rightMargin: Theme.space.lg
         anchors.verticalCenter: barGlass.verticalCenter
         spacing: Theme.space.sm
+        readonly property real slot: Math.max(Theme.size.iconButton, Theme.size.minimumHitTarget) + spacing
+        readonly property real budget: barGlass.width - 2 * Theme.space.lg - bar.trackSlotWidth
+                                       - 2 * Theme.space.xl - transportButtons.fullWidth
+        readonly property real fixedWidth: volumeButton.width + spacing + moreButton.width
+                                           + (Backend.Player.djAvailable ? djButton.width + spacing : 0)
+        readonly property int spare: Math.max(0, Math.floor((budget - fixedWidth) / slot))
+        // Rank among the optional buttons: lower ranks stay visible longer.
+        readonly property int mixRank: mixButton.wanted ? 1 : 0
+        readonly property bool mixFits: mixButton.wanted && spare > 0
+        readonly property bool queueFits: spare > mixRank
+        readonly property bool devicesFits: spare > mixRank + 1
+        readonly property bool lyricsFits: spare > mixRank + 2
+        // Mixear (crossfade) for what is playing: playlists and Tus me gusta only, and only when Velo's
+        // own engine can mix (gapless on, no DJ). On the bar while it is on (or still focused after
+        // turning it off from the keyboard); otherwise in «Más».
         IconButton {
-            id: likeButton
-            objectName: "playerBarLike"
-            text: Backend.Player.liked ? qsTr("Quitar de Tus me gusta") : qsTr("Añadir a Tus me gusta")
-            iconSource: Backend.Player.liked ? Qt.resolvedUrl("../../icons/favorite_fill.svg") : Qt.resolvedUrl("../../icons/favorite.svg")
-            ink: Backend.Player.liked ? Theme.accent : Theme.text
-            enabled: Backend.Player.hasSession
-            // C6 + V5: saving pops the heart and fires one small particle burst; removing does neither.
-            onClicked: {
-                if (!Backend.Player.liked) {
-                    pop()
-                    bar.triggerLikeBurst()
-                } else {
-                    bar.burstForUri = ""
-                    unpop()
-                }
-                Backend.Player.toggleLiked()
-            }
-        }
-        // A-S3: a like that arrives from elsewhere (menu, search, another surface) pops the heart too.
-        Connections {
-            target: Backend.Actions
-            function onSavedChanged(uri, saved) {
-                if (uri !== Backend.Player.trackUri)
-                    return
-                if (saved) {
-                    likeButton.pop()
-                    bar.triggerLikeBurst()
-                } else {
-                    bar.burstForUri = ""
-                }
-            }
-        }
-        VolumeButton { objectName: "playerBarVolume" }
-        AudioOutputButton { objectName: "playerBarOutput" }
-        IconButton {
-            id: visualizerButton
-            objectName: "playerBarVisualizerButton"
-            text: qsTr("Visualizador de la barra")
-            iconSource: Qt.resolvedUrl("../../icons/graphic_eq.svg")
-            onClicked: vizMenu.opened ? vizMenu.close()
-                                      : vizMenu.popup(visualizerButton, width - vizMenu.width, -vizMenu.height - Theme.space.sm)
-        }
-        IconButton {
-            objectName: "playerBarSidePanel"
-            text: bar.sidePanelActive ? qsTr("Ocultar el panel Reproduciendo") : qsTr("Mostrar el panel Reproduciendo")
-            iconSource: Qt.resolvedUrl("../../icons/right_panel_open.svg")
-            active: bar.sidePanelActive
-            toggle: true
-            activeInk: Theme.accent
-            onClicked: bar.sidePanelToggled()
-        }
-        // B-2: lyrics toggle (as in Spotify's bar). It flips Settings.showLyrics (the Now Playing
-        // lyrics column) and, when turning them on with the right panel closed, opens that panel,
-        // whose lyrics card then shows them. Active = lyrics on (shape + colour confirm the state).
-        IconButton {
-            id: lyricsButton
-            objectName: "playerBarLyrics"
-            text: qsTr("Letra")   // stable name: as a toggle the screen reader already announces on/off
-            iconSource: Qt.resolvedUrl("../../icons/lyrics.svg")
-            active: Backend.Settings.showLyrics
-            toggle: true
-            activeInk: Theme.accent
-            enabled: Backend.Player.hasSession
-            onClicked: {
-                Backend.Settings.showLyrics = !Backend.Settings.showLyrics
-                if (Backend.Settings.showLyrics && !bar.sidePanelActive)
-                    bar.sidePanelToggled()
-            }
-        }
-        // Mixear (crossfade) for what is playing: playlists and Tus me gusta only, and only when Velo's own
-        // engine can mix (gapless on, no DJ).
-        IconButton {
+            id: mixButton
             objectName: "playerBarMix"
-            visible: Backend.Player.mixAvailable && /^spotify:(playlist:|collection|user:[^:]+:collection)/.test(Backend.Player.contextUri)
+            readonly property bool available: Backend.Player.mixAvailable && /^spotify:(playlist:|collection|user:[^:]+:collection)/.test(Backend.Player.contextUri)
+            readonly property bool wanted: available && (Backend.Library.mixPlaying || activeFocus)
+            visible: actions.mixFits
             text: qsTr("Mixear")   // stable name: as a toggle the screen reader already announces on/off
             iconSource: Qt.resolvedUrl("../../icons/tune.svg")
             toggle: true
@@ -900,18 +898,184 @@ Rectangle {
             activeInk: Theme.accent
             onClicked: Backend.Library.toggleMixPlaying()
         }
-        IconButton { text: qsTr("Cola de reproducción"); iconSource: Qt.resolvedUrl("../../icons/queue_music.svg"); onClicked: bar.queueRequested() }
+        // B-2: lyrics toggle (as in Spotify's bar). It flips Settings.showLyrics (the Now Playing
+        // lyrics column) and, when turning them on with the right panel closed, opens that panel,
+        // whose lyrics card then shows them. Active = lyrics on (shape + colour confirm the state).
+        IconButton {
+            id: lyricsButton
+            objectName: "playerBarLyrics"
+            visible: actions.lyricsFits
+            text: qsTr("Letra")   // stable name: as a toggle the screen reader already announces on/off
+            iconSource: Qt.resolvedUrl("../../icons/lyrics.svg")
+            active: Backend.Settings.showLyrics
+            toggle: true
+            activeInk: Theme.accent
+            enabled: Backend.Player.hasSession
+            onClicked: bar.toggleLyrics()
+        }
+        IconButton {
+            objectName: "playerBarQueue"
+            visible: actions.queueFits
+            text: qsTr("Cola de reproducción"); iconSource: Qt.resolvedUrl("../../icons/queue_music.svg"); onClicked: bar.queueRequested()
+        }
         // The device picker closes on any outside press: if this very press closed it, the click
         // must not reopen it (PopupPressGuard, as for the free taps).
         IconButton {
             objectName: "playerBarDevices"
+            visible: actions.devicesFits
             text: qsTr("Conectar a un dispositivo"); iconSource: Qt.resolvedUrl("../../icons/devices.svg")
             property bool armed: true
             onPressedChanged: if (pressed) armed = !popupGuard.closing
             onClicked: if (armed) bar.devicesRequested()
         }
         // E5b: DJ Livi (start / «Elige tú, Livi»); absent without DJ on the account.
-        DjButton {}
+        DjButton { id: djButton }
+        VolumeButton { id: volumeButton; objectName: "playerBarVolume" }
+        IconButton {
+            id: moreButton
+            objectName: "playerBarMore"
+            text: qsTr("Más opciones")
+            iconSource: Qt.resolvedUrl("../../icons/more_horiz.svg")
+            active: moreMenu.opened || output.outputPopup.opened
+            Accessible.role: Accessible.ButtonMenu
+            // The menu and the output panel close on a press outside this button, so a second
+            // click here is what folds them.
+            onClicked: {
+                if (output.outputPopup.opened) output.outputPopup.close()
+                else if (moreMenu.opened) moreMenu.close()
+                else moreMenu.open()
+            }
+        }
+    }
+    // Windows output picker, opened from «Más»; the button itself stays hidden, its panel rises
+    // from «Más».
+    AudioOutputButton { id: output; objectName: "playerBarOutput"; visible: false; popupAnchor: moreButton }
+
+    // Rows of «Más»: glyph, label, and a check while a toggle is on. `shown: false` folds a row
+    // away (its button is on the bar).
+    component MoreItem: MenuItem {
+        id: moreItem
+        property bool shown: true
+        property bool toggle: false
+        property bool radio: false
+        property bool active: false
+        property url glyph
+        visible: shown
+        implicitHeight: shown ? Theme.size.titleBar : 0
+        font.family: Theme.family
+        font.pixelSize: Theme.type.body
+        Accessible.role: radio ? Accessible.RadioButton : toggle ? Accessible.CheckBox : Accessible.MenuItem
+        Accessible.name: text
+        Accessible.checkable: toggle || radio
+        Accessible.checked: active
+        contentItem: Item {
+            implicitHeight: Theme.size.titleBar
+            IconImage {
+                id: moreGlyph
+                width: Theme.icon.md   // empty for the visualizer choices: their labels still line up
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                source: moreItem.glyph
+                sourceSize: Qt.size(Theme.icon.md, Theme.icon.md)
+                color: !moreItem.enabled ? Theme.textDisabled : moreItem.active ? Theme.accent : Theme.textSecondary
+            }
+            LibraryLabel {
+                anchors.left: moreGlyph.right
+                anchors.leftMargin: Theme.space.md
+                anchors.right: moreMark.left
+                anchors.rightMargin: Theme.space.sm
+                anchors.verticalCenter: parent.verticalCenter
+                text: moreItem.text
+                color: moreItem.enabled ? Theme.text : Theme.textDisabled
+                font.weight: moreItem.active ? Theme.type.semibold : Theme.type.regular
+            }
+            IconImage {
+                id: moreMark
+                visible: moreItem.active
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                source: Qt.resolvedUrl("../../icons/check.svg")
+                sourceSize: Qt.size(Theme.icon.sm, Theme.icon.sm)
+                color: Theme.accent
+            }
+        }
+        background: Rectangle {
+            radius: Theme.radius.sm
+            color: moreItem.highlighted ? Theme.surface3 : Theme.surface2
+        }
+    }
+    readonly property alias moreMenu: moreMenu
+    Menu {
+        id: moreMenu
+        objectName: "playerBarMoreMenu"
+        // Bound (not popup()'s one-shot position) so it stays above «Más» while its rows settle.
+        parent: moreButton
+        x: moreButton.width - width
+        y: -height - Theme.space.sm
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+        transformOrigin: Popup.BottomRight
+        enter: null
+        exit: null
+        property PopupEntrance entrance: PopupEntrance { popup: moreMenu; fromScale: Theme.entrance.menuScale; duration: Theme.motion.instant }
+        implicitWidth: Theme.trackList.menuWidth
+        padding: Theme.space.xs
+        font.family: Theme.family
+        font.pixelSize: Theme.type.body
+        background: GlassSurface {
+            material: "thick"
+            radius: Theme.glass.enabled ? Theme.glass.radiusMd : Theme.radius.md
+            neutralColor: Theme.surface2
+            neutralBorderWidth: Theme.stroke.hairline
+            neutralBorderColor: Theme.hairline
+            neutralShadow: true
+            neutralShadowColor: Theme.library.popoverShadow
+        }
+        MoreItem {
+            objectName: "playerBarLyricsItem"; shown: !actions.lyricsFits
+            text: qsTr("Letra"); glyph: Qt.resolvedUrl("../../icons/lyrics.svg")
+            toggle: true; active: Backend.Settings.showLyrics; enabled: Backend.Player.hasSession
+            onTriggered: bar.toggleLyrics()
+        }
+        MoreItem {
+            objectName: "playerBarQueueItem"; shown: !actions.queueFits
+            text: qsTr("Cola de reproducción"); glyph: Qt.resolvedUrl("../../icons/queue_music.svg")
+            onTriggered: bar.queueRequested()
+        }
+        MoreItem {
+            objectName: "playerBarDevicesItem"; shown: !actions.devicesFits
+            text: qsTr("Conectar a un dispositivo"); glyph: Qt.resolvedUrl("../../icons/devices.svg")
+            onTriggered: bar.devicesRequested()
+        }
+        MoreItem {
+            objectName: "playerBarMixItem"; shown: mixButton.available && !actions.mixFits
+            text: qsTr("Mixear"); glyph: Qt.resolvedUrl("../../icons/tune.svg")
+            toggle: true; active: Backend.Library.mixPlaying
+            onTriggered: Backend.Library.toggleMixPlaying()
+        }
+        MoreItem {
+            objectName: "playerBarSidePanel"
+            text: qsTr("Panel Reproduciendo"); glyph: Qt.resolvedUrl("../../icons/right_panel_open.svg")
+            toggle: true; active: bar.sidePanelActive
+            onTriggered: bar.sidePanelToggled()
+        }
+        MoreItem {
+            objectName: "playerBarOutputItem"
+            text: qsTr("Salida de audio"); glyph: Qt.resolvedUrl("../../icons/speaker.svg")
+            Accessible.description: qsTr("Cambia la salida predeterminada de Windows")
+            // After the menu has folded, so its closing does not take the panel's focus.
+            onTriggered: Qt.callLater(() => output.outputPopup.open())
+        }
+        MenuSeparator {
+            contentItem: Rectangle {
+                implicitWidth: moreMenu.availableWidth
+                implicitHeight: Theme.stroke.hairline
+                color: Theme.hairline
+            }
+        }
+        SortMenu.SectionLabel { text: qsTr("Visualizador de la barra") }
+        MoreItem { objectName: "playerBarMoreVizOff"; radio: true; text: qsTr("Desactivado"); active: bar.vizMode === "off"; onTriggered: bar.setVisualizer("off") }
+        MoreItem { objectName: "playerBarMoreVizBars"; radio: true; text: qsTr("Espectro"); active: bar.vizMode === "bars"; onTriggered: bar.setVisualizer("bars") }
+        MoreItem { objectName: "playerBarMoreVizWave"; radio: true; text: qsTr("Forma de onda"); active: bar.vizMode === "wave"; onTriggered: bar.setVisualizer("wave") }
     }
 
     // V5: small accent particle burst over the heart on like (few particles, transform + opacity only).
@@ -919,8 +1083,8 @@ Rectangle {
         id: likeBurst
         objectName: "playerBarLikeBurst"
         enabled: false
-        x: actions.x + likeButton.x + likeButton.width / 2
-        y: actions.y + likeButton.y + likeButton.height / 2
+        x: likeButton.x + likeButton.width / 2
+        y: likeButton.y + likeButton.height / 2
         width: 1
         height: 1
         visible: burstRunning

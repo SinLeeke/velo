@@ -46,7 +46,12 @@ TestCase {
         const bar = make(barComponent)
         const mix = findChild(bar, "playerBarMix")
         verify(mix !== null)
+        // B1bar: off, Mixear lives in «Más»; on, it is a mode and shows on the bar.
+        compare(mix.visible, false)
+        compare(findChild(bar, "playerBarMixItem").shown, true)
+        Backend.Library.mixPlaying = true
         compare(mix.visible, true)
+        compare(findChild(bar, "playerBarMixItem").shown, false)
         Backend.Player.contextUri = "spotify:user:yo:collection"
         compare(mix.visible, true)
         Backend.Player.contextUri = "spotify:album:xyz"

@@ -54,8 +54,9 @@ TestCase {
     }
     function test_bar_visualizer_menu_toggles_and_closes_outside() {
         const bar = make(barComponent)
-        const button = findChild(bar, "playerBarVisualizerButton")
-        const menu = findChild(bar, "playerBarVizMenu")
+        // B1bar: the visualizer choices moved into the bar's «Más» menu.
+        const button = findChild(bar, "playerBarMore")
+        const menu = findChild(bar, "playerBarMoreMenu")
         mouseClick(button)
         tryCompare(menu, "opened", true)
         mouseClick(button)

@@ -214,7 +214,7 @@ TestCase {
     function test_bar_click_that_closes_popup_does_not_cycle() {
         const bar = make(barComponent)
         const p = findPoint(bar, (x, y) => bar.freeAt(x, y))
-        bar.vizMenu.popup(findChild(bar, "playerBarVisualizerButton"), 0, 0)   // as the app does: from its button
+        bar.vizMenu.popup(findChild(bar, "playerBarMore"), 0, 0)   // clear of the free point, as a right click on the actions would
         tryCompare(bar.vizMenu, "opened", true)
         mouseClick(bar, p.x, p.y)
         tryCompare(bar.vizMenu, "visible", false)
