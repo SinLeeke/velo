@@ -1,4 +1,5 @@
 import QtQuick
+import QtQml.Models
 import "../motion"
 import QtQuick.Controls.Basic
 import QtQuick.Effects
@@ -172,6 +173,51 @@ FocusScope {
 
     // ---------------------------------------------------------------- editing
     readonly property bool editable: Player.queueEditable
+    property int queueRevision: 0
+    DelegateModel {
+        id: queueLookup
+        model: Player.queueStatus === "unavailable" ? null : Player.queue
+        delegate: Item {}
+    }
+    Connections {
+        target: Player.queue
+        ignoreUnknownSignals: true
+        function onModelReset() { ++root.queueRevision }
+        function onRowsInserted() { ++root.queueRevision }
+        function onRowsRemoved() { ++root.queueRevision }
+        function onRowsMoved() { ++root.queueRevision }
+        function onDataChanged() { ++root.queueRevision }
+        function onLayoutChanged() { ++root.queueRevision }
+        function onCountChanged() { ++root.queueRevision }
+    }
+    function isRowAutoplay(i) {
+        void queueRevision
+        if (i < 0 || i >= queueLookup.items.count)
+            return false
+        const m = queueLookup.items.get(i).model
+        return m !== undefined && m !== null && m.fromAutoplay === true
+    }
+    readonly property int firstAutoplayIndex: {
+        void queueRevision
+        const n = queueLookup.items.count
+        for (let i = 0; i < n; ++i) {
+            const m = queueLookup.items.get(i).model
+            if (m !== undefined && m !== null && m.fromAutoplay === true)
+                return i
+        }
+        return -1
+    }
+    function autoplayHeaderExtraAt() {
+        if (firstAutoplayIndex < 0)
+            return 0
+        const item = list.itemAtIndex(firstAutoplayIndex)
+        return item ? Math.max(0, item.height - Theme.size.trackRow) : Theme.px(52)
+    }
+    function boundaryY(b) {
+        const first = list.originY + (list.headerItem ? list.headerItem.height : 0)
+        const extra = firstAutoplayIndex >= 0 && b > firstAutoplayIndex ? autoplayHeaderExtraAt() : 0
+        return first + b * Theme.size.trackRow + extra
+    }
     // Drag in progress: the row picked up and the boundary it would land on (0..count).
     property int dragFrom: -1
     property int dropBoundary: -1
@@ -197,7 +243,10 @@ FocusScope {
     // The boundary under a point of the list's content (between rows, 0 = before the first).
     function boundaryAt(contentY) {
         const first = list.originY + (list.headerItem ? list.headerItem.height : 0)
-        return Math.max(0, Math.min(list.count, Math.round((contentY - first) / Theme.size.trackRow)))
+        const extra = autoplayHeaderExtraAt()
+        const adjusted = firstAutoplayIndex >= 0 && contentY > first + firstAutoplayIndex * Theme.size.trackRow + extra / 2
+            ? contentY - extra : contentY
+        return Math.max(0, Math.min(list.count, Math.round((adjusted - first) / Theme.size.trackRow)))
     }
     function updateDrag(item, pointY) {
         dropBoundary = boundaryAt(item.mapToItem(list.contentItem, 0, pointY).y)
@@ -372,29 +421,15 @@ FocusScope {
         property bool liked: false
         property string artistId
         property string albumId
+        property bool fromAutoplay: false
+        property bool startsAutoplay: false
         property bool current: false          // "Sonando ahora": no handle, no menu
         readonly property bool editing: !current && root.editable
         readonly property bool dragged: !current && root.dragFrom === index
         // P5b: 1 -> 0 on the list's add transition: a just-queued row glows once.
         property real flash: 0
-        transform: Translate {
-            id: swipeShift
-            x: swipe.active ? swipe.translation.x : 0
-            Behavior on x { enabled: !swipe.active; NumberAnimation { duration: root.fastDuration; easing.type: Easing.OutCubic } }
-        }
-        // P5b: slide a row sideways past Theme.p5b.swipe to remove it (Delete does the same).
-        DragHandler {
-            id: swipe
-            objectName: "queueSwipe"
-            enabled: row.editing
-            target: null
-            yAxis.enabled: false
-            property real dx: 0   // translation is already reset when active turns false
-            onTranslationChanged: if (active) dx = translation.x
-            onActiveChanged: { if (!active && Math.abs(dx) > Theme.p5b.swipe) root.removeRow(row.index); if (!active) dx = 0 }
-        }
         width: ListView.view ? ListView.view.width : parent.width
-        height: Theme.size.trackRow
+        height: autoplaySection.height + Theme.size.trackRow
         activeFocusOnTab: false
         onActiveFocusChanged: if (activeFocus && !current) {
             list.currentIndex = index
@@ -453,6 +488,71 @@ FocusScope {
         // C3: the row surface, the drag handle and the "…" fade with the hover (opacity only:
         // in at `instant`, out at `fast`), the same as the library's song rows.
         readonly property bool surfaceShown: dragged || activeFocus || rowHover.hovered
+
+        // P5c: separate "Autoplay" section above the first autoplay row.
+        Item {
+            id: autoplaySection
+            visible: !row.current && row.startsAutoplay
+            width: parent.width
+            height: visible ? autoplayCol.y + autoplayCol.implicitHeight + Theme.space.xs : 0
+            Accessible.ignored: true
+            Rectangle {
+                visible: row.index > 0
+                x: Theme.space.xl
+                y: Theme.space.sm
+                width: parent.width - 2 * Theme.space.xl
+                height: Theme.stroke.hairline
+                color: root.onCover ? Theme.cover.pill : Theme.hairline
+            }
+            Column {
+                id: autoplayCol
+                x: Theme.space.xl
+                y: row.index > 0 ? Theme.space.lg : 0
+                width: parent.width - 2 * Theme.space.xl
+                spacing: Theme.space.xxs
+                Text {
+                    objectName: autoplaySection.visible ? "queueAutoplayTitle" : ""
+                    width: parent.width
+                    text: qsTr("Autoplay")
+                    font.family: Theme.family
+                    font.pixelSize: Theme.type.caption
+                    font.weight: Theme.type.semibold
+                    color: Theme.textSecondary
+                }
+                Text {
+                    objectName: autoplaySection.visible ? "queueAutoplaySubtitle" : ""
+                    width: parent.width
+                    wrapMode: Text.WordWrap
+                    text: qsTr("Canciones parecidas para que no pare la música")
+                    font.family: Theme.family
+                    font.pixelSize: Theme.type.caption
+                    color: Theme.textTertiary
+                }
+            }
+        }
+
+        Item {
+            id: rowBody
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            height: Theme.size.trackRow
+            transform: Translate {
+                id: swipeShift
+                x: swipe.active ? swipe.translation.x : 0
+                Behavior on x { enabled: !swipe.active; NumberAnimation { duration: root.fastDuration; easing.type: Easing.OutCubic } }
+            }
+            // P5b: slide a row sideways past Theme.p5b.swipe to remove it (Delete does the same).
+            DragHandler {
+                id: swipe
+                objectName: "queueSwipe"
+                enabled: row.editing
+                target: null
+                yAxis.enabled: false
+                property real dx: 0   // translation is already reset when active turns false
+                onTranslationChanged: if (active) dx = translation.x
+                onActiveChanged: { if (!active && Math.abs(dx) > Theme.p5b.swipe) root.removeRow(row.index); if (!active) dx = 0 }
+            }
         Rectangle {
             anchors.fill: parent
             anchors.leftMargin: Theme.space.sm
@@ -633,6 +733,7 @@ FocusScope {
                 ink: Theme.textSecondary
                 onClicked: row.openMenu(false)
             }
+        }
         }
     }
 
@@ -1083,8 +1184,9 @@ FocusScope {
                 }
                 Item { width: 1; height: Theme.space.lg }
                 Item {
+                    id: queueNextTitleItem
                     objectName: "queueNextTitle"
-                    visible: Player.queueStatus !== "unavailable"
+                    visible: Player.queueStatus !== "unavailable" && (list.count === 0 || root.firstAutoplayIndex !== 0)
                     width: parent.width
                     height: visible ? nextTitle.implicitHeight + Theme.space.xs : 0
                     Text {
@@ -1097,7 +1199,7 @@ FocusScope {
                         color: Theme.textSecondary
                     }
                 }
-                Item { width: 1; height: Theme.space.xs }
+                Item { width: 1; height: queueNextTitleItem.visible ? Theme.space.xs : 0 }
             }
 
             delegate: QueueRow {
@@ -1112,6 +1214,8 @@ FocusScope {
                 liked: model.liked
                 artistId: model.artistId !== undefined ? model.artistId : ""
                 albumId: model.albumId !== undefined ? model.albumId : ""
+                fromAutoplay: model.fromAutoplay === true
+                startsAutoplay: fromAutoplay && (index === 0 || !root.isRowAutoplay(index - 1))
                 ListView.onPooled: if (rowMenu.row === this) rowMenu.close()
                 ListView.onReused: { opacity = 1; flash = 0 }   // undo the remove/add transitions
 
@@ -1126,8 +1230,7 @@ FocusScope {
                 height: Theme.queue.dropLine
                 radius: height / 2
                 color: Theme.queue.dropColor
-                y: list.originY + (list.headerItem ? list.headerItem.height : 0)
-                   + root.dropBoundary * Theme.size.trackRow - height / 2
+                y: root.boundaryY(Math.max(0, root.dropBoundary)) - height / 2
                 z: 2
             }
 

@@ -32,6 +32,17 @@ Item {
     // M2: per-pair transitions are saved per playlist id, so «Tus me gusta» and albums have none.
     readonly property bool transitionsEditable: listKind === "playlist" && playlistId !== "" && !searchResults
         && Backend.Library.currentListable
+    readonly property var window: page.Window.window
+    // P5c: "DJ de esta playlist" (Q1: seeded radio + voice announcement from this playlist).
+    readonly property bool playlistDjVisible: listKind === "playlist" && playlistId !== "" && !searchResults
+        && Backend.Player.djAvailable && typeof Backend.Actions.startDjForPlaylist === "function"
+    property string djRequestedPlaylistId: ""
+    readonly property bool djPlaylistSearching: playlistDjVisible
+        && djRequestedPlaylistId === playlistId && Backend.Actions.djRequestState === "buscando"
+    readonly property bool djPlaylistActive: playlistDjVisible
+        && Backend.Actions.djRequestState === "sonando"
+        && (djRequestedPlaylistId === playlistId
+            || (Backend.Actions.djRequestLabel !== "" && Backend.Actions.djRequestLabel === Backend.Library.currentTitle))
     readonly property string kindLabel: listKind === "album" ? qsTr("Álbum") : listKind === "playlist" || listKind === "liked" ? qsTr("Playlist") : ""
     // Spotify URI of the open list, for its "…" menu and the save button ("" for «Tus me gusta»).
     readonly property string listUri: playlistId === "" ? ""
@@ -55,6 +66,11 @@ Item {
                 page.saved = Backend.Actions.inspectedSaved
         }
         function onSavedChanged(uri, saved) { if (uri === page.listUri) page.saved = saved ? 1 : 0 }
+        function onDjRequestStateChanged() {
+            const st = Backend.Actions.djRequestState
+            if (st === "" || st === "error" || st === "sin_resultados")
+                page.djRequestedPlaylistId = ""
+        }
     }
     // R4 (P1-1): a failed load is not an empty list. Library.loadError carries Rust's message;
     // "Reintentar" asks for the next page again, or reopens the list when nothing came.
@@ -281,6 +297,7 @@ Item {
     Connections {
         target: Backend.Player
         function onTransitionsChanged(id) { if (id === page.playlistId) ++page.recipeRevision }
+        function onContextUriChanged() { if (Backend.Player.contextUri !== "") page.djRequestedPlaylistId = "" }
         function onError(message) {
             if (page.visible && Backend.Library.loading && !page.searchResults) page.localLoadError = message
         }
@@ -334,9 +351,12 @@ Item {
                 visible: !page.searchResults
                 width: parent.width
                 height: page.transitionsEditable ? mixHero.height + 2 * Theme.space.lg : header.height
+                readonly property real collapseProgress: Math.max(0, Math.min(1, (tracks.contentY - tracks.originY) / Math.max(1, height)))
                 Rectangle {
                     visible: page.transitionsEditable
                     anchors.fill: parent
+                    radius: Theme.radius.lg
+                    clip: true
                     color: Theme.surface1
                     Image {
                         anchors.fill: parent; asynchronous: true; fillMode: Image.Stretch
@@ -351,6 +371,14 @@ Item {
                             GradientStop { position: 1; color: Theme.bg }
                         }
                     }
+                    Rectangle {
+                        anchors.fill: parent
+                        gradient: Gradient {
+                            orientation: Gradient.Vertical
+                            GradientStop { position: 0.65; color: "transparent" }
+                            GradientStop { position: 1.0; color: Theme.bg }
+                        }
+                    }
                 }
                 Row {
                     id: mixHero
@@ -358,11 +386,15 @@ Item {
                     anchors.centerIn: parent
                     width: parent.width - 2 * Theme.space.lg
                     spacing: width < Theme.px(460) ? Theme.space.md : Theme.space.xl
+                    opacity: Theme.p5b.foreground ? 1 - 0.55 * hero.collapseProgress : 1
+                    transform: Translate { y: Theme.p5b.move ? hero.collapseProgress * Theme.p5c.heroScrollDrift : 0 }
                     MixCover {
                         id: art
                         width: mixHero.width < Theme.px(460) ? Theme.px(80) : Theme.library.headerCover
                         height: width; anchors.verticalCenter: parent.verticalCenter
                         source: visible ? Backend.Library.currentImageUrl : ""
+                        scale: Theme.p5b.move ? 1 - Theme.p5c.heroArtShrink * hero.collapseProgress : 1
+                        transformOrigin: Item.Left
                     }
                     Column {
                         width: mixHero.width - art.width - mixHero.spacing
@@ -385,6 +417,8 @@ Item {
                     visible: !page.transitionsEditable
                     anchors.centerIn: parent
                     width: parent.width
+                    opacity: Theme.p5b.foreground ? 1 - 0.55 * hero.collapseProgress : 1
+                    transform: Translate { y: Theme.p5b.move ? hero.collapseProgress * Theme.p5c.heroScrollDrift : 0 }
                     kindLabel: page.kindLabel
                     title: Backend.Library.currentTitle
                     titleObjectName: visible ? "listTitle" : ""
@@ -402,6 +436,7 @@ Item {
                     + (page.canSave ? Theme.size.titleBar + Theme.space.md : 0)
                     + (page.listUri !== "" && !page.searchResults ? Theme.size.titleBar + Theme.space.md : 0)
                     + (page.mixable ? mixButton.width + Theme.space.md : 0)
+                    + (page.playlistDjVisible ? playlistDjButton.width + Theme.space.md : 0)
                 readonly property bool stacked: page.listTools
                     && width < buttonRun + Theme.space.lg + 2 * Theme.size.iconButton + tools.spacing
                 height: playButtons.height + (stacked ? Theme.size.titleBar + Theme.space.sm : 0)
@@ -463,6 +498,71 @@ Item {
                                 id: mixWords; anchors.verticalCenter: parent.verticalCenter
                                 text: qsTr("Mezclar"); color: mixButton.active ? Theme.accent : Theme.text
                                 font.weight: Theme.type.semibold
+                            }
+                        }
+                    }
+                    // P5c: "DJ de esta playlist" — starts radio + voice announcement seeded from
+                    // this playlist's tracks; mini-halo breathes only while active and playing.
+                    LibraryButton {
+                        id: playlistDjButton
+                        objectName: "playlistDjButton"
+                        visible: page.playlistDjVisible
+                        height: playButton.height
+                        readonly property bool active: page.djPlaylistActive
+                        selected: active
+                        busy: page.djPlaylistSearching
+                        text: qsTr("DJ de esta playlist")
+                        iconSource: active ? Qt.resolvedUrl("../../icons/record_voice_over_fill.svg")
+                                           : Qt.resolvedUrl("../../icons/record_voice_over.svg")
+                        enabled: !busy && (Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium))
+                        Accessible.checkable: true
+                        Accessible.checked: active
+                        onClicked: {
+                            page.djRequestedPlaylistId = page.playlistId
+                            Backend.Actions.startDjForPlaylist(page.playlistId)
+                        }
+                        Item {
+                            id: playlistDjHalo
+                            objectName: "playlistDjHalo"
+                            z: -1
+                            anchors.fill: parent
+                            anchors.margins: -Theme.p5c.djHaloInset
+                            Accessible.ignored: true
+                            readonly property bool breathing: playlistDjButton.active && playlistDjButton.visible
+                                && Backend.Player.isPlaying && Theme.effectsAllowed && Theme.windowFocused && Theme.dj.pulse > 0
+                                && (!page.window || (page.window.visibility !== Window.Minimized && page.window.visibility !== Window.Hidden
+                                    && page.window.active))
+                            opacity: playlistDjButton.active ? 1 : 0
+                            visible: opacity > 0
+                            Behavior on opacity {
+                                enabled: Theme.interactionAllowed && !Theme.performanceMode
+                                NumberAnimation { duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                            }
+                            Rectangle {
+                                id: djHaloRing
+                                anchors.fill: parent
+                                radius: (Theme.button.radius.md || Theme.radius.md) + Theme.p5c.djHaloInset
+                                color: Theme.accent
+                                opacity: Theme.dj.haloRest
+                            }
+                            SequentialAnimation {
+                                id: djHaloBreath
+                                running: playlistDjHalo.breathing
+                                loops: Animation.Infinite
+                                ParallelAnimation {
+                                    ScaleAnimator { target: djHaloRing; from: 1; to: Theme.p5c.djHaloScale; duration: Math.max(1, Theme.dj.pulse); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
+                                    OpacityAnimator { target: djHaloRing; from: Theme.dj.haloRest; to: Theme.dj.haloPeak; duration: Math.max(1, Theme.dj.pulse); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
+                                }
+                                ParallelAnimation {
+                                    ScaleAnimator { target: djHaloRing; from: Theme.p5c.djHaloScale; to: 1; duration: Math.max(1, Theme.dj.pulse); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
+                                    OpacityAnimator { target: djHaloRing; from: Theme.dj.haloPeak; to: Theme.dj.haloRest; duration: Math.max(1, Theme.dj.pulse); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
+                                }
+                                onRunningChanged: if (!running) Qt.callLater(playlistDjHalo.settle)
+                            }
+                            function settle() {
+                                if (djHaloBreath.running) return
+                                djHaloRing.scale = 1
+                                djHaloRing.opacity = Theme.dj.haloRest
                             }
                         }
                     }
@@ -833,15 +933,44 @@ Item {
             sourceSize: Qt.size(1,1); fillMode: Image.Stretch; opacity: 0.14
         }
         Row {
-            anchors.fill: parent; leftPadding: Theme.space.md; spacing: Theme.space.md
+            anchors.fill: parent; leftPadding: Theme.space.md; rightPadding: Theme.space.md; spacing: Theme.space.md
+            transform: Translate {
+                y: compactBar.pinned || !Theme.p5b.move ? 0 : -Theme.space.xs
+                Behavior on y {
+                    enabled: Theme.p5b.move
+                    NumberAnimation { duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                }
+            }
             MixCover {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Theme.px(32); height: width; source: Backend.Library.currentImageUrl
             }
             LibraryLabel {
-                width: parent.width - Theme.px(72); anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(0, parent.width - Theme.px(32) - (compactPlay.visible ? compactPlay.width + Theme.space.md : 0) - 3 * Theme.space.md)
+                anchors.verticalCenter: parent.verticalCenter
                 text: Backend.Library.currentTitle; font.weight: Theme.type.bold
             }
+            LibraryPlayButton {
+                id: compactPlay
+                objectName: "compactHeaderPlay"
+                visible: compactBar.width >= Theme.px(320)
+                focusPolicy: Qt.NoFocus
+                size: "sm"
+                anchors.verticalCenter: parent.verticalCenter
+                readonly property bool here: page.listUri !== "" && Backend.Player.contextUri === page.listUri
+                text: here && Backend.Player.isPlaying ? qsTr("Pausar") : qsTr("Reproducir")
+                iconSource: here && Backend.Player.isPlaying
+                    ? Qt.resolvedUrl("../../icons/pause_fill.svg")
+                    : Qt.resolvedUrl("../../icons/play_arrow_fill.svg")
+                enabled: Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium)
+                onClicked: here ? Backend.Player.playPause() : Backend.Library.playCurrent()
+            }
+        }
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: Theme.stroke.hairline
+            color: Theme.hairline
         }
     }
 

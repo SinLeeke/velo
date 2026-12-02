@@ -3,6 +3,7 @@ import QtQuick.Templates as T
 import QtQuick.Controls.impl
 import Velo.Backend as Backend
 import "../../theme"
+import "../glass"
 import "../library"
 import "../motion"
 
@@ -136,7 +137,16 @@ T.Popup {
     // Both openers take click and keyboard focus; Popup restores it when dismissed.
     onAboutToHide: entrance.stop()
 
-    background: SortMenu.PopoverBackground { radius: Theme.radius.lg }
+    background: GlassSurface {
+        objectName: "djPanelSurface"
+        material: "thick"
+        radius: Theme.glass.enabled ? Theme.glass.radiusLg : Theme.radius.lg
+        neutralColor: Theme.surface2
+        neutralBorderWidth: Theme.stroke.hairline
+        neutralBorderColor: Theme.hairline
+        neutralShadow: true
+        neutralShadowColor: Theme.library.popoverShadow
+    }
 
     contentItem: Column {
         spacing: Theme.space.md

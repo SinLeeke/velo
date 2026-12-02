@@ -10,13 +10,17 @@ Item {
     objectName: "themePreview"
     property string palette: "velo"
     property bool dark: Theme.dark
+    property bool glass: false
     readonly property var c: Theme.paletteColors(palette, dark)
+    readonly property color glassTintColor: Qt.color(c.glassTint || c.surface1)
+    readonly property color accentColor: Qt.color(c.accent)
     readonly property int u: Math.round(width / 37)       // one grid unit of the miniature
     implicitWidth: Theme.p5a.previewWidth
     implicitHeight: Theme.p5a.previewHeight
     Accessible.role: Accessible.Graphic
-    Accessible.name: qsTr("Vista previa: %1, %2").arg(Theme.paletteLabels[palette] || palette)
+    Accessible.name: qsTr("Vista previa: %1, %2%3").arg(Theme.paletteLabels[palette] || palette)
                      .arg(dark ? qsTr("modo oscuro") : qsTr("modo claro"))
+                     .arg(glass ? qsTr(", Glass") : "")
 
     Rectangle {
         id: frame
@@ -26,6 +30,29 @@ Item {
         border.width: Theme.stroke.hairline
         border.color: preview.c.controlBorder
         antialiasing: true
+
+        // Ambient preset bloom behind Glass chrome in the miniature.
+        Rectangle {
+            visible: preview.glass
+            width: 14 * preview.u; height: parent.height
+            radius: parent.radius
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: Qt.rgba(preview.accentColor.r, preview.accentColor.g, preview.accentColor.b, preview.dark ? 0.24 : 0.18) }
+                GradientStop { position: 1.0; color: Theme.library.clearPaint }
+            }
+        }
+        Rectangle {
+            visible: preview.glass
+            anchors.bottom: parent.bottom
+            width: parent.width; height: 9 * preview.u
+            radius: parent.radius
+            gradient: Gradient {
+                orientation: Gradient.Vertical
+                GradientStop { position: 0.0; color: Theme.library.clearPaint }
+                GradientStop { position: 1.0; color: Qt.rgba(preview.accentColor.r, preview.accentColor.g, preview.accentColor.b, preview.dark ? 0.28 : 0.20) }
+            }
+        }
 
         // Window dots.
         Row {
@@ -39,10 +66,21 @@ Item {
         // Sidebar with the library, one entry selected.
         Rectangle {
             id: side
+            objectName: "themePreviewSidebar"
             x: 2 * preview.u; y: 5 * preview.u
             width: 8 * preview.u; height: bar.y - y - preview.u
             radius: Theme.radius.md
-            color: preview.c.surface1
+            color: preview.glass
+                ? Qt.rgba(preview.glassTintColor.r, preview.glassTintColor.g, preview.glassTintColor.b, preview.dark ? 0.72 : 0.80)
+                : preview.c.surface1
+            border.width: preview.glass ? Theme.stroke.hairline : 0
+            border.color: preview.dark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.12)
+            Rectangle {
+                visible: preview.glass
+                x: preview.u; y: 0
+                width: Math.max(0, parent.width - 2 * preview.u); height: Theme.stroke.hairline
+                color: preview.dark ? Qt.rgba(1, 1, 1, 0.36) : Qt.rgba(1, 1, 1, 0.92)
+            }
             Column {
                 x: preview.u; y: preview.u
                 spacing: preview.u
@@ -103,11 +141,22 @@ Item {
         // Player bar: cover, title lines and the accent play disc.
         Rectangle {
             id: bar
+            objectName: "themePreviewPlayerBar"
             x: 2 * preview.u; width: frame.width - 4 * preview.u
             height: 4.4 * preview.u
             y: frame.height - height - 1.6 * preview.u
             radius: Theme.radius.md
-            color: preview.c.surface1
+            color: preview.glass
+                ? Qt.rgba(preview.glassTintColor.r, preview.glassTintColor.g, preview.glassTintColor.b, preview.dark ? 0.78 : 0.84)
+                : preview.c.surface1
+            border.width: preview.glass ? Theme.stroke.hairline : 0
+            border.color: preview.dark ? Qt.rgba(1, 1, 1, 0.18) : Qt.rgba(0, 0, 0, 0.14)
+            Rectangle {
+                visible: preview.glass
+                x: preview.u; y: 0
+                width: Math.max(0, parent.width - 2 * preview.u); height: Theme.stroke.hairline
+                color: preview.dark ? Qt.rgba(1, 1, 1, 0.44) : Qt.rgba(1, 1, 1, 0.96)
+            }
             Rectangle {
                 x: preview.u * 0.7; anchors.verticalCenter: parent.verticalCenter
                 width: parent.height - 1.4 * preview.u; height: width; radius: Theme.radius.sm

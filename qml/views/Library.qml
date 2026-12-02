@@ -3,11 +3,13 @@ import QtCore as QtCore
 import Velo.Backend as Backend
 import "../theme"
 import "../components"
+import "../components/glass"
 import "../components/library"
 import "../components/flight"
 
 Item {
     id: root
+    objectName: "libraryView"
     signal nowPlayingRequested()
     signal addToPlaylistRequested(string uri)
     signal queueRequested()
@@ -41,7 +43,7 @@ Item {
     readonly property real rightInset: queueInset + sidePanelInset
     readonly property alias sidePanel: sidePanel
     // Height of everything stuck to the bottom (player bar + «Reproduciendo en…» strip); Main docks the queue and the device picker above it.
-    readonly property real bottomReserve: Theme.size.playerBar + remoteStrip.reserve
+    readonly property real bottomReserve: player.height + remoteStrip.reserve
     readonly property alias remoteStrip: remoteStrip
     // G4: the sidebar is resizable by dragging its right edge (sidebarMin..sidebarMax, and never
     // so wide that the page drops under Theme.resize.minPage beside the docked queue). The width
@@ -157,6 +159,7 @@ Item {
         recentPageFamilies = recentPageFamilies.filter(f => f !== family).concat(family).slice(-6)
         pageLoader.item = page
         page.enabled = true; page.visible = true
+        Qt.callLater(syncActiveScroller)
         enterPage(rise === true)
         // Atrás / Adelante: back to where the page was scrolled (P2-5), once its rows are there.
         pendingScroll = rise && entry.kind === "settings" && entry.id !== "" ? -1 : entry.scrollY || 0
@@ -205,8 +208,14 @@ Item {
     }
     Connections {
         target: Backend.Library
-        function onLoadingChanged() { if (!Backend.Library.loading) Qt.callLater(root.restoreScroll) }
-        function onSearchLoadingChanged() { if (!Backend.Library.searchLoading) Qt.callLater(root.restoreScroll) }
+        function onLoadingChanged() {
+            Qt.callLater(root.syncActiveScroller)
+            if (!Backend.Library.loading) Qt.callLater(root.restoreScroll)
+        }
+        function onSearchLoadingChanged() {
+            Qt.callLater(root.syncActiveScroller)
+            if (!Backend.Library.searchLoading) Qt.callLater(root.restoreScroll)
+        }
     }
     // T3: Ctrl+F / Ctrl+L (Main) and «Buscar» of the sidebar focus the top bar's field (its text
     // selected) without leaving the page; the results page opens on Enter.
@@ -275,15 +284,15 @@ Item {
         if (pageKind === "search") loadedRouteKey = "search:" + itemId + ":" + query
     }
 
-    Rectangle { width: root.sidebarWidth; height: parent.height; color: Theme.surface1; opacity: root.mica ? Theme.library.sidebarMicaOpacity : 1 }
-    Rectangle { x: root.sidebarWidth; width: parent.width - x; height: parent.height; color: Theme.bg }
-    // «Teñir la interfaz» (Settings.tintUi): a faint wash of the cover's hue over the ground,
-    // under every page and panel. Flat, no animation; it changes with the track's palette.
-    Rectangle {
+    GlassBackdrop {
+        id: glassBackdrop
         anchors.fill: parent
-        visible: Backend.Settings.tintUi && Backend.Player.hasSession && !Theme.highContrast
-        color: Qt.rgba(Theme.cover.base.r, Theme.cover.base.g, Theme.cover.base.b, Theme.tint.alpha)
+        sidebarWidth: root.sidebarWidth
+        playerY: player.y
+        playerHeight: player.height
+        mica: root.mica
     }
+    readonly property alias glassBackdrop: glassBackdrop
     // Mouse side buttons (XButton1 / XButton2): Atrás / Adelante, like Alt+← / Alt+→. Under
     // everything: it only accepts those two buttons, so clicks and wheel reach the pages, and
     // `veloNoDrag: false` keeps the title strip draggable over it.
@@ -296,10 +305,11 @@ Item {
     }
     LibrarySidebar {
         objectName: "librarySidebar"
-        x: Theme.space.md
+        backdrop: glassBackdrop
+        x: Theme.glass.enabled ? Theme.glass.chromeInset : Theme.space.md
         y: root.titleInset + Theme.space.sm
-        width: root.sidebarWidth - 2 * Theme.space.md
-        height: player.y - y - Theme.space.md
+        width: root.sidebarWidth - 2 * x
+        height: player.y - y - (Theme.glass.enabled ? Theme.space.sm : Theme.space.md)
         // G4: dragged narrow, the list switches to compact rows on its own.
         narrow: root.sidebarWidth < Theme.size.sidebarCompactBelow
         currentPage: root.pageKind
@@ -456,6 +466,83 @@ Item {
             height: parent.height
         }
     }
+    // G2: floating Glass header over scrolled pages (only when Glass is active and the page's
+    // main scroller has scrolled past its hero/title). Frozen static when scrolling stops.
+    property Flickable activeScroller: null
+    function syncActiveScroller() {
+        activeScroller = pageLoader.item ? mainFlickable(pageLoader.item) : null
+    }
+    onWidthChanged: Qt.callLater(syncActiveScroller)
+    onHeightChanged: Qt.callLater(syncActiveScroller)
+    readonly property real pageScrollY: activeScroller ? Math.max(0, activeScroller.contentY - activeScroller.originY) : 0
+    readonly property bool pageScrollerAtTop: {
+        if (!activeScroller || !pageLoader.item)
+            return false
+        const p = activeScroller.mapToItem(pageLoader.item, 0, 0)
+        return p.y <= Theme.space.md
+    }
+    readonly property string scrollHeaderTitle: {
+        switch (pageKind) {
+        case "home":
+            return pageLoader.item && pageLoader.item.greeting ? pageLoader.item.greeting : qsTr("Inicio")
+        case "liked":
+            return qsTr("Tus me gusta")
+        case "playlist":
+        case "album":
+        case "show":
+            return Backend.Library.currentTitle
+        case "profile":
+            return Backend.Library.profileDisplayName || Backend.Account.displayName || qsTr("Perfil")
+        default:
+            return Backend.Library.currentTitle
+        }
+    }
+    readonly property bool scrollHeaderPinned: Theme.glass.enabled
+        && pageScrollerAtTop
+        && pageKind !== "artist"
+        && !(pageLoader.item && pageLoader.item.transitionsEditable)
+        && scrollHeaderTitle !== ""
+        && pageScrollY > Theme.glass.scrollHeaderThreshold
+    onPageScrollYChanged: if (pageScrollHeader.visible) Qt.callLater(scrollHeaderGlass.scheduleRefresh)
+    Item {
+        id: pageScrollHeader
+        objectName: "pageScrollHeader"
+        x: pageArea.x
+        y: pageArea.y
+        width: pageArea.width
+        height: Theme.p5b.pinnedHeight
+        z: 2
+        enabled: false
+        opacity: root.scrollHeaderPinned ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity {
+            OpacityAnimator {
+                duration: Math.max(1, Theme.p5b.fade)
+                easing.type: Easing.Bezier
+                easing.bezierCurve: Theme.motion.easeOut
+            }
+        }
+        Accessible.ignored: true
+        GlassSurface {
+            id: scrollHeaderGlass
+            objectName: "pageScrollHeaderGlass"
+            anchors.fill: parent
+            material: "thin"
+            radius: Theme.glass.radiusMd
+            backdrop: pageArea
+            liveCapture: root.activeScroller !== null && root.activeScroller.moving
+        }
+        LibraryLabel {
+            objectName: "pageScrollHeaderTitle"
+            anchors.verticalCenter: parent.verticalCenter
+            x: Theme.space.lg
+            width: Math.max(0, parent.width - 2 * Theme.space.lg)
+            text: root.scrollHeaderTitle
+            font.pixelSize: Theme.type.title
+            font.weight: Theme.type.bold
+            elide: Text.ElideRight
+        }
+    }
     // Contrato para el trabajador del perfil: ruta profile/me, sin abrir tracks anteriores.
     Component { id: homePage; HomePage { onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner); onQueueRequested: root.queueRequested() } }
     Component { id: trackPage; TrackListPage { onAddToPlaylistRequested: uri => root.addToPlaylistRequested(uri); onProfileRequested: userId => root.navigate("profile", userId, "") } }
@@ -486,11 +573,12 @@ Item {
     }
     LibraryPlayerBar {
         id: player
+        backdrop: glassBackdrop
         sidePanelActive: root.sidePanelWanted
         onSidePanelToggled: root.sidePanelWanted = !root.sidePanelWanted
         anchors.bottom: remoteStrip.top
         width: parent.width
-        height: Theme.size.playerBar
+        height: implicitHeight
         onNowPlayingRequested: root.nowPlayingRequested()
         onQueueRequested: root.queueRequested()
         onDevicesRequested: root.devicesRequested()

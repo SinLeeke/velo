@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import Velo.Backend as Backend
 import "palettes.js" as Palettes
 
 // Velo design tokens. Single source of truth for color, type, space, shape, depth and motion.
@@ -1193,5 +1194,122 @@ QtObject {
         readonly property color eq: theme.dark ? "#ffd48d" : "#764900"
         readonly property color filter: theme.dark ? "#ffadd6" : "#89285e"
         readonly property color loopInk: theme.dark ? "#ffb198" : "#863c22"
+    }
+
+    // G2
+    readonly property Connections _glassSync: Connections {
+        target: Backend.Settings
+        ignoreUnknownSignals: true
+        function onGlassEnabledChanged() {
+            if (!theme.glass.managedByWindow)
+                theme.glass.settingEnabled = Backend.Settings.glassEnabled === true
+        }
+    }
+    readonly property QtObject glass: QtObject {
+        property bool managedByWindow: false
+        property bool settingEnabled: Backend.Settings.glassEnabled === true
+        property bool forceHighContrast: false
+        readonly property bool effectiveHighContrast: theme.highContrast || forceHighContrast
+        // Off in Modo rendimiento (falls back to standard solid neutral surfaces).
+        readonly property bool enabled: settingEnabled && !theme.performanceMode && !Backend.Settings.performanceMode
+        // System high contrast keeps Glass geometry/tokens solid without blur shaders.
+        readonly property bool canBlur: enabled && !effectiveHighContrast
+        readonly property bool blurActive: canBlur
+        readonly property bool solidFallback: enabled && !canBlur
+        // Live capture runs only with music playing in a focused, visible window; otherwise static.
+        readonly property bool liveBlur: canBlur && theme.windowVisible && theme.windowFocused
+            && theme.playing && !theme.pauseEffectsInBackground
+
+        readonly property var _opt: theme.dark ? Palettes.glass.dark : Palettes.glass.light
+        readonly property color baseTint: Qt.color(theme._p.glassTint)
+        readonly property color solidFill: Qt.color(theme._p.glassSolid)
+        readonly property real captureScale: 0.35
+
+        readonly property real backdropSaturation: _opt.saturation
+        readonly property real backdropContrast: _opt.contrast
+        readonly property real backdropBrightness: _opt.brightness
+        readonly property real pageWashOpacity: _opt.pageWash
+        readonly property real chromeWashOpacity: _opt.chromeWash
+        readonly property color itemHoverFill: theme.dark
+            ? Qt.rgba(1, 1, 1, _opt.hoverAlpha)
+            : Qt.rgba(0, 0, 0, _opt.hoverAlpha)
+
+        readonly property int radiusSm: theme.px(14)
+        readonly property int radiusMd: theme.px(18)
+        readonly property int radiusLg: theme.px(22)
+        readonly property int chromeInset: theme.px(10)
+        readonly property int scrollHeaderThreshold: theme.px(64)
+        readonly property real borderWidth: theme.stroke.hairline
+
+        readonly property QtObject thin: QtObject {
+            readonly property color tint: Qt.rgba(theme.glass.baseTint.r, theme.glass.baseTint.g,
+                                                  theme.glass.baseTint.b, theme.glass._opt.alphas.thin)
+            readonly property color solidTint: theme.glass.solidFill
+            readonly property color activeTint: theme.glass.canBlur ? tint : solidTint
+            readonly property int blurRadius: theme.px(20)
+            readonly property color border: theme.glass.effectiveHighContrast ? theme.controlBorder
+                : theme.dark ? Qt.rgba(1, 1, 1, 0.10) : Qt.rgba(0, 0, 0, 0.11)
+            readonly property color highlight: theme.glass.effectiveHighContrast ? theme.controlBorder
+                : theme.dark ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(1, 1, 1, 0.90)
+            readonly property var shadow: ({
+                offsetY: theme.px(4),
+                blur: theme.px(16),
+                spread: -theme.px(2),
+                color: Qt.rgba(0, 0, 0, theme.dark ? 0.34 : 0.10)
+            })
+        }
+
+        readonly property QtObject regular: QtObject {
+            readonly property color tint: Qt.rgba(theme.glass.baseTint.r, theme.glass.baseTint.g,
+                                                  theme.glass.baseTint.b, theme.glass._opt.alphas.regular)
+            readonly property color solidTint: theme.glass.solidFill
+            readonly property color activeTint: theme.glass.canBlur ? tint : solidTint
+            readonly property int blurRadius: theme.px(32)
+            readonly property color border: theme.glass.effectiveHighContrast ? theme.controlBorder
+                : theme.dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.12)
+            readonly property color highlight: theme.glass.effectiveHighContrast ? theme.controlBorder
+                : theme.dark ? Qt.rgba(1, 1, 1, 0.36) : Qt.rgba(1, 1, 1, 0.94)
+            readonly property var shadow: ({
+                offsetY: theme.px(8),
+                blur: theme.px(24),
+                spread: -theme.px(4),
+                color: Qt.rgba(0, 0, 0, theme.dark ? 0.42 : 0.14)
+            })
+        }
+
+        readonly property QtObject thick: QtObject {
+            readonly property color tint: Qt.rgba(theme.glass.baseTint.r, theme.glass.baseTint.g,
+                                                  theme.glass.baseTint.b, theme.glass._opt.alphas.thick)
+            readonly property color solidTint: theme.glass.solidFill
+            readonly property color activeTint: theme.glass.canBlur ? tint : solidTint
+            readonly property int blurRadius: theme.px(44)
+            readonly property color border: theme.glass.effectiveHighContrast ? theme.controlBorder
+                : theme.dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0, 0, 0, 0.14)
+            readonly property color highlight: theme.glass.effectiveHighContrast ? theme.controlBorder
+                : theme.dark ? Qt.rgba(1, 1, 1, 0.44) : Qt.rgba(1, 1, 1, 0.98)
+            readonly property var shadow: ({
+                offsetY: theme.px(12),
+                blur: theme.px(34),
+                spread: -theme.px(6),
+                color: Qt.rgba(0, 0, 0, theme.dark ? 0.50 : 0.18)
+            })
+        }
+
+        function material(name) {
+            return name === "thin" ? thin : name === "thick" ? thick : regular
+        }
+    }
+
+    // P5c
+    readonly property QtObject p5c: QtObject {
+        readonly property int playCountWidth: theme.px(108)
+        readonly property int countMs: 560 * theme.motion.scale
+        readonly property int countStepMs: 36 * theme.motion.scale
+        readonly property int cardLift: theme.px(4)
+        readonly property int cascadeSpanMs: 180 * theme.motion.scale
+        readonly property real heroArtShrink: 0.14
+        readonly property int heroScrollDrift: theme.px(14)
+        readonly property int djHaloInset: theme.px(2)
+        readonly property real djHaloScale: 1.09
     }
 }

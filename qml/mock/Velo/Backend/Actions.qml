@@ -35,14 +35,27 @@ QtObject {
     property string djRequestState: ""
     property string djRequestLabel: ""
     property string lastDjRequest: ""
+    property string lastDjPlaylistId: ""
     property int djRequestDelay: 600
     function djRequest(text) {
         const t = String(text === undefined ? "" : text).trim()
         if (t === "") return
+        djPlaylistTimer.stop()
+        lastDjPlaylistId = ""
         lastDjRequest = t
         djRequestLabel = ""
         djRequestState = "buscando"
         djRequestTimer.restart()
+    }
+    function startDjForPlaylist(playlistId) {
+        const id = String(playlistId === undefined ? "" : playlistId).trim()
+        if (id === "" || !Player.djAvailable) return
+        djRequestTimer.stop()
+        lastDjRequest = ""
+        lastDjPlaylistId = id
+        djRequestLabel = ""
+        djRequestState = "buscando"
+        djPlaylistTimer.restart()
     }
     property Timer djRequestTimer: Timer {
         interval: actions.djRequestDelay
@@ -52,6 +65,33 @@ QtObject {
             if (t === "falla") { actions.djRequestState = "error"; return }
             if (!Player.djActive) actions.startDj()
             actions.djRequestLabel = qsTr("Radio de %1").arg(actions.lastDjRequest)
+            actions.djRequestState = "sonando"
+        }
+    }
+    property Timer djPlaylistTimer: Timer {
+        interval: actions.djRequestDelay
+        onTriggered: {
+            const id = actions.lastDjPlaylistId
+            let found = null
+            for (let i = 0; i < Library.playlists.count; ++i) {
+                if (Library.playlists.get(i).playlistId === id) { found = Library.playlists.get(i); break }
+            }
+            if (id === "vacia" || (found && found.trackCount === 0)) {
+                actions.djRequestState = "error"
+                Player.error(qsTr("Esta playlist no tiene canciones para el DJ."))
+                return
+            }
+            if (id === "falla") {
+                actions.djRequestState = "error"
+                Player.error(qsTr("Spotify no pudo preparar la radio para esta playlist."))
+                return
+            }
+            const name = found ? found.name : (Library.currentKind === "playlist" && Library.currentTitle !== "" ? Library.currentTitle : id)
+            Player.contextUri = ""
+            Player.hasSession = true
+            Player.isPlaying = true
+            Player.djLine = qsTr("Arranco con algo de %1.").arg(name)
+            actions.djRequestLabel = name
             actions.djRequestState = "sonando"
         }
     }

@@ -5,6 +5,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Controls.impl
 import Velo.Backend as Backend
 import "../../theme"
+import "../glass"
 import "../motion"
 import ".."
 
@@ -14,6 +15,11 @@ import ".."
 // pins first, then Settings.librarySort, both applied in Rust).
 Item {
     id: sidebar
+    property Item backdrop: null
+    readonly property int contentInset: Theme.glass.enabled ? Theme.space.sm : 0
+    onContentInsetChanged: Qt.callLater(playlists.positionViewAtBeginning)
+    Component.onCompleted: Qt.callLater(playlists.positionViewAtBeginning)
+    readonly property alias glassSurface: sidebarGlass
     property string currentPage: "home"
     property string currentId: ""
     signal navigate(string kind, string itemId, string owner)
@@ -23,6 +29,15 @@ Item {
         const w = sidebar.Window.window
         if (event.key === Qt.Key_Space && w && w.activeFocusItem && w.activeFocusItem.activeFocusOnTab)
             event.accepted = true
+    }
+    GlassSurface {
+        id: sidebarGlass
+        objectName: "sidebarGlassSurface"
+        visible: Theme.glass.enabled
+        anchors.fill: parent
+        material: "regular"
+        radius: Theme.glass.radiusLg
+        backdrop: sidebar.backdrop
     }
     property bool creating: false
     property bool searchOpen: false
@@ -207,7 +222,9 @@ Item {
     }
     Column {
         id: fixedNav
-        width: parent.width
+        x: sidebar.contentInset
+        y: sidebar.contentInset
+        width: parent.width - 2 * sidebar.contentInset
         spacing: Theme.space.xs
         LibraryButton { id: navHome; width: parent.width; text: qsTr("Inicio"); iconSource: Qt.resolvedUrl("../../icons/home.svg"); selected: sidebar.currentPage === "home"; onClicked: sidebar.navigate("home", "", "") }
         // T3: focuses the search box of the top bar (Library.focusSearch) instead of an empty page.
@@ -229,7 +246,7 @@ Item {
                 }
                 LibraryLabel {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(0, sidebar.width - 3 * Theme.size.iconButton - Theme.icon.md - 2 * Theme.space.sm)
+                    width: Math.max(0, fixedNav.width - 3 * Theme.size.iconButton - Theme.icon.md - 2 * Theme.space.sm)
                     text: qsTr("Biblioteca")
                     font.weight: Theme.type.semibold
                 }
@@ -394,7 +411,15 @@ Item {
         padding: Theme.space.xs
         font.family: Theme.family
         font.pixelSize: Theme.type.body
-        background: SortMenu.PopoverBackground {}
+        background: GlassSurface {
+            material: "thick"
+            radius: Theme.glass.enabled ? Theme.glass.radiusMd : Theme.radius.md
+            neutralColor: Theme.surface2
+            neutralBorderWidth: Theme.stroke.hairline
+            neutralBorderColor: Theme.hairline
+            neutralShadow: true
+            neutralShadowColor: Theme.library.popoverShadow
+        }
         SortMenu.SectionLabel { text: qsTr("Ordenar por") }
         SortMenu.Choice { objectName: "sidebarSortRecentPlayed"; text: sidebar.sortLabel("recent_played"); selected: sidebar.sortKey === "recent_played"; onTriggered: sidebar.setSort("recent_played") }
         SortMenu.Choice { objectName: "sidebarSortRecentAdded"; text: sidebar.sortLabel("recent_added"); selected: sidebar.sortKey === "recent_added"; onTriggered: sidebar.setSort("recent_added") }
@@ -683,11 +708,12 @@ Item {
     ListView {
         id: playlists
         objectName: "sidebarPlaylists"
+        x: sidebar.contentInset
         anchors.top: fixedNav.bottom
         anchors.topMargin: Theme.space.xs
         anchors.bottom: account.top
         anchors.bottomMargin: Theme.space.md
-        width: parent.width
+        width: parent.width - 2 * sidebar.contentInset
         clip: true
         reuseItems: true
         model: entries
@@ -793,8 +819,10 @@ Item {
     LibraryButton {
         id: account
         objectName: "accountMenuButton"
+        x: sidebar.contentInset
         anchors.bottom: parent.bottom
-        width: parent.width
+        anchors.bottomMargin: sidebar.contentInset
+        width: parent.width - 2 * sidebar.contentInset
         text: Backend.Account.displayName !== "" ? Backend.Account.displayName : qsTr("Mi cuenta")
         Accessible.name: qsTr("Cuenta de %1").arg(text)
         contentItem: Row {
@@ -819,7 +847,7 @@ Item {
     readonly property alias accountMenu: accountMenu
     LibraryMenu {
         id: accountMenu; objectName: "accountMenu"; seedActions: false
-        x: 0; y: account.y - height - Theme.space.sm
+        x: sidebar.contentInset; y: account.y - height - Theme.space.sm
         transformOrigin: Popup.BottomLeft
         Action { text: qsTr("Ver perfil"); icon.source: Qt.resolvedUrl("../../icons/account_circle.svg"); onTriggered: sidebar.navigate("profile", "me", "") }
         Action { text: qsTr("Cerrar sesión"); icon.source: Qt.resolvedUrl("../../icons/logout.svg"); onTriggered: signOutDialog.open() }

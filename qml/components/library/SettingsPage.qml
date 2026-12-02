@@ -1193,10 +1193,35 @@ FocusScope {
                             }
                         }
                         SettingRow {
+                            objectName: "settingsGlassRow"
+                            label: qsTr("Glass")
+                            hint: Backend.Settings.performanceMode || Theme.performanceMode
+                                ? qsTr("Se muestra sólido mientras Modo rendimiento está activo.")
+                                : qsTr("Superficies translúcidas con desenfoque sobre el fondo; se combina con sistema, claro u oscuro.")
+                            keywords: qsTr("cristal translucido blur desenfoque vidrio liquid")
+                            SpringToggle {
+                                id: glassToggle
+                                objectName: "settingsGlassToggle"
+                                text: qsTr("Glass")
+                                checked: Backend.Settings.glassEnabled
+                                onToggled: {
+                                    Backend.Settings.glassEnabled = checked
+                                    colorPicker.peekGlass = -1
+                                }
+                                function syncPeek() {
+                                    colorPicker.peekGlass = (hovered || visualFocus)
+                                        && !Theme.performanceMode && !Backend.Settings.performanceMode
+                                        ? (checked ? 0 : 1) : -1
+                                }
+                                onHoveredChanged: syncPeek()
+                                onVisualFocusChanged: syncPeek()
+                            }
+                        }
+                        SettingRow {
                             objectName: "colorThemeRow"
                             label: qsTr("Tema de color")
                             hint: qsTr("Pasa el cursor por un tema para verlo en la vista previa; haz clic para aplicarlo.")
-                            keywords: qsTr("color colores paleta acento cobalto atardecer grafito lavanda ámbar velo")
+                            keywords: qsTr("color colores paleta acento cobalto atardecer grafito lavanda ámbar velo glass cristal")
                             stacked: true
                             ColorThemePicker {
                                 id: colorPicker

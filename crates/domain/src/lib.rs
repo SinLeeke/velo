@@ -567,6 +567,8 @@ impl CacheSettings {
 #[serde(default)]
 pub struct AppearanceSettings {
     pub theme: String,    // "system" | "light" | "dark"
+    /// Tema Glass: superficies translúcidas con desenfoque sobre el fondo (se apaga en Modo rendimiento).
+    pub glass_enabled: bool,
     pub language: String, // "system" | "es" | "en"
     pub reduce_motion: bool,
     /// Modo rendimiento: sin animaciones, sin fundido de fondo, sin visualizador ni drift, y
@@ -584,6 +586,7 @@ impl Default for AppearanceSettings {
     fn default() -> Self {
         Self {
             theme: "system".into(),
+            glass_enabled: false,
             language: "system".into(),
             reduce_motion: false,
             performance_mode: false,

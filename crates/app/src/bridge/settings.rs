@@ -18,6 +18,7 @@ pub mod ffi {
         #[qml_element]
         #[qml_singleton]
         #[qproperty(QString, theme)]
+        #[qproperty(bool, glass_enabled)]
         #[qproperty(QString, language)]
         #[qproperty(bool, reduce_motion)]
         #[qproperty(bool, performance_mode)]
@@ -116,6 +117,7 @@ use crate::engine::core;
 
 pub struct SettingsRust {
     theme: QString,
+    glass_enabled: bool,
     language: QString,
     reduce_motion: bool,
     performance_mode: bool,
@@ -184,6 +186,7 @@ impl Default for SettingsRust {
         apply_dj_voice(&s.playback.dj_voice);
         Self {
             theme: QString::from(s.appearance.theme.as_str()),
+            glass_enabled: s.appearance.glass_enabled,
             language: QString::from(s.appearance.language.as_str()),
             reduce_motion: s.appearance.reduce_motion,
             performance_mode: s.appearance.performance_mode,
@@ -273,6 +276,7 @@ fn persist(q: &ffi::Settings) {
     prefs.update_settings(|s| {
         s.updates.check_updates = *q.check_updates();
         s.appearance.theme = q.theme().to_string();
+        s.appearance.glass_enabled = *q.glass_enabled();
         s.appearance.language = q.language().to_string();
         s.appearance.reduce_motion = *q.reduce_motion();
         s.appearance.performance_mode = *q.performance_mode();
@@ -381,6 +385,9 @@ impl cxx_qt::Initialize for ffi::Settings {
             .release();
         self.as_mut()
             .on_color_theme_changed(persist_and_sync)
+            .release();
+        self.as_mut()
+            .on_glass_enabled_changed(persist_and_sync)
             .release();
         self.as_mut()
             .on_audio_cache_enabled_changed(persist_and_sync)
@@ -514,6 +521,7 @@ impl ffi::Settings {
         self.as_mut().set_mascot_enabled(s.playback.mascot_enabled);
         self.as_mut()
             .set_color_theme(QString::from(s.playback.color_theme.as_str()));
+        self.as_mut().set_glass_enabled(s.appearance.glass_enabled);
         self.as_mut().set_audio_cache_enabled(s.cache.audio_enabled);
         self.as_mut()
             .set_audio_cache_limit_mb(s.cache.audio_limit_mb as i32);

@@ -7,6 +7,7 @@ QtObject {
     id: settings
 
     property string theme: "dark"           // "system" | "light" | "dark"
+    property bool glassEnabled: false       // G2: Liquid Glass surfaces (combines with system/light/dark; off in Modo rendimiento)
     property string colorTheme: "velo"      // F1: Theme.palette preset (Theme.palettes: velo, cobalto, atardecer, grafito, lavanda, ambar)
     property string language: "system"      // "system" | "es" | "en"
     property bool reduceMotion: false

@@ -6,6 +6,9 @@ Exit 1 (and one line per failure) when a preset breaks a rule:
   - accentInk on accent >= 4.5:1
   - controlBorder and focusRing (= accent) >= 3:1 on bg and surface1-3
   - accent >= 4.5:1 on accentSoft (accent at 14 % / 10 % over bg and surface1)
+  - G2 Glass worst-case contrast (over #000000..#FFFFFF shaped by MultiEffect + preset glassTint,
+    on thin/regular/thick, thick+hover, glassSolid and pageWash): text, textSecondary,
+    textTertiary, accent, danger >= 4.5:1; controlBorder and focusRing >= 3:1
 Usage: python scripts/check_contrast.py
 """
 import json
@@ -22,6 +25,21 @@ def load():
     src = PALETTES.read_text(encoding="utf-8")
     block = src.split("// BEGIN PRESETS", 1)[1].split("// END PRESETS", 1)[0]
     return json.loads(block[block.index("{"):block.rindex("}") + 1])
+
+
+def load_glass():
+    src = PALETTES.read_text(encoding="utf-8")
+    block = src.split("// BEGIN GLASS", 1)[1].split("// END GLASS", 1)[0]
+    return json.loads(block[block.index("{"):block.rindex("}") + 1])
+
+
+def multieffect_extremes(contrast, brightness):
+    pts = []
+    for src in (0.0, 1.0):
+        v1 = max(0.0, min(1.0, (src - 0.5) * (1.0 + contrast) + 0.5 + brightness))
+        v2 = max(0.0, min(1.0, (src + brightness - 0.5) * (1.0 + contrast) + 0.5))
+        pts.extend(([v1, v1, v1], [v2, v2, v2]))
+    return pts
 
 
 def rgb(hex_color):
@@ -43,8 +61,10 @@ def over(top, alpha, base):
     return [t * alpha + b * (1 - alpha) for t, b in zip(top, base)]
 
 
-def check(presets):
+def check(presets, glass=None):
     failures = []
+    if glass is None:
+        glass = load_glass()
 
     def need(value, minimum, what):
         if value < minimum:
@@ -65,6 +85,26 @@ def check(presets):
             for s in ("bg", "surface1"):
                 soft = over(c["accent"], SOFT_ALPHA[mode], c[s])
                 need(ratio(c["accent"], soft), 4.5, f"{tag} accent on accentSoft/{s}")
+
+            # G2: worst-case Glass contrast across thin/regular/thick, hover, solid fallback and page wash.
+            opt = glass[mode]
+            extremes = multieffect_extremes(opt["contrast"], opt["brightness"])
+            hover_base = [1.0, 1.0, 1.0] if mode == "dark" else [0.0, 0.0, 0.0]
+            glass_surfaces = [("glassSolid", c["glassSolid"])]
+            for layer_name, alpha in opt["alphas"].items():
+                for idx, ext in enumerate(extremes):
+                    comp = over(c["glassTint"], alpha, ext)
+                    glass_surfaces.append((f"glass.{layer_name}[ext{idx}]", comp))
+                    if layer_name == "thick":
+                        hov = over(hover_base, opt["hoverAlpha"], comp)
+                        glass_surfaces.append((f"glass.thick+hover[ext{idx}]", hov))
+            for idx, src_extreme in enumerate(([0.0, 0.0, 0.0], [1.0, 1.0, 1.0])):
+                glass_surfaces.append((f"glass.pageWash[ext{idx}]", over(src_extreme, opt["pageWash"], c["bg"])))
+            for s_name, surf in glass_surfaces:
+                for t in TEXT + ("danger",):
+                    need(ratio(c[t], surf), 4.5, f"{tag} {t} on {s_name}")
+                need(ratio(c["controlBorder"], surf), 3, f"{tag} controlBorder on {s_name}")
+                need(ratio(c["accent"], surf), 3, f"{tag} focusRing on {s_name}")
     return failures
 
 

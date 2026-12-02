@@ -36,6 +36,13 @@ FocusScope {
     property real transitionSpace: 0
     property real albumWidth: 0
     property real addedWidth: 0
+    // P5c: play count column for Artist "Populares" (rolls up once on first appearance).
+    property real playCount: -1
+    property real playCountWidth: 0
+    property bool countPlayOnce: false
+    property real _playProgress: 1
+    readonly property int displayedPlayCount: playCount < 0 ? -1 : Math.round(playCount * _playProgress)
+    signal playCountStarted()
     // F4 "Ver como: Compacta": no artwork, title and artist on one line, shorter row.
     property bool compact: false
     // R4: the page's one TrackMenu, shared by all its rows (filled with this row's song when it
@@ -49,7 +56,9 @@ FocusScope {
     // Mouse focus keeps keyboard actions available without showing the focus ring.
     property bool mouseFocus: false
     Accessible.role: Accessible.ListItem
-    Accessible.name: qsTr("%1, %2, %3").arg(title).arg(artist).arg(album)
+    Accessible.name: playCount >= 0
+        ? qsTr("%1, %2, %3 reproducciones").arg(title).arg(artist).arg(Number(Math.round(playCount)).toLocaleString(Qt.locale(), "f", 0))
+        : qsTr("%1, %2, %3").arg(title).arg(artist).arg(album)
     // Lists that are not Library.tracks (artist "Populares") pass their own play function.
     property var playAction: null
     property int keyboardCount: ListView.view ? ListView.view.count : 0
@@ -85,7 +94,51 @@ FocusScope {
         if (!sharedMenu) ownMenu.active = true
         contextMenu.openFor(row, width - contextMenu.width, height)
     }
-    ListView.onPooled: { pending = false; if (contextMenu && contextMenu.row === row) contextMenu.close() }
+    function syncPlayCount() {
+        playCountRoll.stop()
+        if (playCount < 0 || !visible) {
+            _playProgress = 1
+            return
+        }
+        if (!countPlayOnce) {
+            _playProgress = 1
+            return
+        }
+        playCountStarted()
+        if (!Theme.p5b.move || Theme.p5c.countMs <= 0) {
+            _playProgress = 1
+            return
+        }
+        _playProgress = 0
+        playCountDelay.duration = Math.min(Math.max(0, index), 4) * Theme.p5c.countStepMs
+        playCountRoll.start()
+    }
+    onPlayCountChanged: syncPlayCount()
+    onVisibleChanged: if (visible) syncPlayCount()
+    Component.onCompleted: syncPlayCount()
+    Connections {
+        target: Theme.p5b
+        function onMoveChanged() {
+            if (!Theme.p5b.move && playCountRoll.running) {
+                playCountRoll.stop()
+                row._playProgress = 1
+            }
+        }
+    }
+    SequentialAnimation {
+        id: playCountRoll
+        PauseAnimation { id: playCountDelay }
+        NumberAnimation {
+            target: row
+            property: "_playProgress"
+            from: 0
+            to: 1
+            duration: Math.max(1, Theme.p5c.countMs)
+            easing.type: Easing.Bezier
+            easing.bezierCurve: Theme.h1.easeOutQuint
+        }
+    }
+    ListView.onPooled: { playCountRoll.stop(); _playProgress = 1; pending = false; if (contextMenu && contextMenu.row === row) contextMenu.close() }
     onActiveFocusChanged: {
         if (!activeFocus) mouseFocus = false
         if (activeFocus && ListView.view) {
@@ -180,7 +233,7 @@ FocusScope {
     // bars stop re-evaluating there too. Paused or minimized: not playing / not running.
     readonly property var levels: playingHere && visible && Backend.Player.isPlaying && Backend.Visualizer.running ? Backend.Visualizer.bands : null
     // Reused delegates: whatever an exit/remove transition left behind is reset here.
-    ListView.onReused: opacity = 1
+    ListView.onReused: { opacity = 1; syncPlayCount() }
     MouseArea {
         id: pointer
         anchors.fill: parent
@@ -373,6 +426,18 @@ FocusScope {
             width: Theme.m3c.toneWidth
             anchors.verticalCenter: parent.verticalCenter
             tone: row.trackTone
+        }
+        LibraryLabel {
+            id: playCountLabel
+            objectName: "trackPlayCount"
+            width: row.playCountWidth
+            visible: width > 0 && row.playCount >= 0
+            anchors.verticalCenter: parent.verticalCenter
+            text: row.displayedPlayCount >= 0 ? Number(row.displayedPlayCount).toLocaleString(Qt.locale(), "f", 0) : ""
+            color: Theme.textSecondary
+            font.pixelSize: Theme.type.caption
+            font.features: Theme.tabularFeatures
+            horizontalAlignment: Text.AlignRight
         }
         LibraryLabel {
             id: albumLabel

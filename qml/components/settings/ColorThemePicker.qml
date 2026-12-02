@@ -13,11 +13,15 @@ Flow {
     id: picker
     objectName: "colorThemePicker"
     property string peekMode: ""
+    property int peekGlass: -1
     property string peek: ""                                   // preset under the cursor / focus
     readonly property string current: Backend.Settings.colorTheme || "velo"
     readonly property string shownPalette: peek !== "" ? peek : current
     readonly property bool shownDark: peekMode === "dark" ? true : peekMode === "light" ? false
                                     : peekMode === "system" ? Theme.systemDark : Theme.dark
+    readonly property bool appliedGlass: Backend.Settings.glassEnabled === true
+        && !Theme.performanceMode && !Backend.Settings.performanceMode
+    readonly property bool shownGlass: peekGlass >= 0 ? (peekGlass === 1) : appliedGlass
     readonly property alias preview: preview
     spacing: Theme.space.xl
 
@@ -150,16 +154,19 @@ Flow {
             id: preview
             palette: picker.shownPalette
             dark: picker.shownDark
+            glass: picker.shownGlass
         }
         Text {
             objectName: "themePreviewCaption"
             width: preview.width
             wrapMode: Text.WordWrap
-            text: picker.peek !== "" || picker.peekMode !== ""
-                  ? qsTr("Así se vería: %1, %2").arg(Theme.paletteLabels[picker.shownPalette] || picker.shownPalette)
-                        .arg(picker.shownDark ? qsTr("oscuro") : qsTr("claro"))
-                  : qsTr("Ahora: %1, %2").arg(Theme.paletteLabels[picker.shownPalette] || picker.shownPalette)
-                        .arg(picker.shownDark ? qsTr("oscuro") : qsTr("claro"))
+            readonly property string glassSuffix: picker.shownGlass ? qsTr(" · Glass")
+                : (picker.peekGlass === 0 && picker.appliedGlass ? qsTr(" · Sólido") : "")
+            text: picker.peek !== "" || picker.peekMode !== "" || picker.peekGlass >= 0
+                  ? qsTr("Así se vería: %1, %2%3").arg(Theme.paletteLabels[picker.shownPalette] || picker.shownPalette)
+                        .arg(picker.shownDark ? qsTr("oscuro") : qsTr("claro")).arg(glassSuffix)
+                  : qsTr("Ahora: %1, %2%3").arg(Theme.paletteLabels[picker.shownPalette] || picker.shownPalette)
+                        .arg(picker.shownDark ? qsTr("oscuro") : qsTr("claro")).arg(glassSuffix)
             font.family: Theme.family
             font.pixelSize: Theme.type.caption
             color: Theme.textSecondary

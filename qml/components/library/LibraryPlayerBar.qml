@@ -5,6 +5,7 @@ import QtQuick.Templates as T
 import Velo.Backend as Backend
 import "../../theme"
 import ".."
+import "../glass"
 import "../nowplaying"
 import "../motion"
 
@@ -12,6 +13,11 @@ Rectangle {
     id: bar
     // S1-NP: NowPlayingMorph finds the bar by name and flies the big cover out of `coverTile`.
     objectName: "libraryPlayerBar"
+    property Item backdrop: null
+    readonly property int edgeInset: Theme.glass.enabled ? Theme.glass.chromeInset : 0
+    readonly property int topInset: Theme.glass.enabled ? Theme.space.xxs : 0
+    readonly property int bottomInset: Theme.glass.enabled ? Theme.glass.chromeInset : 0
+    readonly property alias glassSurface: barGlass
     readonly property Item coverTile: tileSlot
     signal nowPlayingRequested()
     signal queueRequested()
@@ -24,9 +30,22 @@ Rectangle {
         if (event.key === Qt.Key_Space && w && w.activeFocusItem && w.activeFocusItem.activeFocusOnTab)
             event.accepted = true
     }
-    color: Theme.surface1
-    implicitHeight: Theme.size.playerBar
-    Rectangle { width: parent.width; height: Theme.stroke.hairline; color: Theme.hairline }
+    color: Theme.glass.enabled ? Theme.library.clearPaint : Theme.surface1
+    implicitHeight: Theme.glass.enabled ? Theme.size.playerBar + topInset + bottomInset : Theme.size.playerBar
+    Rectangle { visible: !Theme.glass.enabled; width: parent.width; height: Theme.stroke.hairline; color: Theme.hairline }
+    GlassSurface {
+        id: barGlass
+        objectName: "playerBarGlassSurface"
+        visible: Theme.glass.enabled
+        anchors.fill: parent
+        anchors.leftMargin: bar.edgeInset
+        anchors.rightMargin: bar.edgeInset
+        anchors.topMargin: bar.topInset
+        anchors.bottomMargin: bar.bottomInset
+        material: "thick"
+        radius: Theme.glass.radiusLg
+        backdrop: bar.backdrop
+    }
 
     // ---- S9/N1: visualizer behind the controls (Settings.playerBarVisualizer: off/bars/wave).
     // R3: chosen from the bar's context menu (right click anywhere on the bar) or in Ajustes.
@@ -64,6 +83,9 @@ Rectangle {
     // T4: free space = not within barMargin of the song button, the transport buttons, the
     // progress slider or the action buttons (their rows include the gaps between buttons).
     function freeAt(x, y) {
+        if (Theme.glass.enabled && (x < barGlass.x || x > barGlass.x + barGlass.width
+                || y < barGlass.y || y > barGlass.y + barGlass.height))
+            return false
         const m = Theme.nowPlayingClicks.barMargin
         for (const item of [track, transportButtons, seek, actions]) {
             const p = item.mapToItem(bar, 0, 0)
@@ -98,7 +120,15 @@ Rectangle {
         padding: Theme.space.xs
         font.family: Theme.family
         font.pixelSize: Theme.type.body
-        background: SortMenu.PopoverBackground {}
+        background: GlassSurface {
+            material: "thick"
+            radius: Theme.glass.enabled ? Theme.glass.radiusMd : Theme.radius.md
+            neutralColor: Theme.surface2
+            neutralBorderWidth: Theme.stroke.hairline
+            neutralBorderColor: Theme.hairline
+            neutralShadow: true
+            neutralShadowColor: Theme.library.popoverShadow
+        }
         SortMenu.SectionLabel { text: qsTr("Visualizador de la barra") }
         SortMenu.Choice { objectName: "playerBarVizOff"; text: qsTr("Desactivado"); selected: bar.vizMode === "off"; onTriggered: bar.setVisualizer("off") }
         SortMenu.Choice { objectName: "playerBarVizBars"; text: qsTr("Espectro"); selected: bar.vizMode === "bars"; onTriggered: bar.setVisualizer("bars") }
@@ -107,10 +137,12 @@ Rectangle {
     Loader {
         id: vizLoader
         objectName: "playerBarViz"
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.bottom: parent.bottom
-        height: parent.height - Theme.stroke.hairline
+        anchors.left: barGlass.left
+        anchors.right: barGlass.right
+        anchors.bottom: barGlass.bottom
+        anchors.leftMargin: Theme.glass.enabled ? Theme.space.md : 0
+        anchors.rightMargin: Theme.glass.enabled ? Theme.space.md : 0
+        height: barGlass.height - Theme.stroke.hairline
         // G4: the drawing stays inside the bar (VisualizerBand bends its crests under the top
         // edge); the clip is a cheap scissor that also guarantees it for any overshoot.
         clip: true
@@ -327,10 +359,10 @@ Rectangle {
     LibraryButton {
         id: track
         objectName: "playerBarTrack"
-        anchors.left: parent.left
+        anchors.left: barGlass.left
         anchors.leftMargin: Theme.space.lg
-        anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(bar.width / 3, Theme.size.coverMax + Theme.space.xxl)
+        anchors.verticalCenter: barGlass.verticalCenter
+        width: Math.min(barGlass.width / 3, Theme.size.coverMax + Theme.space.xxl)
         height: Theme.size.trackRow
         // E2: with nothing playing and Velo's own audio off, the button offers to turn it on.
         readonly property bool offerAudio: !Backend.Player.hasSession && Backend.Account.signedIn && !Backend.Account.audioReady
@@ -407,7 +439,7 @@ Rectangle {
         anchors.right: actions.left
         anchors.leftMargin: Theme.space.xl
         anchors.rightMargin: Theme.space.xl
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenter: barGlass.verticalCenter
         spacing: Theme.space.xs
         Row {
             id: transportButtons
@@ -782,9 +814,9 @@ Rectangle {
     }
     Row {
         id: actions
-        anchors.right: parent.right
+        anchors.right: barGlass.right
         anchors.rightMargin: Theme.space.lg
-        anchors.verticalCenter: parent.verticalCenter
+        anchors.verticalCenter: barGlass.verticalCenter
         spacing: Theme.space.sm
         IconButton {
             id: likeButton

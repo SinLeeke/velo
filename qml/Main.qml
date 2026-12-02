@@ -32,6 +32,8 @@ Window {
     property string shownView: ""
     // T3: bottom space of the library (player bar + «Reproduciendo en…» strip); the queue and the device picker end above it.
     readonly property real libraryBottomReserve: viewLoader.item && "bottomReserve" in viewLoader.item ? viewLoader.item.bottomReserve : Theme.size.playerBar
+    readonly property Item glassBackdrop: shownView === "library" && viewLoader.visible && viewLoader.item
+        && "glassBackdrop" in viewLoader.item ? viewLoader.item.glassBackdrop : null
     property bool loginHasAppeared: false
     onWantedViewChanged: syncView()
     onSignedInChanged: if (!signedIn) {
@@ -117,6 +119,16 @@ Window {
             const next = Backend.Settings.colorTheme || "velo"
             if (next !== Theme.palette)
                 snapshotFade.run(() => { Theme.palette = next }, Theme.motion.themeFade, Theme.motion.easeInOut, null)
+        }
+        function onGlassEnabledChanged() {
+            const next = Backend.Settings.glassEnabled === true
+            if (next === Theme.glass.settingEnabled)
+                return
+            if (Theme.performanceMode || Backend.Settings.performanceMode) {
+                Theme.glass.settingEnabled = next
+                return
+            }
+            snapshotFade.run(() => { Theme.glass.settingEnabled = next }, Theme.motion.themeFade, Theme.motion.easeInOut, null)
         }
     }
     Connections {
@@ -221,6 +233,8 @@ Window {
     Component.onCompleted: {
         Theme.mode = Backend.Settings.theme   // before the first frame: no theme flash
         Theme.palette = Backend.Settings.colorTheme || "velo"
+        Theme.glass.managedByWindow = true
+        Theme.glass.settingEnabled = Backend.Settings.glassEnabled === true
         Theme.zoom = settingsZoom()           // and no zoom jump
         shownView = wantedView
         applyPalette()

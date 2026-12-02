@@ -40,6 +40,15 @@ Item {
     Connections {
         target: Backend.Library
         function onLoadingChanged() { if (Backend.Library.loading) page.localLoadError = "" }
+        function onArtistStatusChanged() { if (Backend.Library.artistStatus === "loading") page.countedPopular = ({}) }
+    }
+    // P5c: tracks whose play count has already rolled up once for this artist visit.
+    property var countedPopular: ({})
+    function markPopularCounted(key) {
+        if (countedPopular[key]) return
+        const next = Object.assign({}, countedPopular)
+        next[key] = true
+        countedPopular = next
     }
     // -1 unknown (asking), 0 not following, 1 following. Kept here so a menu that inspects
     // another URI through the shared Actions singleton does not flip this button.
@@ -49,7 +58,7 @@ Item {
         following = -1
         if (artistUri !== "") Backend.Actions.inspectSaved(artistUri)
     }
-    onArtistIdChanged: { popularExpanded = false; bioExpanded = false; localLoadError = ""; if (initialized) refreshFollowing() }
+    onArtistIdChanged: { popularExpanded = false; bioExpanded = false; localLoadError = ""; countedPopular = ({}); if (initialized) refreshFollowing() }
     Component.onCompleted: { initialized = true; refreshFollowing() }
     Connections {
         target: Backend.Actions
@@ -301,11 +310,22 @@ Item {
                     reuseItems: true
                     model: Backend.Library.artistPopular
                     delegate: TrackRow {
+                        required property var model
+                        readonly property string countKey: uri !== "" ? uri : String(index)
+                        readonly property real resolvedPlayCount: model.playCount !== undefined && model.playCount >= 0 ? Number(model.playCount)
+                            : (/^\d+$/.test(model.addedLabel || "") ? Number(model.addedLabel) : -1)
+                        readonly property real effectivePlayWidth: resolvedPlayCount >= 0 && page.rowWidth >= Theme.px(420) ? Theme.p5c.playCountWidth : 0
                         visible: index < popularList.shown
                         width: popularList.width - Theme.space.sm
                         numberWidth: page.numberWidth
-                        titleWidth: page.titleWidth
-                        albumWidth: page.albumWidth
+                        playCount: resolvedPlayCount
+                        playCountWidth: effectivePlayWidth
+                        countPlayOnce: resolvedPlayCount >= 0 && !page.countedPopular[countKey]
+                        onPlayCountStarted: page.markPopularCounted(countKey)
+                        titleWidth: resolvedPlayCount >= 0
+                            ? Math.max(0, page.flexWidth - (effectivePlayWidth > 0 ? effectivePlayWidth + Theme.space.md : 0))
+                            : page.titleWidth
+                        albumWidth: resolvedPlayCount >= 0 ? 0 : page.albumWidth
                         addedWidth: 0
                         keyboardCount: popularList.shown
                         sharedMenu: songMenu

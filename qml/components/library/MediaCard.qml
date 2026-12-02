@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Templates as T
 import Velo.Backend as Backend
 import "../../theme"
@@ -73,6 +74,20 @@ T.AbstractButton {
     Keys.onEnterPressed: clicked()
     // Hover surface fades (opacity only): in at `instant`, out at `fast`.
     readonly property bool surfaceShown: enabled && (hovered || visualFocus)
+    // P5c: subtle spring lift + raised shadow on hover / focus, coherent with Inicio's P5a peek
+    // (HomeShelfCard defines `peeking` and owns its own cover lift + shadow).
+    property bool hoverElevation: !("peeking" in card)
+    readonly property bool elevated: hoverElevation && effectsAllowed && surfaceShown && !down
+    onEffectsAllowedChanged: if (!effectsAllowed) shadowFade.complete()
+    transform: Translate {
+        id: hoverRise
+        objectName: "mediaCardLift"
+        y: card.elevated ? -Theme.p5c.cardLift : 0
+        Behavior on y {
+            enabled: card.effectsAllowed
+            SpringAnimation { spring: Theme.button.spring; damping: Theme.button.damping; epsilon: 0.25 }
+        }
+    }
     background: Rectangle {
         radius: Theme.radius.lg
         color: card.visualFocus ? Theme.accentSoft : Theme.surface2
@@ -82,6 +97,27 @@ T.AbstractButton {
         }
         border.width: card.visualFocus ? Theme.stroke.focus : 0
         border.color: Theme.focusRing
+        RectangularShadow {
+            objectName: "mediaCardShadow"
+            z: -1
+            anchors.fill: parent
+            radius: parent.radius
+            offset.y: Theme.elevation.raised.offsetY
+            blur: Theme.elevation.raised.blur
+            spread: Theme.elevation.raised.spread
+            visible: card.effectsAllowed
+            color: Qt.rgba(0, 0, 0, Theme.elevation.raised.alpha)
+            opacity: card.surfaceShown && !card.down ? 1 : 0
+            Behavior on opacity {
+                enabled: card.effectsAllowed
+                OpacityAnimator {
+                    id: shadowFade
+                    duration: Math.max(1, card.surfaceShown ? Theme.motion.instant : Theme.motion.fast)
+                    easing.type: Easing.Bezier
+                    easing.bezierCurve: Theme.motion.easeOut
+                }
+            }
+        }
     }
     contentItem: Column {
         id: cardContent

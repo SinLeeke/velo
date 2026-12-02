@@ -5,6 +5,7 @@ import QtQuick.Effects
 import Velo.Backend as Backend
 import "../../theme"
 import "../../nav"
+import "../glass"
 import "../motion"
 
 Menu {
@@ -99,24 +100,21 @@ Menu {
         }
         background: Rectangle {
             radius: Theme.radius.sm
-            color: entry.highlighted ? Theme.surface3 : Theme.surface2
+            color: entry.highlighted
+                ? (Theme.glass.enabled ? Theme.glass.itemHoverFill : Theme.surface3)
+                : (Theme.glass.enabled ? Theme.library.clearPaint : Theme.surface2)
         }
     }
     // P2-1: lifted off the rows and cards (also surface2 on hover) by the popover elevation.
-    // One RectangularShadow (SDF, single draw call, no layer).
-    background: Rectangle {
-        color: Theme.surface2
-        radius: Theme.radius.md
-        border.width: Theme.stroke.hairline
-        border.color: Theme.hairline
-        RectangularShadow {
-            z: -1
-            anchors.fill: parent
-            radius: parent.radius
-            offset.y: Theme.elevation.popover.offsetY
-            blur: Theme.elevation.popover.blur
-            spread: Theme.elevation.popover.spread
-            color: Theme.library.contextMenuShadow
-        }
+    // G2: switches to frosted thick Glass when Theme.glass.enabled; zero FBOs when off.
+    background: GlassSurface {
+        objectName: "libraryMenuSurface"
+        material: "thick"
+        radius: Theme.glass.enabled ? Theme.glass.radiusMd : Theme.radius.md
+        neutralColor: Theme.surface2
+        neutralBorderWidth: Theme.stroke.hairline
+        neutralBorderColor: Theme.hairline
+        neutralShadow: true
+        neutralShadowColor: Theme.library.contextMenuShadow
     }
 }

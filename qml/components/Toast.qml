@@ -3,6 +3,7 @@ import QtQuick.Controls.impl
 import QtQuick.Effects
 import Velo.Backend as Backend
 import "../theme"
+import "glass"
 import "library"
 import "."
 
@@ -83,19 +84,25 @@ Item {
             onTranslationChanged: if (active) dx = translation.x
             onActiveChanged: { if (!active && Math.abs(dx) > Theme.p5b.swipe) root.dismiss(); if (!active) dx = 0 }
         }
-        RectangularShadow {
-            anchors.fill: face; radius: face.radius
-            offset.y: Theme.elevation.popover.offsetY
-            blur: Theme.elevation.popover.blur
-            spread: Theme.elevation.popover.spread
-            color: Theme.elevation.popoverShadow
+        GlassSurface {
+            id: faceSurface
+            objectName: "toastGlassSurface"
+            anchors.fill: parent
+            material: "thick"
+            radius: Theme.glass.enabled ? Theme.glass.radiusMd : Theme.radius.lg
+            neutralColor: Theme.surface2
+            neutralShadow: true
+            neutralShadowColor: Theme.elevation.popoverShadow
         }
-        Rectangle {
+        Item {
             id: face
-            anchors.fill: parent; radius: Theme.radius.lg; color: Theme.surface2
-            clip: true
+            anchors.fill: parent
             Rectangle {   // kind rail
-                width: Theme.space.xs; height: parent.height
+                x: Theme.glass.enabled ? Theme.space.sm : 0
+                y: Theme.glass.enabled ? Theme.space.md : 0
+                width: Theme.space.xs
+                height: Theme.glass.enabled ? Math.max(Theme.space.sm, parent.height - 2 * Theme.space.md) : parent.height
+                radius: Theme.glass.enabled ? width / 2 : 0
                 color: root.isError ? Theme.danger : Theme.accent
             }
         }
@@ -137,6 +144,7 @@ Item {
         id: incoming
         YAnimator { target: card; to: 0; duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
         OpacityAnimator { target: card; to: 1; duration: Math.max(1, Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+        onFinished: Qt.callLater(faceSurface.scheduleRefresh)
     }
     ParallelAnimation {
         id: outgoing

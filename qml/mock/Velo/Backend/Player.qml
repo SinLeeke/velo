@@ -122,9 +122,10 @@ QtObject {
     property real paletteScrimLightOpacity: 0.0
 
     property ListModel queue: ListModel {
-        ListElement { trackId: "q1"; uri: "spotify:track:q1"; title: "Faro sin costa"; artist: "Lumen Fiel"; album: "Atlas de agua"; durationMs: 198000; imageUrl: ""; liked: false; artistId: "a1"; albumId: "al1" }
-        ListElement { trackId: "q2"; uri: "spotify:track:q2"; title: "Insomne"; artist: "Bosque Bajo, Iria Sol"; album: "Canciones y demos 2019–2023"; durationMs: 210000; imageUrl: ""; liked: true; artistId: "a2"; albumId: "al2" }
-        ListElement { trackId: "q3"; uri: "spotify:track:q3"; title: "Sal en la ventana"; artist: "Lumen Fiel"; album: "Atlas de agua"; durationMs: 244000; imageUrl: ""; liked: false; artistId: "a1"; albumId: "al1" }
+        ListElement { trackId: "q1"; uri: "spotify:track:q1"; title: "Faro sin costa"; artist: "Lumen Fiel"; album: "Atlas de agua"; durationMs: 198000; imageUrl: ""; liked: false; artistId: "a1"; albumId: "al1"; fromAutoplay: false }
+        ListElement { trackId: "q2"; uri: "spotify:track:q2"; title: "Insomne"; artist: "Bosque Bajo, Iria Sol"; album: "Canciones y demos 2019–2023"; durationMs: 210000; imageUrl: ""; liked: true; artistId: "a2"; albumId: "al2"; fromAutoplay: false }
+        ListElement { trackId: "q3"; uri: "spotify:track:q3"; title: "Sal en la ventana"; artist: "Lumen Fiel"; album: "Atlas de agua"; durationMs: 244000; imageUrl: ""; liked: false; artistId: "a1"; albumId: "al1"; fromAutoplay: true }
+        ListElement { trackId: "q4"; uri: "spotify:track:q4"; title: "Niebla en el puerto"; artist: "Iria Sol"; album: "Costa norte"; durationMs: 205000; imageUrl: ""; liked: false; artistId: "a2"; albumId: "al2"; fromAutoplay: true }
     }
     property ListModel devices: ListModel {
         ListElement { deviceId: "d1"; name: "ESCRITORIO-JUAN"; kind: "Computer"; isActive: true }

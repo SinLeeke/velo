@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Effects
 import QtQuick.Templates as T
 import "../../theme"
+import "../glass"
 import "../motion"
 
 // Modal dialog of the library world (M1b, E6): scrim over the window, centered surface2 card
@@ -48,20 +49,15 @@ T.Popup {
         }
     }
 
-    background: Rectangle {
-        radius: Theme.radius.lg
-        color: Theme.surface2
-        border.width: Theme.stroke.hairline
-        border.color: Theme.hairline
-        RectangularShadow {
-            z: -1
-            anchors.fill: parent
-            radius: parent.radius
-            offset.y: Theme.elevation.popover.offsetY
-            blur: Theme.elevation.popover.blur
-            spread: Theme.elevation.popover.spread
-            color: Theme.elevation.popoverShadow
-        }
+    background: GlassSurface {
+        objectName: "libraryDialogSurface"
+        material: "thick"
+        radius: Theme.glass.enabled ? Theme.glass.radiusLg : Theme.radius.lg
+        neutralColor: Theme.surface2
+        neutralBorderWidth: Theme.stroke.hairline
+        neutralBorderColor: Theme.hairline
+        neutralShadow: true
+        neutralShadowColor: Theme.elevation.popoverShadow
     }
 
     contentItem: Item {

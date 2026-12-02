@@ -338,6 +338,33 @@ dj_voice = 'VOICE99'
             .unwrap();
     }
     #[tokio::test]
+    async fn glass_enabled_defaults_off_and_persists_with_any_theme() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        // Un settings.toml previo sin `glass_enabled` arranca desactivado y conserva `theme`.
+        tokio::fs::write(&path, "[appearance]\ntheme = 'light'\n")
+            .await
+            .unwrap();
+        let mut store = TomlSettingsStore::with_path(&path).await.unwrap();
+        assert_eq!(store.load().appearance.theme, "light");
+        assert!(!store.load().appearance.glass_enabled);
+        for glass_enabled in [true, false] {
+            let mut settings = store.load();
+            settings.appearance.glass_enabled = glass_enabled;
+            store.save(&settings);
+            tokio::task::spawn_blocking(move || drop(store))
+                .await
+                .unwrap();
+            let text = tokio::fs::read_to_string(&path).await.unwrap();
+            assert!(text.contains(&format!("glass_enabled = {glass_enabled}")));
+            store = TomlSettingsStore::with_path(&path).await.unwrap();
+            assert_eq!(store.load(), settings);
+        }
+        tokio::task::spawn_blocking(move || drop(store))
+            .await
+            .unwrap();
+    }
+    #[tokio::test]
     async fn color_theme_defaults_to_velo_persists_and_validates_ids() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.toml");
@@ -438,6 +465,7 @@ dj_voice = 'VOICE99'
         s.playback.output_buffer_ms = 50;
         s.cache.audio_enabled = false;
         s.cache.audio_limit_mb = 4096;
+        s.appearance.glass_enabled = true;
         s.appearance.sidebar_compact = true;
         s.appearance.compact_tracks = true;
         s.appearance.ui_zoom = 0.75;
