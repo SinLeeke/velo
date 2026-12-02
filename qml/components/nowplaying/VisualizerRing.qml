@@ -25,7 +25,8 @@ Item {
     property real innerRadius: 0           // radius of the round cover art (half side if square), px
     property bool square: false
     property real cornerRadius: 0          // square mode: the art's corner radius, px
-    property bool interpolate: !Theme.performanceMode
+    readonly property real displayGain: Theme.reduceMotion ? gain * 0.4 : gain
+    property bool interpolate: !Theme.performanceMode && !Theme.reduceMotion
     property bool running: Player.isPlaying
     readonly property bool animationOn: running && Player.isPlaying && visible && Window.window !== null
         && Window.visibility !== Window.Minimized && Window.visibility !== Window.Hidden
@@ -72,16 +73,16 @@ Item {
         if (shape === "wave") {
             blobPoints = square
                 ? Viz.squareInto(blobPoints, drawn, width / 2, height / 2, startRadius, outerRadius,
-                                 Theme.vizStyle.ringSamples, Theme.vizStyle.blobFloor, gain, startCorner)
+                                 Theme.vizStyle.ringSamples, Theme.vizStyle.blobFloor, displayGain, startCorner)
                 : Viz.ringInto(blobPoints, drawn, width / 2, height / 2, startRadius, outerRadius,
-                               Theme.vizStyle.ringSamples, Theme.vizStyle.blobFloor, gain)
+                               Theme.vizStyle.ringSamples, Theme.vizStyle.blobFloor, displayGain)
             blobPath.path = blobPoints
         }
     }
     onDrawnChanged: rebuild(false)
     onWidthChanged: rebuild(true)
     onHeightChanged: rebuild(true)
-    onGainChanged: rebuild(true)
+    onDisplayGainChanged: rebuild(true)
     onShapeChanged: rebuild(true)
     onStartRadiusChanged: rebuild(true)
     onOuterRadiusChanged: rebuild(true)
@@ -129,7 +130,7 @@ Item {
                 transform: Scale {
                     origin.y: stick.height
                     yScale: Math.max(Theme.vizStyle.ringFloor,
-                                     Viz.level(root.drawn[Viz.mirrorIndex(spoke.index, Theme.viz.bands)]) * root.gain)
+                                     Viz.level(root.drawn[Viz.mirrorIndex(spoke.index, Theme.viz.bands)]) * root.displayGain)
                 }
             }
         }
@@ -157,7 +158,7 @@ Item {
                 transform: Scale {
                     origin.y: edgeStick.height
                     yScale: Math.max(Theme.vizStyle.ringFloor,
-                                     Viz.level(root.drawn[Viz.mirrorIndex(edgeSpoke.index, Theme.viz.bands)]) * root.gain)
+                                     Viz.level(root.drawn[Viz.mirrorIndex(edgeSpoke.index, Theme.viz.bands)]) * root.displayGain)
                 }
             }
         }

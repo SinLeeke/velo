@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Velo · Tajo Vivo</title>
+  <path fill="#102E27" fill-rule="evenodd" d="M63 8 H193 Q248 8 248 63 V193 Q248 248 193 248 H63 Q8 248 8 193 V63 Q8 8 63 8 Z"/>
+  <path fill="#50E1B8" fill-rule="evenodd" d="M33 63 L85 49.07 L99.93 104.78 L58.43 128.74 Z"/>
+  <path fill="#50E1B8" fill-rule="evenodd" d="M65 154 L123 120.51 L173 48 L235 31.39 L111 217 Q105 226 97 226 L84.29 226 Z"/>
+</svg>

@@ -30,6 +30,7 @@ use super::{Bus, Env};
 use crate::bridge::source::{PlayRoute, activate_device, retry_device_action};
 use crate::model::ModelOp;
 use velo_player::LoadTarget;
+use velo_player::analysis::{ANALYSIS_BATCH_SIZE, TrackAnalysis};
 use velo_player::playlist::PlaylistItem;
 
 /// Page sizes: the Web API allows 50 for lists; search is capped at 10 in Development Mode.
@@ -42,6 +43,13 @@ const MAX_PLAY_URIS: usize = 100;
 const MAX_VIEW_ROWS: usize = 10_000;
 /// F4: typing in "Buscar en la playlist" filters once the keys pause this long.
 const FILTER_DEBOUNCE: Duration = Duration::from_millis(150);
+
+fn analysis_fields(analysis: Option<&TrackAnalysis>) -> [(&'static str, Value); 2] {
+    [
+        ("bpm", json!(analysis.map_or(0, |a| a.bpm))),
+        ("camelotKey", json!(analysis.map_or("", |a| a.camelot_key))),
+    ]
+}
 
 fn descriptor_labels(
     result: velo_player::descriptors::Result<Vec<velo_player::descriptors::Descriptor>>,
@@ -180,6 +188,7 @@ struct Nav {
     offset: u32,
     has_more: bool,
     loading: bool,
+    analysis_requested: bool,
     /// F4: keep loading pages until the list is complete, then show the view.
     load_all: bool,
     /// Rows of a foreign playlist, read once from the audio session.
@@ -337,12 +346,14 @@ pub fn uris_from(uris: &[String], index: usize) -> Vec<String> {
 enum PlayPlan {
     /// The playlist/album/artist itself, from row `index` of its own order.
     Context { uri: String, index: Option<usize> },
-    /// An explicit list: the rows as shown (liked songs, search, or a sorted list, F4).
+    /// An individual search result.
+    SearchTrack(String),
+    /// An explicit list: the rows as shown (liked songs or a sorted list, F4).
     List { uris: Vec<String>, index: usize },
 }
 
 /// F4: a list shown in its own order (even filtered) plays as its context from the entry
-/// behind the row; a reordered one, liked songs and search play the rows as shown.
+/// behind the row. Search plays only the selected result.
 fn play_plan(source: &Source, store: &TrackStore, row: Option<usize>) -> Option<PlayPlan> {
     match source {
         Source::Playlist { uri, .. } | Source::Album { uri, .. } | Source::Artist { uri }
@@ -353,7 +364,11 @@ fn play_plan(source: &Source, store: &TrackStore, row: Option<usize>) -> Option<
                 index: row.and_then(|r| store.entry_of(r)),
             })
         }
-        Source::Playlist { .. } | Source::Album { .. } | Source::Liked | Source::Search(_) => {
+        Source::Search(_) => {
+            let entry = store.entry_of(row.unwrap_or(0))?;
+            Some(PlayPlan::SearchTrack(store.entries[entry].uri.clone()))
+        }
+        Source::Playlist { .. } | Source::Album { .. } | Source::Liked => {
             Some(PlayPlan::List {
                 uris: store.shown_uris(),
                 index: row.unwrap_or(0),
@@ -395,6 +410,11 @@ fn velo_target(plan: &PlayPlan, shuffle: bool) -> Option<LoadTarget> {
         PlayPlan::Context { uri, index } => Some(LoadTarget::Context {
             uri: uri.clone(),
             index: index.and_then(|i| u32::try_from(i).ok()),
+            shuffle,
+        }),
+        PlayPlan::SearchTrack(uri) => Some(LoadTarget::Tracks {
+            uris: vec![uri.clone()],
+            index: 0,
             shuffle,
         }),
         PlayPlan::List { uris, index } => {
@@ -473,6 +493,7 @@ impl LibraryCtl {
                 offset: 0,
                 has_more: false,
                 loading: false,
+                analysis_requested: false,
                 load_all: false,
                 foreign: None,
                 list_key: String::new(),
@@ -534,6 +555,9 @@ impl LibraryCtl {
                     } else {
                         let gen_id = me.nav().gen_id;
                         me.refresh_tags(gen_id);
+                        if me.nav().analysis_requested {
+                            me.request_analysis();
+                        }
                     }
                 }
                 ready = now;
@@ -707,6 +731,7 @@ impl LibraryCtl {
             n.offset = 0;
             n.has_more = false;
             n.loading = false;
+            n.analysis_requested = false;
             n.load_all = false;
             n.foreign = None;
             n.list_key.clear();
@@ -841,6 +866,7 @@ impl LibraryCtl {
             n.loading = false;
             // A remembered search or sort needs every page before it can be shown.
             n.load_all = !spec.is_identity();
+            n.analysis_requested = false;
             n.foreign = None;
             n.list_key = key;
             n.gen_id
@@ -1072,7 +1098,7 @@ impl LibraryCtl {
     }
 
     /// A page of a foreign playlist, through the audio session (F4).
-    async fn fetch_foreign_page(&self, uri: &str, offset: u32, gen_id: u64) -> Result<()> {
+    async fn fetch_foreign_page(self: &Arc<Self>, uri: &str, offset: u32, gen_id: u64) -> Result<()> {
         let engine = self
             .env
             .audio
@@ -1112,8 +1138,21 @@ impl LibraryCtl {
 
     /// Adds a page of the open list. `next` is the offset of the following page (raw Spotify
     /// slots: skipped episodes and songs without metadata still advance it).
-    fn accept_tracks(&self, offset: u32, items: Vec<Track>, total: u32, more: bool, next: u32) {
-        let (rows, images) = self.track_rows(&items);
+    fn accept_tracks(
+        self: &Arc<Self>,
+        offset: u32,
+        items: Vec<Track>,
+        total: u32,
+        more: bool,
+        next: u32,
+    ) {
+        let (mut rows, images) = self.track_rows(&items);
+        for (row, track) in rows.iter_mut().zip(&items) {
+            let cached = self.player.analysis.cached(&track.uri);
+            for (field, value) in analysis_fields(cached.as_deref()) {
+                row[field] = value;
+            }
+        }
         let more = more && next > offset;
         let entries: Vec<Entry> = items
             .iter()
@@ -1121,12 +1160,12 @@ impl LibraryCtl {
             .zip(images.iter().cloned())
             .map(|((t, row), image)| Entry::new(t, row, image))
             .collect();
-        let load_all = {
+        let (load_all, analysis_generation) = {
             let mut n = self.nav();
             n.offset = next.max(offset + 1);
             n.has_more = more;
             n.loading = false;
-            n.load_all
+            (n.load_all, n.analysis_requested.then_some(n.gen_id))
         };
         let (finished, duration_ms) = {
             let mut st = self.store();
@@ -1173,6 +1212,80 @@ impl LibraryCtl {
             }
             m.duration_ms = duration_ms;
             m.duration_exact = !more && self.store().entries.len() as u32 == total;
+        });
+        if let Some(gen_id) = analysis_generation {
+            self.fetch_analysis(gen_id, items.into_iter().map(|track| track.uri).collect());
+        }
+    }
+
+    pub fn request_analysis(self: &Arc<Self>) {
+        let gen_id = {
+            let mut n = self.nav();
+            if !matches!(n.source, Source::Playlist { .. }) {
+                return;
+            }
+            n.analysis_requested = true;
+            n.gen_id
+        };
+        let uris = self
+            .store()
+            .entries
+            .iter()
+            .map(|entry| entry.uri.clone())
+            .collect();
+        self.fetch_analysis(gen_id, uris);
+    }
+
+    fn fetch_analysis(self: &Arc<Self>, gen_id: u64, mut uris: Vec<String>) {
+        if uris.is_empty() {
+            return;
+        }
+        let Some(session) = self
+            .env
+            .audio
+            .engine()
+            .filter(|_| self.env.audio.is_ready())
+            .map(|engine| engine.session().clone())
+        else {
+            return;
+        };
+        let mut seen = HashSet::new();
+        uris.retain(|uri| seen.insert(uri.clone()));
+        let this = self.clone();
+        self.env.rt.spawn(async move {
+            for batch in uris.chunks(ANALYSIS_BATCH_SIZE) {
+                let requested = {
+                    let n = this.nav();
+                    n.gen_id == gen_id && n.analysis_requested
+                };
+                if !requested {
+                    break;
+                }
+                let results = this.player.analysis.fetch(&session, batch).await;
+                let Some(_commit) = this.commit_navigation(gen_id) else {
+                    break;
+                };
+                let mut st = this.store();
+                for index in 0..st.entries.len() {
+                    let Some(analysis) = results.get(&st.entries[index].uri) else {
+                        continue;
+                    };
+                    let row = st.shown_row(index);
+                    let entry = &mut st.entries[index];
+                    for (field, value) in analysis_fields(Some(analysis)) {
+                        if entry.row[field] == value {
+                            continue;
+                        }
+                        entry.row[field] = value.clone();
+                        if let Some(row) = row {
+                            this.ui.send((
+                                LibModel::Tracks,
+                                ModelOp::SetField { row, field, value },
+                            ));
+                        }
+                    }
+                }
+            }
         });
     }
 
@@ -1492,12 +1605,15 @@ impl LibraryCtl {
                 Some(&playlist.images),
             );
             this.sidebar.request_image(playlist.uri.clone());
-            let mixed = this.env.prefs.extras().mixed_playlists;
+            let mixed = this.env.prefs.extras().mixed_playlists.contains(&playlist.id);
             this.set_meta(|m| {
                 m.track_count = playlist.track_count;
                 m.owner_id.clone_from(&playlist.owner_id);
-                m.mix_current = mixed.contains(&playlist.id);
+                m.mix_current = mixed;
             });
+            if mixed {
+                this.request_analysis();
+            }
             if listable {
                 this.load_page();
             }
@@ -1960,7 +2076,7 @@ impl LibraryCtl {
 
     /// `row`: displayed row of `tracks` (F4: with a search or sort it is mapped to the list).
     fn play_target(self: &Arc<Self>, row: Option<usize>, shuffle: bool) {
-        self.play_plan_with(shuffle, move |this| {
+        self.play_plan_with(shuffle, shuffle && row.is_none(), move |this| {
             let source = this.nav().source.clone();
             // Mixear: la playlist abierta decide si el fundido cruzado queda activo.
             let (uri, title) = match &source {
@@ -1975,7 +2091,8 @@ impl LibraryCtl {
             };
             this.set_playing_context(uri, &title);
             this.apply_mix_context(uri);
-            play_plan(&source, &this.store(), row)
+            let playlist_id = uri.strip_prefix("spotify:playlist:").map(str::to_owned);
+            play_plan(&source, &this.store(), row).map(|plan| (plan, playlist_id))
         });
     }
 
@@ -1983,10 +2100,11 @@ impl LibraryCtl {
     pub fn play_context(self: &Arc<Self>, uri: &str) {
         if let Some(plan) = context_plan(uri) {
             let uri = uri.to_string();
-            self.play_plan_with(self.player.view.borrow().shuffle, move |this| {
+            self.play_plan_with(self.player.view.borrow().shuffle, false, move |this| {
                 this.set_playing_context(&uri, "");
                 this.apply_mix_context(&uri);
-                Some(plan)
+                let playlist_id = uri.strip_prefix("spotify:playlist:").map(str::to_owned);
+                Some((plan, playlist_id))
             });
         }
     }
@@ -1995,13 +2113,14 @@ impl LibraryCtl {
     fn play_plan_with(
         self: &Arc<Self>,
         shuffle: bool,
-        plan: impl FnOnce(&Arc<Self>) -> Option<PlayPlan> + Send + 'static,
+        random_start: bool,
+        plan: impl FnOnce(&Arc<Self>) -> Option<(PlayPlan, Option<String>)> + Send + 'static,
     ) {
         let Some(api) = self.api() else { return };
         let this = self.clone();
         let generation = self.player.begin_playback();
         self.env.rt.spawn(async move {
-            let plan = {
+            let (mut plan, playlist_id) = {
                 let _commit = this
                     .navigation_write
                     .lock()
@@ -2011,10 +2130,24 @@ impl LibraryCtl {
                 };
                 plan
             };
+            if let (true, PlayPlan::List { uris, .. }) = (random_start, &mut plan) {
+                let player = this.player.view.borrow();
+                if uris.iter().any(|uri| uri != &player.uri) {
+                    uris.retain(|uri| uri != &player.uri);
+                }
+            }
             // Velo is the default device: with its engine running and nothing else in charge,
             // the list plays here through Spirc (no Web API round trip, no device to wake).
             let Some(target) = velo_target(&plan, shuffle) else {
                 return;
+            };
+            let target = match target {
+                LoadTarget::Tracks { uris, .. }
+                    if random_start && matches!(&plan, PlayPlan::List { .. }) =>
+                {
+                    LoadTarget::ShuffledTracks { uris }
+                }
+                target => target,
             };
             #[cfg(test)]
             this.playback_target.send_replace(Some(target.clone()));
@@ -2028,7 +2161,17 @@ impl LibraryCtl {
             };
             if route == PlayRoute::Velo {
                 if let Some(engine) = this.env.audio.engine() {
-                    match engine.load(target) {
+                    if playlist_id.is_some() {
+                        this.player.install_transition_loader(&engine);
+                    }
+                    let result = match &plan {
+                        PlayPlan::SearchTrack(uri) => this
+                            .player
+                            .load_search_track(&engine, uri.clone(), shuffle, generation)
+                            .await,
+                        _ => engine.load_in_playlist(target, playlist_id.as_deref()),
+                    };
+                    match result {
                         Ok(()) => return,
                         Err(e) => {
                             let _ = this.env.errors.send(super::audio::audio_message(&e));
@@ -2040,6 +2183,9 @@ impl LibraryCtl {
             let result: Result<()> = async {
                 let env = &this.env;
                 match &plan {
+                    PlayPlan::SearchTrack(uri) => {
+                        with_device!(env, &api, api.play_uris(std::slice::from_ref(uri), None).await)
+                    }
                     PlayPlan::Context { uri, index } => {
                         let offset = index.map(|i| i as u32);
                         with_device!(
@@ -2062,7 +2208,7 @@ impl LibraryCtl {
                             &api,
                             async {
                                 api.set_shuffle(shuffle).await?;
-                                api.play_uris(&list, Some(0)).await
+                                api.play_uris(&list, (!random_start).then_some(0)).await
                             }
                             .await
                         )
@@ -2166,6 +2312,11 @@ impl LibraryCtl {
             };
             let now = this.flip_mix_key(&key);
             this.set_meta(|m| m.mix_current = now);
+            if now {
+                this.request_analysis();
+            } else {
+                this.nav().analysis_requested = false;
+            }
             let playing = this.playing_context_uri();
             if super::prefs::mix_key(&playing) == Some(key.as_str()) {
                 this.set_meta(|m| m.mix_playing = now);
@@ -2182,7 +2333,7 @@ impl LibraryCtl {
         });
     }
 
-    fn toggle_mix_playing_now(&self) -> Option<bool> {
+    fn toggle_mix_playing_now(self: &Arc<Self>) -> Option<bool> {
         let uri = self.playing_context_uri();
         let key = super::prefs::mix_key(&uri)?.to_string();
         let now = self.flip_mix_key(&key);
@@ -2194,6 +2345,11 @@ impl LibraryCtl {
         };
         if open_key.as_deref() == Some(key.as_str()) {
             self.set_meta(|m| m.mix_current = now);
+            if now {
+                self.request_analysis();
+            } else {
+                self.nav().analysis_requested = false;
+            }
         }
         self.apply_mix_context(&uri);
         Some(now)
@@ -3130,6 +3286,50 @@ mod tests {
     }
 
     #[test]
+    fn a_search_row_sends_only_the_clicked_song_to_connect() {
+        let rt = runtime();
+        let (_dir, env) = super::super::test_env(&rt);
+        rt.block_on(async {
+            let _time = ManualTime::new();
+            let mut server = Server::new().await;
+            env.account.set_test_provider(server.provider());
+            let player = PlayerCtl::for_test(&env);
+            let ctl = LibraryCtl::start(&env, &player);
+            let rows = ["spotify:track:a", "spotify:track:b", "spotify:track:c"].map(String::from);
+            ctl.nav().source = Source::Search("fixture".into());
+            *ctl.store() = store_of(&rows);
+            player.view.send_modify(|v| v.shuffle = true);
+            let mut targets = ctl.playback_target.subscribe();
+            ctl.play_index(1);
+
+            targets.changed().await.unwrap();
+            assert_eq!(
+                *targets.borrow(),
+                Some(LoadTarget::Tracks {
+                    uris: vec!["spotify:track:b".into()],
+                    index: 0,
+                    shuffle: true,
+                })
+            );
+            let devices = server.next().await;
+            assert_eq!(devices.path, "/me/player/devices");
+            devices.respond(
+                200,
+                json!({"devices":[{"id":"phone","name":"Phone","type":"Smartphone","is_active":true}]}),
+            );
+            let mut play = server.next().await;
+            if play.path.starts_with("/me/player/shuffle?") {
+                play.respond(204, Value::Null);
+                play = server.next().await;
+            }
+            assert_eq!(play.path, "/me/player/play");
+            let body = play.body.clone();
+            play.respond(204, Value::Null);
+            assert_eq!(body, json!({"uris":["spotify:track:b"]}));
+        });
+    }
+
+    #[test]
     fn play_index_preserves_player_shuffle_and_clicked_row() {
         for shuffle in [true, false] {
             let rt = runtime();
@@ -3140,7 +3340,7 @@ mod tests {
                 env.account.set_test_provider(server.provider());
                 let player = PlayerCtl::for_test(&env);
                 let ctl = LibraryCtl::start(&env, &player);
-                ctl.nav().source = Source::Search("recommended".into());
+                ctl.nav().source = Source::Liked;
                 let uris: Vec<String> = (0..5).map(|i| format!("spotify:track:{i}")).collect();
                 *ctl.store() = store_of(&uris);
                 player.view.send_modify(|v| v.shuffle = shuffle);
@@ -3272,8 +3472,7 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        let plan = play_plan(&Source::Search("x".into()), &empty, Some(0)).unwrap();
-        assert_eq!(velo_target(&plan, false), None);
+        assert_eq!(play_plan(&Source::Search("x".into()), &empty, Some(0)), None);
         assert_eq!(
             play_plan(&Source::SavedAlbums, &store_of(&uris), None),
             None

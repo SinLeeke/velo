@@ -1,4 +1,5 @@
 import QtQuick
+import "../motion"
 import QtQuick.Controls.Basic
 import QtQuick.Effects
 import QtQuick.Controls.impl
@@ -29,13 +30,11 @@ FocusScope {
 
     property bool opened: false
     property real bottomInset: 0
-    readonly property bool effectsOn: Player.isPlaying && visible && Window.window !== null
-        && Window.visibility !== Window.Minimized && Window.visibility !== Window.Hidden
-        && (!Theme.pauseEffectsInBackground || Window.active)
-    readonly property int fastDuration: effectsOn ? Theme.motion.fast : 0
-    readonly property int baseDuration: effectsOn ? Theme.motion.base : 0
-    readonly property int slowDuration: effectsOn ? Theme.motion.slow : 0
-    readonly property int instantDuration: effectsOn ? Theme.motion.instant : 0
+    readonly property bool interactionOn: visible && Window.window !== null && Theme.interactionAllowed
+    readonly property int fastDuration: interactionOn ? Theme.motion.fast : 0
+    readonly property int baseDuration: interactionOn ? Theme.motion.base : 0
+    readonly property int slowDuration: interactionOn ? Theme.motion.slow : 0
+    readonly property int instantDuration: interactionOn ? Theme.motion.instant : 0
 
     signal addToPlaylistRequested(string uri)
     signal artistRequested(string artistId)
@@ -376,6 +375,24 @@ FocusScope {
         property bool current: false          // "Sonando ahora": no handle, no menu
         readonly property bool editing: !current && root.editable
         readonly property bool dragged: !current && root.dragFrom === index
+        // P5b: 1 -> 0 on the list's add transition: a just-queued row glows once.
+        property real flash: 0
+        transform: Translate {
+            id: swipeShift
+            x: swipe.active ? swipe.translation.x : 0
+            Behavior on x { enabled: !swipe.active; NumberAnimation { duration: root.fastDuration; easing.type: Easing.OutCubic } }
+        }
+        // P5b: slide a row sideways past Theme.p5b.swipe to remove it (Delete does the same).
+        DragHandler {
+            id: swipe
+            objectName: "queueSwipe"
+            enabled: row.editing
+            target: null
+            yAxis.enabled: false
+            property real dx: 0   // translation is already reset when active turns false
+            onTranslationChanged: if (active) dx = translation.x
+            onActiveChanged: { if (!active && Math.abs(dx) > Theme.p5b.swipe) root.removeRow(row.index); if (!active) dx = 0 }
+        }
         width: ListView.view ? ListView.view.width : parent.width
         height: Theme.size.trackRow
         activeFocusOnTab: false
@@ -449,6 +466,15 @@ FocusScope {
             }
             border.width: row.activeFocus ? Theme.stroke.focus : 0
             border.color: Theme.focusRing
+        }
+        Rectangle {
+            anchors.fill: parent
+            anchors.leftMargin: Theme.space.sm
+            anchors.rightMargin: Theme.space.sm
+            radius: Theme.radius.md
+            color: Theme.accentSoft
+            opacity: row.flash
+            visible: row.flash > 0
         }
         HoverHandler { id: rowHover; cursorShape: !row.current && root.rowsPlayable ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler {
@@ -968,6 +994,7 @@ FocusScope {
         // ---------------------------------------------------------------- list
         ListView {
             id: list
+            SmoothWheel { parent: list }
             objectName: "queueList"
             anchors.left: parent.left
             anchors.right: parent.right
@@ -1016,6 +1043,9 @@ FocusScope {
             }
             remove: Transition {
                 NumberAnimation { property: "opacity"; to: 0; duration: root.fastDuration; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeIn }
+            }
+            add: Transition {
+                NumberAnimation { property: "flash"; from: 1; to: 0; duration: root.slowDuration * 2; easing.type: Easing.OutCubic }
             }
 
             // "Sonando ahora" + the section title for what follows.
@@ -1083,7 +1113,7 @@ FocusScope {
                 artistId: model.artistId !== undefined ? model.artistId : ""
                 albumId: model.albumId !== undefined ? model.albumId : ""
                 ListView.onPooled: if (rowMenu.row === this) rowMenu.close()
-                ListView.onReused: opacity = 1   // undo the remove transition's fade
+                ListView.onReused: { opacity = 1; flash = 0 }   // undo the remove/add transitions
 
             }
 
@@ -1138,6 +1168,7 @@ FocusScope {
         // rows fade in (opacity only). Empty: the list hides and a short friendly text shows.
         ListView {
             id: recentsList
+            SmoothWheel { parent: recentsList }
             objectName: "recentsList"
             anchors.left: parent.left
             anchors.right: parent.right

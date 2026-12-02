@@ -23,13 +23,19 @@ T.Button {
     // Space activates the focused chip (T.Button), ahead of any window Shortcut.
     Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
     TextMetrics { id: measure; text: chip.text; font.family: Theme.family; font.pixelSize: Theme.type.caption; font.weight: Theme.type.semibold }
-    // Press: the chip settles (scale). Selection crossfades the neutral and the accent fills
-    // (opacity, fast), the ink too (two labels, accent over neutral); hover fades its fill
-// (instant in, fast out). Opacity and scale only.
-    scale: down ? Theme.feel.pressScale : 1
-    Behavior on scale {
-        ScaleAnimator { duration: Math.max(1, chip.down ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+    // Press: the chip settles at once (scale) and springs back on release (Theme.button).
+    // Selection crossfades the neutral and the accent fills (opacity, fast), the ink too (two
+    // labels, accent over neutral); hover fades its fill (instant in, fast out). Opacity and
+    // scale only.
+    // Consumers may bind `scale` themselves (Inicio's quick tiles); the press then stays theirs.
+    property real pressFactor: 1
+    scale: pressFactor
+    onDownChanged: {
+        release.stop()
+        if (down || !Theme.button.springs) pressFactor = down ? Theme.feel.pressScale : 1
+        else release.start()
     }
+    SpringAnimation { id: release; target: chip; property: "pressFactor"; to: 1; spring: Theme.button.spring; damping: Theme.button.damping; epsilon: Theme.button.epsilon }
     readonly property bool hoverShown: live && !selected
     background: Item {
         Rectangle {   // idle fill

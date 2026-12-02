@@ -7,8 +7,10 @@ QtObject {
     id: settings
 
     property string theme: "dark"           // "system" | "light" | "dark"
+    property string colorTheme: "velo"      // F1: Theme.palette preset (Theme.palettes: velo, cobalto, atardecer, grafito, lavanda, ambar)
     property string language: "system"      // "system" | "es" | "en"
     property bool reduceMotion: false
+    property bool mascotEnabled: false     // V2: Veli, the in-window mascot (off by default)
     property bool performanceMode: false    // S1: no motion, no cover fade, no visualizer/drift
     property bool pauseInBackground: false  // S1: effects stop when the window loses focus
     property bool performanceKeepVisualizer: false  // ronda 2 (G5): visualizer stays on in Modo rendimiento
@@ -46,6 +48,9 @@ QtObject {
     property int outputBufferMs: 100             // 200 | 100 | 50
     property int mixSeconds: 6                   // Mixear: 1..12 s of crossfade (hot)
     property bool mixAuto: false                 // Mixear: always mix consecutive songs (hot)
+    property string djVoice: "auto"              // DJ voice: "auto" (Spotify's) or an id of djVoiceIds
+    readonly property var djVoiceIds: ["auto", "1", "33", "35", "40"]
+    readonly property var djVoiceNames: ["Automática", "Voz 1", "Voz 33", "Voz 35", "Voz 40"]
     property bool audioCacheEnabled: true
     property int audioCacheLimitMb: 1024         // 512 | 1024 | 4096
     property bool sidebarCompact: false

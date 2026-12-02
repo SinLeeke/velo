@@ -1,0 +1,14 @@
+{
+  "image": "fall.png",
+  "frames": 4,
+  "frameSize": [
+    48,
+    48
+  ],
+  "fps": 12,
+  "loop": true,
+  "pivot": [
+    24,
+    46
+  ]
+}

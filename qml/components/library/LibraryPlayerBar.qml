@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import Velo.Backend as Backend
 import "../../theme"
@@ -156,6 +157,54 @@ Rectangle {
     property string heldTitle: ""
     property string heldArtist: ""
     property color heldArtistColor: Theme.textSecondary
+    property int receivedFlights: 0
+    property int reducedFades: 0
+    property bool flightArriving: false
+    property string burstForUri: ""
+
+    function receiveFlight(coverSource, uri) {
+        receivedFlights += 1
+        flightArriving = true
+        if (coverSource && String(coverSource) !== "" && String(coverFront.source) !== String(coverSource)) {
+            coverFade.stop()
+            coverFront.source = coverSource
+            coverFront.opacity = 1
+            coverBack.opacity = 0
+            coverPending = false
+        }
+        if (!animatable())
+            return
+        receiveSquashAnim.restart()
+        landingWaveAnim.restart()
+        liveTextShift.x = Theme.v5.receiveTitleSlide
+        titleSlideAnim.restart()
+    }
+
+    function receiveReducedFade(coverSource, uri) {
+        reducedFades += 1
+        if (coverSource && String(coverSource) !== "" && String(coverFront.source) !== String(coverSource)) {
+            coverFade.stop()
+            coverFront.source = coverSource
+            coverFront.opacity = 1
+            coverBack.opacity = 0
+            coverPending = false
+        }
+        const w = bar.Window.window
+        if (Theme.v5.reducedCoverFade > 0 && bar.visible && w !== null && w.visible && w.visibility !== Window.Minimized) {
+            reducedTileFade.stop()
+            tileSlot.opacity = 0.32
+            reducedTileFade.start()
+        }
+    }
+
+    function triggerLikeBurst() {
+        const key = Backend.Player.trackUri !== "" ? Backend.Player.trackUri : "__liked__"
+        if (bar.burstForUri === key)
+            return
+        bar.burstForUri = key
+        likeBurst.fire()
+    }
+
     function crossText() {
         if (liveTitle.text === heldTitle && liveArtist.text === heldArtist)
             return
@@ -169,16 +218,60 @@ Rectangle {
         if (!animatable() || ghostTitle.text === "") {
             ghostText.opacity = 0
             liveText.opacity = 1
+            liveTextShift.x = 0
+            flightArriving = false
             return
         }
         ghostText.opacity = 1
         liveText.opacity = 0
+        if (flightArriving) {
+            flightArriving = false
+            liveTextShift.x = Theme.v5.receiveTitleSlide
+            titleSlideAnim.restart()
+        }
         textFade.start()
     }
     ParallelAnimation {
         id: textFade
         OpacityAnimator { target: ghostText; to: 0; duration: Math.max(1, Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
         OpacityAnimator { target: liveText; to: 1; duration: Math.max(1, Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
+    }
+    NumberAnimation {
+        id: titleSlideAnim
+        target: liveTextShift
+        property: "x"
+        to: 0
+        duration: Math.max(1, Theme.motion.base)
+        easing.type: Easing.Bezier
+        easing.bezierCurve: Theme.motion.easeOut
+    }
+    OpacityAnimator {
+        id: reducedTileFade
+        target: tileSlot
+        to: 1
+        duration: Math.max(1, Theme.v5.reducedCoverFade)
+        easing.type: Easing.Bezier
+        easing.bezierCurve: Theme.motion.easeInOut
+    }
+    SequentialAnimation {
+        id: receiveSquashAnim
+        ParallelAnimation {
+            NumberAnimation { target: tileSquash; property: "xScale"; from: 1; to: Theme.v5.receiveSquashX; duration: Math.max(1, Theme.motion.instant); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+            NumberAnimation { target: tileSquash; property: "yScale"; from: 1; to: Theme.v5.receiveSquashY; duration: Math.max(1, Theme.motion.instant); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+        }
+        ParallelAnimation {
+            NumberAnimation { target: tileSquash; property: "xScale"; to: Theme.v5.receiveReboundX; duration: Math.max(1, Math.round(Theme.motion.fast * 0.55)); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+            NumberAnimation { target: tileSquash; property: "yScale"; to: Theme.v5.receiveReboundY; duration: Math.max(1, Math.round(Theme.motion.fast * 0.55)); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+        }
+        ParallelAnimation {
+            NumberAnimation { target: tileSquash; property: "xScale"; to: 1; duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+            NumberAnimation { target: tileSquash; property: "yScale"; to: 1; duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+        }
+    }
+    ParallelAnimation {
+        id: landingWaveAnim
+        OpacityAnimator { target: landingWave; from: Theme.v5.receiveWavePeak; to: 0; duration: Math.max(1, Theme.v5.receiveWaveMs); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+        ScaleAnimator { target: landingWave; from: 0.92; to: Theme.v5.receiveWaveScale; duration: Math.max(1, Theme.v5.receiveWaveMs); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
     }
 
     property bool coverOnA: true          // which tile shows the current cover
@@ -211,6 +304,8 @@ Rectangle {
     Connections {
         target: Backend.Player
         function onCoverUrlChanged() { bar.nextCover() }
+        function onTrackUriChanged() { bar.burstForUri = Backend.Player.liked ? Backend.Player.trackUri : "" }
+        function onLikedChanged() { if (!Backend.Player.liked) bar.burstForUri = "" }
     }
     Connections {
         target: bar.coverBack
@@ -227,6 +322,7 @@ Rectangle {
         heldTitle = liveTitle.text
         heldArtist = liveArtist.text
         heldArtistColor = liveArtist.color
+        burstForUri = Backend.Player.liked ? Backend.Player.trackUri : ""
     }
     LibraryButton {
         id: track
@@ -253,6 +349,24 @@ Rectangle {
                 id: tileSlot
                 width: Theme.size.trackRow
                 height: width
+                transform: Scale {
+                    id: tileSquash
+                    origin.x: tileSlot.width / 2
+                    origin.y: tileSlot.height
+                    xScale: 1
+                    yScale: 1
+                }
+                Rectangle {
+                    id: landingWave
+                    objectName: "playerBarLandingWave"
+                    anchors.fill: parent
+                    radius: Theme.radius.md
+                    color: Theme.accentSoft
+                    border.width: Theme.stroke.focus
+                    border.color: Theme.accent
+                    opacity: 0
+                    visible: opacity > 0
+                }
                 LibraryArtwork { id: artA; anchors.fill: parent }
                 LibraryArtwork { id: artB; anchors.fill: parent; opacity: 0 }
             }
@@ -272,6 +386,7 @@ Rectangle {
                     id: liveText
                     width: parent.width
                     spacing: Theme.space.xs
+                    transform: Translate { id: liveTextShift; x: 0 }
                     LibraryLabel { id: liveTitle; width: parent.width; text: Backend.Player.hasSession ? Backend.Player.title : track.offerAudio ? qsTr("Activar la reproducción en Velo") : qsTr("Todo listo para escuchar"); font.weight: Theme.type.semibold
                         onTextChanged: Qt.callLater(bar.crossText) }
                     LibraryLabel { id: liveArtist; width: parent.width; text: Backend.Player.hasSession ? Backend.Player.artist
@@ -304,15 +419,64 @@ Rectangle {
                                               + playButton.width + 4 * spacing
             readonly property bool roomy: transport.width >= fullWidth
             IconButton {
+                id: shuffleBtn
                 objectName: "playerBarShuffle"
                 visible: transportButtons.roomy
                 text: qsTr("Aleatorio")
                 iconSource: Qt.resolvedUrl("../../icons/shuffle.svg")
                 toggle: true
                 active: Backend.Player.shuffle
-                activeInk: Theme.accent
+                ink: Theme.library.clearPaint
+                activeInk: Theme.library.clearPaint
+                inkDisabled: Theme.library.clearPaint
                 enabled: Backend.Player.canControl
+                property bool morphReady: false
+                Component.onCompleted: morphReady = true
+                onActiveChanged: if (morphReady && visible && bar.animatable()) shuffleFlip.restart()
                 onClicked: Backend.Player.toggleShuffle()
+                Item {
+                    objectName: "playerBarShuffleMorph"
+                    anchors.fill: parent
+                    IconImage {
+                        id: shuffleMorphGlyph
+                        anchors.centerIn: parent
+                        source: Qt.resolvedUrl("../../icons/shuffle.svg")
+                        sourceSize: Qt.size(shuffleBtn.iconSize, shuffleBtn.iconSize)
+                        color: !shuffleBtn.enabled ? Theme.textDisabled : shuffleBtn.active ? Theme.accent : Theme.text
+                        transform: Scale {
+                            id: shuffleScale
+                            origin.x: shuffleMorphGlyph.width / 2
+                            origin.y: shuffleMorphGlyph.height / 2
+                            xScale: 1
+                            yScale: 1
+                        }
+                        SequentialAnimation {
+                            id: shuffleFlip
+                            ParallelAnimation {
+                                NumberAnimation { target: shuffleScale; property: "yScale"; from: 1; to: -0.45; duration: Math.max(1, Theme.motion.instant); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                                NumberAnimation { target: shuffleScale; property: "xScale"; from: 1; to: 1.08; duration: Math.max(1, Theme.motion.instant); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                            }
+                            ParallelAnimation {
+                                NumberAnimation { target: shuffleScale; property: "yScale"; to: 1; duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                                NumberAnimation { target: shuffleScale; property: "xScale"; to: 1; duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: Theme.space.xxs
+                        width: Theme.v5.activeDotSize
+                        height: width
+                        radius: width / 2
+                        color: Theme.accent
+                        opacity: shuffleBtn.active ? 1 : 0
+                        scale: shuffleBtn.active ? 1 : Theme.feel.dotFrom
+                        visible: opacity > 0
+                        Behavior on opacity { OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
+                        Behavior on scale { ScaleAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
+                    }
+                }
             }
             IconButton { text: qsTr("Anterior"); iconSource: Qt.resolvedUrl("../../icons/skip_previous.svg"); enabled: Backend.Player.canControl; onClicked: Backend.Player.previous() }
             LibraryPlayButton {
@@ -327,6 +491,7 @@ Rectangle {
             }
             IconButton { text: qsTr("Siguiente"); iconSource: Qt.resolvedUrl("../../icons/skip_next.svg"); enabled: Backend.Player.canControl; onClicked: Backend.Player.next() }
             IconButton {
+                id: repeatBtn
                 objectName: "playerBarRepeat"
                 visible: transportButtons.roomy
                 text: Backend.Player.repeatMode === 0 ? qsTr("Repetir")
@@ -334,15 +499,83 @@ Rectangle {
                 iconSource: Backend.Player.repeatMode === 2 ? Qt.resolvedUrl("../../icons/repeat_one.svg") : Qt.resolvedUrl("../../icons/repeat.svg")
                 toggle: true
                 active: Backend.Player.repeatMode > 0
-                activeInk: Theme.accent
+                ink: Theme.library.clearPaint
+                activeInk: Theme.library.clearPaint
+                inkDisabled: Theme.library.clearPaint
                 enabled: Backend.Player.canControl
                 Accessible.description: Backend.Player.repeatMode === 0 ? qsTr("Repetición desactivada")
                                       : Backend.Player.repeatMode === 1 ? qsTr("Repitiendo la lista") : qsTr("Repitiendo la canción")
-                // Shape changes with the mode (repeat -> repeat_one); each step up pops, switching off does not.
+                // Shape changes with the mode (repeat -> repeat_one); each step up pops/spins, switching off settles.
                 property int lastMode: Backend.Player.repeatMode
                 readonly property int mode: Backend.Player.repeatMode
-                onModeChanged: { if (mode > 0 && mode !== lastMode && visible) pop(); lastMode = mode }
+                onModeChanged: {
+                    if (mode !== lastMode && visible && bar.animatable()) {
+                        if (mode === 1) repeatTurnAnim.restart()
+                        else if (mode === 2) pop()
+                    }
+                    lastMode = mode
+                }
                 onClicked: Backend.Player.cycleRepeat()
+                Item {
+                    objectName: "playerBarRepeatMorph"
+                    anchors.fill: parent
+                    transform: Rotation {
+                        id: repeatRot
+                        origin.x: repeatBtn.width / 2
+                        origin.y: repeatBtn.height / 2
+                        angle: 0
+                    }
+                    NumberAnimation {
+                        id: repeatTurnAnim
+                        target: repeatRot
+                        property: "angle"
+                        from: -Theme.v5.morphSpinDeg
+                        to: 0
+                        duration: Math.max(1, Theme.motion.base)
+                        easing.type: Easing.Bezier
+                        easing.bezierCurve: Theme.motion.easeOut
+                    }
+                    IconImage {
+                        objectName: "repeatAllGlyph"
+                        anchors.centerIn: parent
+                        source: Qt.resolvedUrl("../../icons/repeat.svg")
+                        sourceSize: Qt.size(repeatBtn.iconSize, repeatBtn.iconSize)
+                        color: !repeatBtn.enabled ? Theme.textDisabled : repeatBtn.active ? Theme.accent : Theme.text
+                        readonly property bool shown: repeatBtn.mode !== 2
+                        opacity: shown ? 1 : 0
+                        scale: shown ? 1 : Theme.v5.morphFromScale
+                        visible: opacity > 0
+                        Behavior on opacity { enabled: bar.animatable(); OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
+                        Behavior on scale { enabled: bar.animatable(); ScaleAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
+                    }
+                    IconImage {
+                        objectName: "repeatOneGlyph"
+                        anchors.centerIn: parent
+                        source: Qt.resolvedUrl("../../icons/repeat_one.svg")
+                        sourceSize: Qt.size(repeatBtn.iconSize, repeatBtn.iconSize)
+                        color: !repeatBtn.enabled ? Theme.textDisabled : Theme.accent
+                        readonly property bool shown: repeatBtn.mode === 2
+                        opacity: shown ? 1 : 0
+                        scale: shown ? 1 : Theme.v5.morphFromScale
+                        visible: opacity > 0
+                        Behavior on opacity { enabled: bar.animatable(); OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
+                        Behavior on scale { enabled: bar.animatable(); ScaleAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
+                    }
+                    Rectangle {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: Theme.space.xxs
+                        width: Theme.v5.activeDotSize
+                        height: width
+                        radius: width / 2
+                        color: Theme.accent
+                        opacity: repeatBtn.active ? 1 : 0
+                        scale: repeatBtn.active ? 1 : Theme.feel.dotFrom
+                        visible: opacity > 0
+                        Behavior on opacity { OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
+                        Behavior on scale { ScaleAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
+                    }
+                }
             }
         }
         // m:ss, or h:mm:ss for episodes of an hour or more (R3). Both times share the width of
@@ -422,13 +655,83 @@ Rectangle {
                 }
                 Accessible.onIncreaseAction: seekTo(value + Theme.sliderInput.seekStepMs)
                 Accessible.onDecreaseAction: seekTo(value - Theme.sliderInput.seekStepMs)
+                HoverHandler { id: seekHover }
+                readonly property bool pointerActive: seek.enabled && (seekHover.hovered || seek.hovered || seek.pressed)
+                readonly property real previewRatio: seek.pressed ? seek.visualPosition
+                    : Math.max(0, Math.min(1, (seekHover.point.position.x - seek.leftPadding) / Math.max(1, seek.availableWidth)))
+                readonly property int previewMs: Math.round(previewRatio * Backend.Player.durationMs)
+                Rectangle {
+                    id: seekPreview
+                    objectName: "playerBarSeekPreview"
+                    readonly property bool shown: seek.enabled && (seekHover.hovered || seek.pressed) && Backend.Player.durationMs > 0
+                    visible: shown || opacity > 0
+                    opacity: shown ? 1 : 0
+                    z: 3
+                    width: seekPreviewLabel.implicitWidth + 2 * Theme.v5.seekPreviewPadH
+                    height: seekPreviewLabel.implicitHeight + 2 * Theme.v5.seekPreviewPadV
+                    x: Math.max(0, Math.min(seek.width - width,
+                                            seek.leftPadding + seek.previewRatio * seek.availableWidth - width / 2))
+                    y: -height - Theme.space.xxs
+                    radius: Theme.radius.xs
+                    color: Theme.surface2
+                    border.width: Theme.stroke.hairline
+                    border.color: Theme.controlBorder
+                    Accessible.ignored: true
+                    Behavior on opacity {
+                        OpacityAnimator { duration: Math.max(1, seekPreview.shown ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                    }
+                    transform: Scale {
+                        origin.x: seekPreview.width / 2
+                        origin.y: seekPreview.height
+                        xScale: seekPreview.shown ? 1 : Theme.v5.seekPreviewFromScale
+                        yScale: seekPreview.shown ? 1 : Theme.v5.seekPreviewFromScale
+                        Behavior on xScale { enabled: Theme.motion.scale > 0; NumberAnimation { duration: Math.max(1, Theme.motion.instant); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
+                        Behavior on yScale { enabled: Theme.motion.scale > 0; NumberAnimation { duration: Math.max(1, Theme.motion.instant); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
+                    }
+                    LibraryLabel {
+                        id: seekPreviewLabel
+                        objectName: "playerBarSeekPreviewText"
+                        anchors.centerIn: parent
+                        text: bar.formatTime(seek.previewMs)
+                        font.pixelSize: Theme.type.micro
+                        font.weight: Theme.type.semibold
+                        font.features: Theme.tabularFeatures
+                        color: Theme.text
+                        Accessible.ignored: true
+                    }
+                }
                 background: Rectangle {
+                    id: seekTrackBg
+                    objectName: "playerBarSeekTrack"
                     x: seek.leftPadding
                     y: (seek.height - height) / 2
                     width: seek.availableWidth
                     height: Theme.stroke.progress
                     radius: height / 2
                     color: Theme.library.controlTrack
+                    readonly property real yFactor: seekTrackScale.yScale
+                    transform: Scale {
+                        id: seekTrackScale
+                        origin.x: seekTrackBg.width / 2
+                        origin.y: seekTrackBg.height / 2
+                        yScale: seek.pointerActive ? Theme.v5.seekHoverScale : 1
+                        Behavior on yScale {
+                            enabled: Theme.motion.scale > 0
+                            NumberAnimation {
+                                duration: Math.max(1, seek.pointerActive ? Theme.motion.instant : Theme.motion.fast)
+                                easing.type: Easing.Bezier
+                                easing.bezierCurve: Theme.motion.easeOut
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: parent.width * seek.previewRatio
+                        height: parent.height
+                        radius: height / 2
+                        color: Theme.accent
+                        opacity: seek.pointerActive && !seek.pressed ? 0.24 : 0
+                        visible: opacity > 0
+                    }
                     Rectangle { width: parent.width * seek.visualPosition; height: parent.height; radius: height / 2; color: Theme.accent }
                 }
                 handle: Rectangle {
@@ -483,13 +786,38 @@ Rectangle {
         anchors.rightMargin: Theme.space.lg
         anchors.verticalCenter: parent.verticalCenter
         spacing: Theme.space.sm
-        IconButton { id: likeButton; text: Backend.Player.liked ? qsTr("Quitar de Tus me gusta") : qsTr("Añadir a Tus me gusta"); iconSource: Backend.Player.liked ? Qt.resolvedUrl("../../icons/favorite_fill.svg") : Qt.resolvedUrl("../../icons/favorite.svg"); ink: Backend.Player.liked ? Theme.accent : Theme.text; enabled: Backend.Player.hasSession
-            // C6: saving pops the heart (1 → likePop → 1); removing does not.
-            onClicked: { if (!Backend.Player.liked) pop(); else unpop(); Backend.Player.toggleLiked() } }
+        IconButton {
+            id: likeButton
+            objectName: "playerBarLike"
+            text: Backend.Player.liked ? qsTr("Quitar de Tus me gusta") : qsTr("Añadir a Tus me gusta")
+            iconSource: Backend.Player.liked ? Qt.resolvedUrl("../../icons/favorite_fill.svg") : Qt.resolvedUrl("../../icons/favorite.svg")
+            ink: Backend.Player.liked ? Theme.accent : Theme.text
+            enabled: Backend.Player.hasSession
+            // C6 + V5: saving pops the heart and fires one small particle burst; removing does neither.
+            onClicked: {
+                if (!Backend.Player.liked) {
+                    pop()
+                    bar.triggerLikeBurst()
+                } else {
+                    bar.burstForUri = ""
+                    unpop()
+                }
+                Backend.Player.toggleLiked()
+            }
+        }
         // A-S3: a like that arrives from elsewhere (menu, search, another surface) pops the heart too.
         Connections {
             target: Backend.Actions
-            function onSavedChanged(uri, saved) { if (saved && uri === Backend.Player.trackUri) likeButton.pop() }
+            function onSavedChanged(uri, saved) {
+                if (uri !== Backend.Player.trackUri)
+                    return
+                if (saved) {
+                    likeButton.pop()
+                    bar.triggerLikeBurst()
+                } else {
+                    bar.burstForUri = ""
+                }
+            }
         }
         VolumeButton { objectName: "playerBarVolume" }
         AudioOutputButton { objectName: "playerBarOutput" }
@@ -552,5 +880,78 @@ Rectangle {
         }
         // E5b: DJ Livi (start / «Elige tú, Livi»); absent without DJ on the account.
         DjButton {}
+    }
+
+    // V5: small accent particle burst over the heart on like (few particles, transform + opacity only).
+    Item {
+        id: likeBurst
+        objectName: "playerBarLikeBurst"
+        enabled: false
+        x: actions.x + likeButton.x + likeButton.width / 2
+        y: actions.y + likeButton.y + likeButton.height / 2
+        width: 1
+        height: 1
+        visible: burstRunning
+        property int burstCount: 0
+        property bool burstRunning: false
+        property real burstProgress: 0
+
+        function fire() {
+            if (!bar.animatable() || Theme.v5.likeBurstMs <= 0)
+                return
+            burstAnim.stop()
+            burstCount += 1
+            burstProgress = 0
+            burstRunning = true
+            burstAnim.duration = Theme.v5.likeBurstMs
+            burstAnim.start()
+        }
+
+        NumberAnimation {
+            id: burstAnim
+            target: likeBurst
+            property: "burstProgress"
+            from: 0
+            to: 1
+            easing.type: Easing.Bezier
+            easing.bezierCurve: Theme.motion.easeOut
+            onFinished: {
+                likeBurst.burstRunning = false
+                likeBurst.burstProgress = 0
+            }
+        }
+
+        Repeater {
+            model: Theme.v5.likeParticles
+            delegate: Rectangle {
+                id: spark
+                required property int index
+                readonly property real angleRad: ([-78, -20, 36, 98, 154, -136][index % 6]) * Math.PI / 180
+                readonly property real dist: Theme.v5.likeParticleMinDist
+                    + (Theme.v5.likeParticleMaxDist - Theme.v5.likeParticleMinDist) * ([0.95, 0.45, 0.85, 0.35, 1.0, 0.6][index % 6])
+                readonly property real dotSize: index % 2 === 0 ? Theme.v5.likeParticleMaxSize : Theme.v5.likeParticleMinSize
+                width: dotSize
+                height: dotSize
+                x: -dotSize / 2
+                y: -dotSize / 2
+                radius: dotSize / 2
+                color: index % 2 === 0 ? Theme.accent : Theme.accentHover
+                opacity: likeBurst.burstProgress < 0.16
+                    ? likeBurst.burstProgress / 0.16
+                    : Math.max(0, 1 - (likeBurst.burstProgress - 0.16) / 0.84)
+                transform: [
+                    Scale {
+                        origin.x: spark.width / 2
+                        origin.y: spark.height / 2
+                        xScale: 1 - 0.55 * likeBurst.burstProgress
+                        yScale: 1 - 0.55 * likeBurst.burstProgress
+                    },
+                    Translate {
+                        x: Math.cos(spark.angleRad) * spark.dist * likeBurst.burstProgress
+                        y: Math.sin(spark.angleRad) * spark.dist * likeBurst.burstProgress
+                    }
+                ]
+            }
+        }
     }
 }

@@ -3,6 +3,7 @@ import QtQuick
 
 // MOCK of Velo.Backend.Actions (docs/CONTRATO.md, M1). Answers at once, never touches the network.
 QtObject {
+    id: actions
     property string inspectedUri: ""
     property int inspectedSaved: -1          // -1 unknown, 0 no, 1 yes
     property int sleepMinutes: 0             // 0 off, -1 end of song, else minutes
@@ -25,6 +26,34 @@ QtObject {
     }
     function djNextSegment() {
         if (Player.djActive) Player.djSpeak(Player.djDemoStep + 1)
+    }
+    // L2: requests to the DJ by text (contract for the Rust bridge, codex-back-P1).
+    // djRequest(text) sets djRequestState "buscando" at once and answers after a short Timer:
+    // "sonando" with djRequestLabel (what plays now), or "sin_resultados" / "error".
+    // States: "" (idle) | "buscando" | "sonando" | "sin_resultados" | "error".
+    // Mock only: "nada" finds nothing, "falla" fails; lastDjRequest records the text for tests.
+    property string djRequestState: ""
+    property string djRequestLabel: ""
+    property string lastDjRequest: ""
+    property int djRequestDelay: 600
+    function djRequest(text) {
+        const t = String(text === undefined ? "" : text).trim()
+        if (t === "") return
+        lastDjRequest = t
+        djRequestLabel = ""
+        djRequestState = "buscando"
+        djRequestTimer.restart()
+    }
+    property Timer djRequestTimer: Timer {
+        interval: actions.djRequestDelay
+        onTriggered: {
+            const t = actions.lastDjRequest.toLowerCase()
+            if (t === "nada") { actions.djRequestState = "sin_resultados"; return }
+            if (t === "falla") { actions.djRequestState = "error"; return }
+            if (!Player.djActive) actions.startDj()
+            actions.djRequestLabel = qsTr("Radio de %1").arg(actions.lastDjRequest)
+            actions.djRequestState = "sonando"
+        }
     }
     property var savedSet: ({})
 

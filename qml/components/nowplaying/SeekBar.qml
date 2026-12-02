@@ -141,15 +141,57 @@ Item {
 
         readonly property real headX: Math.round(width * root.fraction)
         readonly property bool wavy: root.waveMoving
+        readonly property bool pointerActive: root.enabled && root.durationMs > 0 && (seekHover.hovered || root.dragging)
+        readonly property real previewFraction: root.dragging ? root.dragFraction
+            : Math.max(0, Math.min(1, seekHover.point.position.x / Math.max(1, width)))
+        readonly property int previewMs: Math.round(previewFraction * root.durationMs)
+
+        HoverHandler { id: seekHover }
+
+        Rectangle {
+            id: npPreview
+            objectName: "npSeekPreview"
+            readonly property bool shown: track.pointerActive
+            visible: shown || opacity > 0
+            opacity: shown ? 1 : 0
+            z: 4
+            width: npPreviewText.implicitWidth + 2 * Theme.v5.seekPreviewPadH
+            height: npPreviewText.implicitHeight + 2 * Theme.v5.seekPreviewPadV
+            x: Math.max(0, Math.min(track.width - width, track.previewFraction * track.width - width / 2))
+            y: -height - Theme.space.xxs
+            radius: Theme.radius.xs
+            color: Theme.cover.pillHover
+            Accessible.ignored: true
+            Behavior on opacity {
+                OpacityAnimator { duration: Math.max(1, npPreview.shown ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+            }
+            Text {
+                id: npPreviewText
+                anchors.centerIn: parent
+                text: root.format(track.previewMs)
+                color: Theme.cover.ink
+                font.family: Theme.family
+                font.pixelSize: Theme.type.micro
+                font.weight: Theme.type.semibold
+                font.features: Theme.tabularFeatures
+                Accessible.ignored: true
+            }
+        }
 
         // Unplayed rest of the track.
         Rectangle {
+            id: unplayedRest
             x: track.headX
             width: track.width - x
             height: Theme.stroke.progress
             radius: height / 2
             anchors.verticalCenter: parent.verticalCenter
             color: Theme.cover.inkFaint
+            transform: Scale {
+                origin.y: unplayedRest.height / 2
+                yScale: track.pointerActive ? 1.5 : 1
+                Behavior on yScale { enabled: Theme.motion.scale > 0; NumberAnimation { duration: Math.max(1, Theme.motion.instant); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
+            }
         }
 
         // A-N2: straight and wavy played parts crossfade (opacity only, `fast`, easeOut) instead
@@ -175,6 +217,11 @@ Item {
             radius: height / 2
             anchors.verticalCenter: parent.verticalCenter
             color: Theme.cover.ink
+            transform: Scale {
+                origin.y: straightPlayed.height / 2
+                yScale: track.pointerActive ? Theme.v5.seekHoverScale : 1
+                Behavior on yScale { enabled: Theme.motion.scale > 0; NumberAnimation { duration: Math.max(1, Theme.motion.instant); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
+            }
         }
 
         // Played part, playing: wave. The polyline spans headX + one wavelength and is clipped to

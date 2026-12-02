@@ -20,7 +20,7 @@ use std::{
         Arc,
         atomic::{AtomicU64, Ordering},
     },
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 use bytes::Bytes;
@@ -207,7 +207,7 @@ fn narration(meta: &Value, kind: &str) -> Option<Narration> {
         true_peak_db: number("true_peak"),
         image: key("image").filter(|u| u.starts_with("https://")),
         title: key("title").unwrap_or_else(|| "DJ".into()),
-        artist: key("artist").unwrap_or_else(|| "DJ Livi".into()),
+        artist: key("artist").unwrap_or_else(|| "DJ".into()),
         album: key("album_title").unwrap_or_else(|| "DJ".into()),
     })
 }
@@ -286,37 +286,19 @@ fn block_from_context(context: &librespot_protocol::context::Context) -> Result<
     parse_value(&json!({"metadata": context.metadata, "pages": pages}))
 }
 
-/// Marca única por petición: Spotify puede devolver la misma sesión cacheada para la misma
-/// URL, y con esta marca cada inicio pide un set nuevo.
-fn nonce() -> String {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_nanos());
-    format!("{nanos:x}{:x}", COUNTER.fetch_add(1, Ordering::Relaxed))
-}
-
-fn with_nonce(url: &str, nonce: &str) -> String {
-    let sep = if url.contains('?') { '&' } else { '?' };
-    format!("{url}{sep}nonce={nonce}")
-}
-
-/// La sesión DJ: resuelve el contexto y pide el primer bloque (con `nonce`, marcado como
-/// petición nueva).
-async fn fetch_session_block(session: &Session, nonce: Option<&str>) -> Result<DjBlock, DjError> {
+/// La sesión DJ: resuelve el contexto y pide el primer bloque. Spotify devuelve SIEMPRE el
+/// mismo primer bloque (ignora `nonce`, `requestId` y `previousSegmentId`; comprobado con
+/// `dj_voice_probe`): lo nuevo solo llega siguiendo `next_page_url`.
+async fn fetch_session_block(session: &Session) -> Result<DjBlock, DjError> {
     let spclient = session.spclient();
     let context = tokio::time::timeout(TIMEOUT, spclient.get_context(DJ_LIVI_URI))
         .await
         .map_err(|_| DjError::Timeout)?
         .map_err(|_| DjError::Unavailable)?;
-    let url = match context.metadata.get("lexicon_context_url") {
-        Some(url) => match nonce {
-            Some(nonce) => with_nonce(url, nonce),
-            None => url.clone(),
-        },
-        None => return block_from_context(&context),
-    };
-    fetch_page(session, &url).await
+    match context.metadata.get("lexicon_context_url") {
+        Some(url) => fetch_page(session, url).await,
+        None => block_from_context(&context),
+    }
 }
 
 async fn fetch_page(session: &Session, url: &str) -> Result<DjBlock, DjError> {
@@ -333,43 +315,100 @@ async fn fetch_page(session: &Session, url: &str) -> Result<DjBlock, DjError> {
 /// El primer bloque (`None`: resuelve la sesión desde el contexto DJ) o el de `next_page_url`.
 pub async fn fetch_block(session: &Session, url: Option<&str>) -> Result<DjBlock, DjError> {
     match url {
-        Some(url) => fetch_page(session, url).await,
-        None => fetch_session_block(session, None).await,
+        Some(url) => {
+            let block = fetch_page(session, url).await?;
+            remember_set(&block);
+            Ok(block)
+        }
+        None => fetch_session_block(session).await,
     }
 }
 
-/// Una sesión DJ NUEVA: cada petición lleva una marca única y, si aun así Spotify devuelve el
-/// set de `avoid` (huella del anterior), se reintenta con otra marca. Si Spotify rechaza la
-/// marca, cae a la petición simple. Nunca falla por repetir: devuelve lo último que llegó.
+/// Páginas que se avanzan como máximo buscando un set que no haya sonado ya.
+const MAX_HOPS: usize = 9;
+/// Sets recordados entre reinicios (con `MAX_HOPS` siempre queda uno nuevo en la cadena).
+const SEEN_SETS: usize = 8;
+
+/// Identidad musical de un bloque (sus canciones, en orden), estable entre ejecuciones.
+fn set_key(block: &DjBlock) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    block.uris().hash(&mut hasher);
+    hasher.finish()
+}
+
+static SEEN_FILE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+
+/// Carpeta donde se recuerdan los últimos sets entre reinicios (solo huellas, nunca texto).
+pub fn set_state_dir(dir: &std::path::Path) {
+    let _ = SEEN_FILE.set(dir.join("dj_sets.txt"));
+}
+
+fn read_seen(path: &std::path::Path) -> Vec<u64> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| u64::from_str_radix(l.trim(), 16).ok())
+        .collect()
+}
+
+fn write_seen(path: &std::path::Path, key: u64) {
+    let mut seen = read_seen(path);
+    seen.retain(|k| *k != key);
+    seen.push(key);
+    let from = seen.len().saturating_sub(SEEN_SETS);
+    let text: String = seen[from..].iter().map(|k| format!("{k:x}
+")).collect();
+    let _ = std::fs::write(path, text);
+}
+
+fn remember_set(block: &DjBlock) {
+    if let Some(path) = SEEN_FILE.get() {
+        write_seen(path, set_key(block));
+    }
+}
+
+/// Una sesión DJ NUEVA: el primer bloque que Spotify da es siempre el mismo, así que se avanza
+/// por `next_page_url` hasta uno que `seen` no reconozca. Si ninguno es nuevo, el último (el
+/// más lejano de la cadena).
 pub(crate) async fn fresh_session<F, Fut>(
     mut fetch: F,
-    avoid: Option<&str>,
+    seen: impl Fn(&DjBlock) -> bool,
 ) -> Result<DjBlock, DjError>
 where
     F: FnMut(Option<String>) -> Fut,
     Fut: Future<Output = Result<DjBlock, DjError>>,
 {
-    let mut last = None;
-    for _ in 0..3 {
-        let block = match fetch(Some(nonce())).await {
-            Ok(block) => block,
-            Err(_) => return fetch(None).await,
+    let mut block = fetch(None).await?;
+    for _ in 0..MAX_HOPS {
+        let Some(url) = block.next_page_url.clone().filter(|_| seen(&block)) else {
+            break;
         };
-        if avoid.is_none_or(|a| block.fingerprint().as_deref() != Some(a)) {
-            return Ok(block);
+        match fetch(Some(url)).await {
+            Ok(next) => block = next,
+            Err(_) => break,
         }
-        last = Some(block);
     }
-    last.ok_or(DjError::Unavailable)
+    Ok(block)
 }
 
-/// [`fresh_session`] contra Spotify.
+/// [`fresh_session`] contra Spotify: evita `avoid` (huella en memoria del set anterior) y los
+/// últimos sets guardados en disco; recuerda el elegido.
 pub async fn fetch_fresh_block(session: &Session, avoid: Option<&str>) -> Result<DjBlock, DjError> {
-    fresh_session(
-        |nonce| async move { fetch_session_block(session, nonce.as_deref()).await },
-        avoid,
+    let path = SEEN_FILE.get();
+    let seen = path.map(|p| read_seen(p)).unwrap_or_default();
+    let block = fresh_session(
+        |url| async move {
+            match url {
+                Some(url) => fetch_page(session, &url).await,
+                None => fetch_session_block(session).await,
+            }
+        },
+        |b| avoid.is_some_and(|a| b.fingerprint().as_deref() == Some(a)) || seen.contains(&set_key(b)),
     )
-    .await
+    .await?;
+    remember_set(&block);
+    Ok(block)
 }
 
 // ------------------------------------------------------------------------------ voz (TTS)
@@ -382,15 +421,29 @@ fn varint(buf: &mut Vec<u8>, mut value: u64) {
     buf.push(value as u8);
 }
 
+/// Voz elegida por el usuario (`TtsVoice`; 0 = la que manda Spotify en cada narración).
+static VOICE_OVERRIDE: AtomicU64 = AtomicU64::new(0);
+
+/// `None` = automática. Valores fuera de 1..=40 se ignoran.
+pub fn set_voice_override(voice: Option<u64>) {
+    VOICE_OVERRIDE.store(voice.filter(|v| (1..=40).contains(v)).unwrap_or(0), Ordering::Relaxed);
+}
+
 /// `spotify.narration.proto.TtsRequest`: ssml = 2, audio_format = 3 (MP3 = 5), tts_voice = 5,
 /// tts_provider = 6, sample_rate_hz = 7. librespot-protocol trae el .proto pero no lo compila.
 pub fn tts_request(narration: &Narration) -> Vec<u8> {
+    tts_request_with(narration, VOICE_OVERRIDE.load(Ordering::Relaxed))
+}
+
+/// `chosen` = 0 conserva la voz de la narración.
+fn tts_request_with(narration: &Narration, chosen: u64) -> Vec<u8> {
+    let voice = if chosen == 0 { narration.voice } else { chosen };
     let mut body = vec![0x12];
     varint(&mut body, narration.ssml.len() as u64);
     body.extend_from_slice(narration.ssml.as_bytes());
     for (tag, value) in [
         (0x18, 5),
-        (0x28, narration.voice),
+        (0x28, voice),
         (0x30, narration.provider),
         (0x38, u64::from(narration.sample_rate)),
     ] {
@@ -566,6 +619,27 @@ pub async fn fetch_voice(session: &Session, narration: &Narration) -> Result<Voi
     tokio::task::spawn_blocking(move || decode_voice(&mp3, gain))
         .await
         .map_err(|_| DjError::Decode)?
+}
+
+/// Sintetiza una frase de Velo con la misma preferencia de voz que las narraciones de Livi.
+pub async fn fetch_phrase_voice(session: &Session, phrase: &str) -> Result<VoiceClip, DjError> {
+    let text = phrase
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;");
+    let narration = Narration {
+        ssml: format!("<speak xml:lang=\"es-MX\">{text}</speak>"),
+        voice: 1,
+        provider: 6,
+        sample_rate: 44_100,
+        loudness_db: None,
+        true_peak_db: None,
+        image: None,
+        title: String::new(),
+        artist: String::new(),
+        album: String::new(),
+    };
+    fetch_voice(session, &narration).await
 }
 
 /// Ganancia lineal que lleva la voz a la referencia de las canciones sin pasar de -1 dBTP.
@@ -1035,10 +1109,12 @@ impl<H: DjHost> Dj<H> {
     /// `Some(())` si hay bloque siguiente (ya es `self.block`); `None` si Spotify no da más.
     /// Con `fresh`, sin página siguiente se pide una sesión DJ nueva (`fetch_block(None)`).
     async fn load_next_block(&mut self, fresh: bool) -> Result<Option<()>, End> {
+        let mut from_page = true;
         let pending = match self.next.take() {
             Some(pending) => Some(pending),
             None => {
                 let url = self.block.next_page_url.clone();
+                from_page = url.is_some();
                 (url.is_some() || fresh).then(|| {
                     let host = self.host.clone();
                     Pending(tokio::spawn(async move { host.fetch_block(url).await }))
@@ -1053,15 +1129,19 @@ impl<H: DjHost> Dj<H> {
                 if self.was_active && !self.state.borrow().active {
                     return Err(End);
                 }
-                if fresh && block.fingerprint() == self.block.fingerprint() {
+                if fresh && from_page && block.fingerprint() == self.block.fingerprint() {
                     // La «página siguiente» devolvió lo mismo que ya sonó: «Cambiar de onda»
                     // no puede quedarse igual, así que se pide una sesión nueva.
                     let again = tokio::time::timeout(TIMEOUT, self.host.fetch_block(None)).await;
-                    if let Ok(Ok(other)) = again {
-                        block = other;
-                    }
                     if self.was_active && !self.state.borrow().active {
                         return Err(End);
+                    }
+                    match again {
+                        Ok(Ok(other)) if other.fingerprint() != self.block.fingerprint() => {
+                            block = other;
+                        }
+                        // Sin un set distinto no se recarga el mismo: la música sigue.
+                        _ => return Ok(None),
                     }
                 }
                 self.block = block;
@@ -1277,7 +1357,7 @@ impl<H: DjHost> Dj<H> {
         let started = Instant::now();
         self.view.speech = Some(DjSpeech {
             title: narration.title.clone(),
-            artist: "DJ Livi".into(),
+            artist: "DJ".into(),
             album: narration.album.clone(),
             image_url: narration.image.clone(),
             line: plain_text(&narration.ssml),
@@ -1375,7 +1455,7 @@ mod tests {
             format!("narration.{kind}.loudness"): "-16.0",
             format!("narration.{kind}.true_peak"): "-3.5",
             format!("narration.{kind}.image"): "https://example.invalid/dj.png",
-            format!("narration.{kind}.artist"): "DJ Livi",
+            format!("narration.{kind}.artist"): "DJ",
             format!("narration.{kind}.album_title"): "DJ",
             format!("narration.{kind}.title"): "Up next",
         })
@@ -1431,7 +1511,7 @@ mod tests {
                 intro.artist.as_str(),
                 intro.album.as_str()
             ),
-            ("Up next", "DJ Livi", "DJ")
+            ("Up next", "DJ", "DJ")
         );
         assert_eq!(
             intro.image.as_deref(),
@@ -1482,7 +1562,7 @@ mod tests {
             true_peak_db: None,
             image: None,
             title: "DJ".into(),
-            artist: "DJ Livi".into(),
+            artist: "DJ".into(),
             album: "DJ".into(),
         };
         let mut expected = vec![0x12, 19];
@@ -1813,7 +1893,7 @@ mod tests {
         {
             let published = host.published.lock().unwrap();
             let speech = published.last().unwrap().speech.clone().unwrap();
-            assert_eq!(speech.artist, "DJ Livi");
+            assert_eq!(speech.artist, "DJ");
             assert_eq!(
                 speech.image_url.as_deref(),
                 Some("https://example.invalid/dj.png")
@@ -1918,8 +1998,8 @@ mod tests {
     async fn jump_during_outro_skips_the_pending_intro_and_plays_the_new_block() {
         let host = FakeHost::new(false);
         let block = parse_value(&sample_block()).unwrap();
-        let mut next = block.clone();
-        next.tracks.truncate(1);
+        // Un set distinto (el mismo que el actual no se recarga: ver d1_change_vibe...).
+        let mut next = block_starting_with("spotify:track:1301WleyT98MSxVHPZCA6M", "Hola");
         next.next_page_url = None;
         host.blocks.lock().unwrap().push(next);
         let (cmds, rx) = mpsc::unbounded_channel();
@@ -1985,71 +2065,77 @@ mod tests {
         block
     }
 
+    fn chain_block(uri: &str, next: Option<&str>) -> DjBlock {
+        let mut block = block_starting_with(uri, "Hola");
+        block.next_page_url = next.map(|n| format!("hm://lexicon/{n}"));
+        block
+    }
+
     #[tokio::test]
-    async fn consecutive_starts_ask_for_a_new_session_and_do_not_repeat_the_set() {
-        use std::sync::Mutex as StdMutex;
-        let old = block_starting_with(A, "Empecemos con");
-        let new = block_starting_with(B, "Otra onda con");
-        // Spotify que ignora la marca: siempre el mismo set; se reintenta y se acaba.
-        let seen = StdMutex::new(Vec::new());
-        let stuck = fresh_session(
-            |nonce| {
-                seen.lock().unwrap().push(nonce);
-                let block = old.clone();
-                async move { Ok(block) }
+    async fn fresh_session_walks_the_page_chain_past_sets_already_played() {
+        // Spotify devuelve siempre A primero; B y C solo se alcanzan por next_page_url.
+        let chain = [(A, Some("b")), (B, Some("c")), (C, None)];
+        let fetch = |url: Option<String>| {
+            let at = match url.as_deref() {
+                None => 0,
+                Some("hm://lexicon/b") => 1,
+                _ => 2,
+            };
+            let (uri, next) = chain[at];
+            let block = chain_block(uri, next);
+            async move { Ok(block) }
+        };
+        let (a, b) = (set_key(&chain_block(A, Some("b"))), set_key(&chain_block(B, Some("c"))));
+        // Primer inicio: A es nuevo y no se avanza.
+        let first = fresh_session(&fetch, |_| false).await.unwrap();
+        assert_eq!(first.tracks[0].uri, A);
+        // Reinicio con A ya visto: sale B. Con A y B vistos: sale C.
+        let second = fresh_session(&fetch, |blk| set_key(blk) == a).await.unwrap();
+        assert_eq!(second.tracks[0].uri, B);
+        let third = fresh_session(&fetch, |blk| [a, b].contains(&set_key(blk))).await.unwrap();
+        assert_eq!(third.tracks[0].uri, C);
+        // Todo visto y sin más páginas: se queda con el último de la cadena.
+        let all = fresh_session(&fetch, |_| true).await.unwrap();
+        assert_eq!(all.tracks[0].uri, C);
+        // Si la página siguiente falla, se queda con lo que ya tiene.
+        let broken = fresh_session(
+            |url: Option<String>| async move {
+                match url {
+                    None => Ok(chain_block(A, Some("b"))),
+                    Some(_) => Err(DjError::Unavailable),
+                }
             },
-            old.fingerprint().as_deref(),
+            |_| true,
         )
         .await
         .unwrap();
-        assert_eq!(stuck.fingerprint(), old.fingerprint());
-        let seen = seen.into_inner().unwrap();
-        assert_eq!(seen.len(), 3);
-        assert!(seen.iter().all(Option::is_some));
-        assert_ne!(seen[0], seen[1], "cada petición lleva una marca distinta");
-        // Spotify que cachea por marca: el segundo intento ya trae otro set.
-        let calls = StdMutex::new(0);
-        let fixed = fresh_session(
-            |_| {
-                let mut n = calls.lock().unwrap();
-                *n += 1;
-                let block = if *n == 1 { old.clone() } else { new.clone() };
-                async move { Ok(block) }
-            },
-            old.fingerprint().as_deref(),
-        )
-        .await
-        .unwrap();
-        assert_eq!(fixed.fingerprint(), new.fingerprint());
-        // Primer inicio de todos: una sola petición, con marca.
-        let first = StdMutex::new(Vec::new());
-        fresh_session(
-            |nonce| {
-                first.lock().unwrap().push(nonce);
-                let block = old.clone();
-                async move { Ok(block) }
-            },
-            None,
-        )
-        .await
-        .unwrap();
-        assert_eq!(first.into_inner().unwrap().len(), 1);
-        // Si Spotify rechaza la marca, cae a la petición simple.
-        let urls = StdMutex::new(Vec::new());
-        let plain = fresh_session(
-            |nonce| {
-                urls.lock().unwrap().push(nonce.clone());
-                let block = old.clone();
-                async move { nonce.map_or(Ok(block), |_| Err(DjError::Unavailable)) }
-            },
-            None,
-        )
-        .await
-        .unwrap();
-        assert_eq!(plain.fingerprint(), old.fingerprint());
-        assert_eq!(urls.into_inner().unwrap().last(), Some(&None));
-        assert!(with_nonce("hm://x/s?contextUri=a", "n1").ends_with("a&nonce=n1"));
-        assert!(with_nonce("hm://x/s", "n1").ends_with("s?nonce=n1"));
+        assert_eq!(broken.tracks[0].uri, A);
+    }
+
+    #[test]
+    fn seen_sets_persist_between_runs_keep_the_last_eight_and_never_store_text() {
+        let path = std::env::temp_dir().join(format!("velo-dj-sets-{}.txt", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        assert!(read_seen(&path).is_empty());
+        for key in 1..=10u64 {
+            write_seen(&path, key);
+        }
+        write_seen(&path, 5); // repetido: sube al final, no se duplica
+        assert_eq!(read_seen(&path), vec![3, 4, 6, 7, 8, 9, 10, 5]);
+        assert!(std::fs::read_to_string(&path).unwrap().lines().all(|l| l.len() <= 16));
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn chosen_voice_overrides_spotifys_only_when_set() {
+        let n = narration(&narration_meta("intro", "Hola"), "intro").unwrap();
+        let voice = |chosen| {
+            let body = tts_request_with(&n, chosen);
+            // La voz es el byte tras el último 0x28 (el SSML va antes).
+            body.iter().rposition(|b| *b == 0x28).map(|i| body[i + 1]).unwrap()
+        };
+        assert_eq!(voice(0), n.voice as u8);
+        assert_eq!(voice(7), 7);
     }
 
     #[tokio::test]
@@ -2214,5 +2300,108 @@ mod tests {
         assert!(!host.entries().iter().any(|e| e == "pausar"));
         drop(cmds);
         task.await.unwrap();
+    }
+}
+
+#[cfg(test)]
+mod d1_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct RepeatedPage {
+        block: DjBlock,
+        state: watch::Sender<EngineState>,
+        paused: AtomicBool,
+    }
+
+    impl DjHost for RepeatedPage {
+        async fn fetch_block(&self, url: Option<String>) -> Result<DjBlock, DjError> {
+            if url.is_some() {
+                Ok(self.block.clone())
+            } else {
+                Err(DjError::Unavailable)
+            }
+        }
+
+        async fn fetch_voice(&self, _: Narration) -> Result<VoiceClip, DjError> {
+            unreachable!()
+        }
+
+        fn load(&self, _: Vec<String>, _: bool) -> Result<(), DjError> {
+            unreachable!()
+        }
+
+        fn resume(&self) -> Result<(), DjError> {
+            self.paused.store(false, Ordering::Relaxed);
+            Ok(())
+        }
+
+        fn pause(&self) {
+            self.paused.store(true, Ordering::Relaxed);
+        }
+
+        fn skip(&self) -> Result<(), DjError> {
+            unreachable!()
+        }
+
+        fn arm(&self, _: &str) -> Option<watch::Receiver<TrackEndTimerState>> {
+            None
+        }
+
+        fn speak(&self, _: Arc<VoiceClip>) -> Option<watch::Receiver<VoiceProgress>> {
+            unreachable!()
+        }
+
+        fn stop_voice(&self) {}
+        fn release_output(&self) {}
+        fn state(&self) -> watch::Receiver<EngineState> {
+            self.state.subscribe()
+        }
+        fn publish(&self, _: DjState) {}
+        fn error(&self, _: DjError) {}
+    }
+
+    #[tokio::test]
+    async fn d1_change_vibe_keeps_playing_when_only_the_previous_block_arrives() {
+        let uri = "spotify:track:4uLU6hMCjMI75M1A2tKUQC";
+        let block = DjBlock {
+            tracks: vec![DjTrack {
+                uri: uri.into(),
+                intro: None,
+                outro: None,
+                jump_target: None,
+                segment: None,
+            }],
+            next_page_url: Some("hm://lexicon-session-provider/fixture".into()),
+            jump_label: None,
+        };
+        let host = Arc::new(RepeatedPage {
+            block: block.clone(),
+            state: watch::channel(EngineState {
+                active: true,
+                ..EngineState::default()
+            }).0,
+            paused: AtomicBool::new(false),
+        });
+        let (_commands, cmds) = mpsc::unbounded_channel();
+        let mut dj = Dj {
+            host: host.clone(),
+            block,
+            next: None,
+            voices: HashMap::new(),
+            current: Some(uri.into()),
+            armed: None,
+            cmds,
+            state: host.state(),
+            was_active: true,
+            jump_pending: false,
+            view: DjState { active: true, ..DjState::default() },
+        };
+        let step = dj.jump().await;
+        assert_eq!(
+            (matches!(step, Ok(None)), host.paused.load(Ordering::Relaxed)),
+            (true, false),
+            "Si Spotify solo devuelve el mismo bloque, el DJ debe reanudar la canción"
+        );
     }
 }

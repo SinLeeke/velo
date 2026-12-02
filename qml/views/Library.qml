@@ -4,6 +4,7 @@ import Velo.Backend as Backend
 import "../theme"
 import "../components"
 import "../components/library"
+import "../components/flight"
 
 Item {
     id: root
@@ -79,9 +80,9 @@ Item {
         return Backend.Account.displayName !== "" && owner === Backend.Account.displayName
     }
     readonly property bool ownPlaylist: pageKind === "playlist" && playlistOwnershipResolver(itemId, itemOwner)
-    // One lazy instance per page family, never one per history entry. The number of families is
-    // fixed; hidden pages neither paint nor take input. Data/models stay owned by Rust.
+    // One lazy instance per recent page family. Data/models stay owned by Rust.
     property var pageCache: ({})
+    property var recentPageFamilies: []
     property string loadedRouteKey: ""
     function pageFamily(kind) {
         return ["home", "search", "artist", "albums", "artists", "profile", "settings", "show"].indexOf(kind) >= 0 ? kind : "tracks"
@@ -153,6 +154,7 @@ Item {
             for (const key of Object.keys(entry.localState)) page[key] = entry.localState[key]
         }
         if (entry.kind === "search" && entry.searchType) Backend.Library.setSearchType(entry.searchType)
+        recentPageFamilies = recentPageFamilies.filter(f => f !== family).concat(family).slice(-6)
         pageLoader.item = page
         page.enabled = true; page.visible = true
         enterPage(rise === true)
@@ -216,20 +218,32 @@ Item {
         searchQuery = q
         navigate("search", "", "")
     }
-    // Motion (S1-2, C1): the outgoing page is hidden at once; the new
-    // one fades in (and rises for a new route), `fast`, ease-out, on render-thread Animators. It
-    // never blocks: the page is live from the first frame, and another navigation mid-way starts
-    // the next page from the opacity reached, not from 0.
+    function evictPages() {
+        for (const family of Object.keys(pageCache)) {
+            if (family === "home" || recentPageFamilies.includes(family)) continue  // Home stays: it is the root of history
+            pageCache[family].destroy()
+            delete pageCache[family]
+        }
+    }
+    // The incoming page is live from the first frame. An interruption keeps the reached opacity.
     function enterPage(rise) {
         const midway = pageIn.running
-        pageIn.stop()                       // writes the reached opacity back
-        if (Theme.motion.fast <= 0) { pageLoader.opacity = 1; pageLoader.y = 0; return }
+        pageIn.restarting = true
+        pageIn.stop()                       // writes the reached opacity back and emits finished
+        pageIn.restarting = false
+        if (Theme.motion.fast <= 0) {
+            pageLoader.opacity = 1; pageLoader.y = 0
+            evictPages()
+            return
+        }
         pageFade.from = midway ? pageLoader.opacity : 0
         pageRise.from = midway ? pageLoader.y : rise ? Theme.entrance.pageShift : 0
         pageIn.start()
     }
     ParallelAnimation {
         id: pageIn
+        property bool restarting: false
+        onFinished: if (!restarting) root.evictPages()
         OpacityAnimator { id: pageFade; target: pageLoader; to: 1; duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
         YAnimator { id: pageRise; target: pageLoader; to: 0; duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
     }
@@ -480,6 +494,21 @@ Item {
         onNowPlayingRequested: root.nowPlayingRequested()
         onQueueRequested: root.queueRequested()
         onDevicesRequested: root.devicesRequested()
+    }
+    SongFlightLayer {
+        id: songFlight
+        anchors.fill: parent
+        z: 40
+        targetBar: player
+    }
+    readonly property alias songFlight: songFlight
+    // V2: Veli, the optional mascot (Ajustes · mascotEnabled), above everything; nothing runs while off.
+    Loader {
+        anchors.fill: parent
+        z: 50
+        active: Backend.Settings.mascotEnabled === true
+        source: "../components/mascot/Mascot.qml"
+        onLoaded: { item.floorY = Qt.binding(() => player.y); item.ceilingY = Qt.binding(() => root.titleInset) }
     }
     // E6: "Ver créditos" from the song menus of this view (Nav.showCredits).
     CreditsDialog { id: creditsDialog }

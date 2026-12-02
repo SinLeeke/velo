@@ -1,0 +1,14 @@
+{
+  "image": "surprise.png",
+  "frames": 6,
+  "frameSize": [
+    48,
+    48
+  ],
+  "fps": 12,
+  "loop": false,
+  "pivot": [
+    24,
+    46
+  ]
+}

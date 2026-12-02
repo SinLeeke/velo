@@ -61,6 +61,7 @@ QtObject {
     property string contextUri: ""
     property string contextTitle: ""
     readonly property bool mixAvailable: !remote && Settings.gapless && !djActive
+    property var transitionEdits: ({})
 
     // E5b: DJ Livi in Velo (contract: docs/CONTRATO.md). While Livi speaks the real backend
     // sets title/artist ("DJ Livi") and the cover to Livi's logo; the mock imitates it.
@@ -68,12 +69,12 @@ QtObject {
     property bool djActive: false
     property bool djSpeaking: false
     property string djLine: ""
-    // PREVIEW ONLY: with djDemo on, a running DJ session alternates Livi and songs every few
+    // PREVIEW ONLY: with djDemo on, a running DJ session alternates DJ voice and songs every few
     // seconds (only while playing). The real backend has no such timer.
     property bool djDemo: false
     property int djDemoStep: 0
     readonly property var djDemoLines: [
-        qsTr("¡Hola, Juan! Soy Livi. Hoy arranco con algo tranquilo para que entres en calma."),
+        qsTr("¡Hola! Hoy arranco con algo tranquilo para que entres en calma."),
         qsTr("Volvamos a ese indie que escuchabas en marzo; te va a sonar conocido."),
         qsTr("Cambio de onda: algo con más ritmo para lo que queda de la tarde.")
     ]
@@ -82,7 +83,7 @@ QtObject {
         djLine = djDemoLines[index % djDemoLines.length]
         djSpeaking = true
         title = qsTr("DJ")
-        artist = qsTr("DJ Livi")
+        artist = qsTr("DJ")
         coverUrl = Qt.resolvedUrl("../../assets/cover_green.png")
         blurUrl = Qt.resolvedUrl("../../assets/cover_green_blur.png")
     }
@@ -139,6 +140,145 @@ QtObject {
     signal error(string message)
     signal devicesRefreshed(string errorCode)
     signal queueSaved(string playlistId, string name)
+    signal transitionsChanged(string playlistId)
+
+    signal analysisReady(string uri)
+    readonly property var _analysisSeeds: ({
+        "spotify:track:t1": [115, "7B", 261000],
+        "spotify:track:t2": [121, "1A", 210000],
+        "spotify:track:t3": [128, "10B", 198000]
+    })
+    property var _analysisRequested: ({})
+
+    function analysisJson(uri) {
+        const seed = _analysisSeeds[uri]
+        const result = { bpm: 0, camelotKey: "", beatsMs: [], waveform: { low: [], mid: [], high: [] } }
+        if (!seed)
+            return JSON.stringify(result)
+        if (_analysisRequested[uri] !== true) {
+            if (_analysisRequested[uri] === undefined) {
+                _analysisRequested[uri] = false
+                Qt.callLater(function() {
+                    _analysisRequested[uri] = true
+                    analysisReady(uri)
+                })
+            }
+            return JSON.stringify(result)
+        }
+        result.bpm = seed[0]
+        result.camelotKey = seed[1]
+        for (let i = 0; i * 60000 / result.bpm < seed[2]; ++i)
+            result.beatsMs.push(Math.round(i * 60000 / result.bpm))
+        for (let i = 0; i < 256; ++i) {
+            const offset = i + result.bpm
+            result.waveform.low.push(0.12 + 0.81 * Math.abs(Math.sin(offset * 0.37)))
+            result.waveform.mid.push(0.09 + 0.62 * Math.abs(Math.sin(offset * 0.69)))
+            result.waveform.high.push(0.05 + 0.48 * Math.abs(Math.cos(offset * 0.31)))
+        }
+        return JSON.stringify(result)
+    }
+
+    readonly property var _recipeIds: ({
+        preset: ["auto", "fade", "crescendo", "fusion", "custom"],
+        volume: ["smooth_crossfade", "overlap", "fade_in_fade_out", "cut_fade_out", "cut_fade_in",
+            "center_cut", "crossfade", "fade_in_fast_out", "custom"],
+        eq: ["bass_swap_center", "bass_swap_end", "bass_swap_start", "three_band_fade", "bass_cut_fast",
+            "bass_cut_long", "fade_out_start", "bass_fade_out", "none", "custom"],
+        filter: ["lowpass_out", "lowpass_in", "lowpass_in_lowpass_out", "lowpass_in_highpass_out",
+            "highpass_out", "highpass_in", "highpass_in_highpass_out", "highpass_in_lowpass_out",
+            "highpass_mid_out", "noise_riser_out", "none"],
+        effect: ["reverb_center_out", "reverb_end_cut", "reverb_end_out", "delay_half_end_cut",
+            "delay_three_quarter_end_cut", "echo_half_end_cut", "echo_half_end_out",
+            "echo_three_quarter_end_cut", "echo_three_quarter_end_out", "echo_one_end_cut",
+            "echo_one_end_out", "none"],
+        curve: ["lineal", "graves"]
+    })
+
+    function _recipeDefaults(mode, preset) {
+        const recipe = { mode: mode, preset: preset, durationMs: 6000, startBMs: 0,
+            volume: "smooth_crossfade", eq: "none", filter: "none", effect: "none",
+            loop: 0, beatSync: false, curve: "lineal" }
+        if (preset === "fade")
+            recipe.volume = "fade_in_fade_out"
+        else if (preset === "crescendo") {
+            recipe.durationMs = 8000
+            recipe.volume = "fade_in_fast_out"
+            recipe.filter = "noise_riser_out"
+            recipe.effect = "reverb_end_out"
+        } else if (preset === "fusion") {
+            recipe.eq = "bass_swap_center"
+            recipe.filter = "lowpass_in_highpass_out"
+            recipe.beatSync = true
+            recipe.curve = "graves"
+        }
+        return recipe
+    }
+
+    function transitionJson(playlistId, uriA, uriB) {
+        const key = JSON.stringify([playlistId, uriA, uriB])
+        return transitionEdits[key] || JSON.stringify(_recipeDefaults("auto", "auto"))
+    }
+
+    function setTransitionJson(playlistId, uriA, uriB, recipeJson) {
+        let value
+        try { value = JSON.parse(recipeJson) } catch (error) { return }
+        if (!value || !/^[a-zA-Z0-9_-]+$/.test(playlistId))
+            return
+        const mode = value.mode == null && value.curve != null ? "manual" : value.mode
+        if (!["auto", "manual"].includes(mode))
+            return
+        for (const field of Object.keys(_recipeIds)) {
+            if (value[field] != null && !_recipeIds[field].includes(value[field]))
+                return
+        }
+        const recipe = _recipeDefaults(mode, value.preset || (mode === "auto" ? "auto" : "custom"))
+        for (const field of Object.keys(recipe)) {
+            if (value[field] != null)
+                recipe[field] = value[field]
+        }
+        if (value.eq == null && value.curve != null)
+            recipe.eq = value.curve === "graves" ? "bass_swap_center" : "none"
+        recipe.curve = recipe.eq === "bass_swap_center" ? "graves" : "lineal"
+        if (!Number.isInteger(recipe.durationMs) || recipe.durationMs < 1000 || recipe.durationMs > 12000
+                || !Number.isInteger(recipe.startBMs) || recipe.startBMs < 0 || recipe.startBMs > 30000
+                || ![0, 1, 2, 4, 8, 16].includes(recipe.loop) || typeof recipe.beatSync !== "boolean")
+            return
+        if (recipe.mode === "auto") {
+            clearTransition(playlistId, uriA, uriB)
+            return
+        }
+        const key = JSON.stringify([playlistId, uriA, uriB])
+        const json = JSON.stringify(recipe)
+        if (transitionEdits[key] === json)
+            return
+        transitionEdits[key] = json
+        transitionsChanged(playlistId)
+    }
+
+    function setTransition(playlistId, uriA, uriB, mode, durationMs, startBMs, curve) {
+        setTransitionJson(playlistId, uriA, uriB, JSON.stringify(mode === "auto" ? { mode: mode } : {
+            mode: mode, durationMs: durationMs, startBMs: startBMs, curve: curve
+        }))
+    }
+
+
+    function clearTransition(playlistId, uriA, uriB) {
+        const key = JSON.stringify([playlistId, uriA, uriB])
+        if (!transitionEdits[key])
+            return
+        delete transitionEdits[key]
+        transitionsChanged(playlistId)
+    }
+
+    // M3b: "escuchar transición". El motor real aún no lo ofrece (ver .orquestar/tareas/M3b.md):
+    // la interfaz debe comprobar typeof Player.previewTransition === "function".
+    property bool transitionPreviewing: false
+    property var lastTransitionPreview: null
+    function previewTransition(playlistId, uriA, uriB, recipeJson) {
+        lastTransitionPreview = { playlistId: playlistId, uriA: uriA, uriB: uriB, recipeJson: recipeJson }
+        transitionPreviewing = true
+    }
+    function stopPreview() { transitionPreviewing = false }
 
     function playPause() { if (canControl) isPlaying = !isPlaying }
     function next() { if (canControl) positionMs = 0 }

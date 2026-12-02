@@ -2,14 +2,82 @@
 //! consecutivas, hecho por el sink propio (pcm.rs) sin tocar librespot ni las pistas.
 //! Aquí solo hay el buzón atómico de control y funciones puras; el audio vive en memoria.
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicU64, Ordering},
+use std::{
+    collections::HashMap,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
 };
 
 use librespot_metadata::audio::item::{AudioItem, UniqueFields};
 use librespot_playback::SAMPLE_RATE;
 pub use velo_domain::MixConfig;
+
+#[derive(Debug, Clone, Copy)]
+pub struct ManualTransition {
+    pub duration_ms: u32,
+    pub start_b_ms: u32,
+    pub bass: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TransitionRecipe {
+    pub mode: &'static str,
+    pub preset: &'static str,
+    pub duration_ms: u32,
+    pub start_b_ms: u32,
+    pub volume: &'static str,
+    pub eq: &'static str,
+    pub filter: &'static str,
+    pub effect: &'static str,
+    pub loop_beats: u8,
+    pub beat_sync: bool,
+    pub curve: &'static str,
+}
+
+#[derive(Clone, Default)]
+pub struct PlaylistTransitions {
+    legacy: HashMap<String, HashMap<String, ManualTransition>>,
+    recipes: HashMap<String, HashMap<String, TransitionRecipe>>,
+}
+
+impl PlaylistTransitions {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn entry(
+        &mut self,
+        uri: String,
+    ) -> std::collections::hash_map::Entry<'_, String, HashMap<String, ManualTransition>> {
+        self.legacy.entry(uri)
+    }
+
+    pub(crate) fn get(&self, uri: &str) -> Option<&HashMap<String, ManualTransition>> {
+        self.legacy.get(uri)
+    }
+
+    pub fn insert_recipe(&mut self, a: String, b: String, recipe: TransitionRecipe) {
+        self.legacy.entry(a.clone()).or_default().insert(
+            b.clone(),
+            ManualTransition {
+                duration_ms: recipe.duration_ms,
+                start_b_ms: recipe.start_b_ms,
+                bass: recipe.curve == "graves",
+            },
+        );
+        self.recipes.entry(a).or_default().insert(b, recipe);
+    }
+
+    pub fn recipe(&self, a: &str, b: &str) -> Option<&TransitionRecipe> {
+        self.recipes.get(a)?.get(b)
+    }
+}
+
+pub(crate) fn frames_from_ms(ms: u64) -> usize {
+    (ms * u64::from(SAMPLE_RATE) / 1000) as usize
+}
 
 const ENABLED: u64 = 1;
 /// El DJ está activo: su voz tiene prioridad y la canción espera en pausa, nunca se mezcla.
@@ -95,6 +163,59 @@ pub fn gains(t: f32) -> (f32, f32) {
     (cos, sin)
 }
 
+#[derive(Default)]
+pub(crate) struct BassBand {
+    state: [f32; 2],
+}
+
+impl BassBand {
+    pub(crate) fn step(&mut self, sample: f32) -> f32 {
+        // Complemento de un pasa-altos Butterworth de segundo orden (200 Hz, 44,1 kHz).
+        // Graves + agudos reconstruyen la muestra original sin retardo al entrar/salir.
+        let bass = 0.019_947_512 * sample + self.state[0];
+        self.state[0] = 0.000_397_942_8 * sample + 1.959_707 * bass + self.state[1];
+        self.state[1] = -0.019_549_569 * sample - 0.960_502_9 * bass;
+        bass
+    }
+}
+
+pub(crate) struct BassCrossfade {
+    a: [BassBand; 2],
+    b: [BassBand; 2],
+    ramp: f32,
+}
+
+impl BassCrossfade {
+    pub fn new(frames: usize) -> Self {
+        Self {
+            a: Default::default(),
+            b: Default::default(),
+            ramp: (frames_from_ms(75) as f32 / frames as f32).min(1.0),
+        }
+    }
+
+    pub fn blend(
+        &mut self,
+        a: [f32; 2],
+        b: Option<[f32; 2]>,
+        (ga, gb): (f32, f32),
+        progress: f32,
+    ) -> [f32; 2] {
+        let t = ((progress - 0.5) / self.ramp + 0.5).clamp(0.0, 1.0);
+        let bass_b = t * t * (3.0 - 2.0 * t);
+        let bass_a = 1.0 - bass_b;
+        std::array::from_fn(|channel| {
+            let dry_a = a[channel];
+            let mut sum = dry_a * ga + self.a[channel].step(dry_a) * (bass_a - ga);
+            if let Some(b) = b {
+                let dry_b = b[channel];
+                sum += dry_b * gb + self.b[channel].step(dry_b) * (bass_b - gb);
+            }
+            sum
+        })
+    }
+}
+
 /// Rodilla del limitador suave, −1 dBFS.
 pub const LIMITER_KNEE: f32 = 0.891_250_9;
 /// Limitador suave de la suma: lineal hasta la rodilla y saturación tanh hasta 1 (nunca la
@@ -128,8 +249,7 @@ pub fn limit_blend(x: f32, weight: f32) -> f32 {
 /// Duración desconocida (0): sin mezcla.
 pub fn window_frames(seconds: u32, duration_ms: u64) -> usize {
     let wanted = u64::from(seconds.clamp(MixConfig::MIN_SECONDS, MixConfig::MAX_SECONDS)) * 1000;
-    let ms = wanted.min(duration_ms / 3);
-    (ms * u64::from(SAMPLE_RATE) / 1000) as usize
+    frames_from_ms(wanted.min(duration_ms / 3))
 }
 
 /// Gapless de álbum: B es la pista siguiente del mismo álbum (nombre y artistas del álbum),
@@ -156,6 +276,7 @@ pub fn same_album_gapless(a: &AudioItem, b: &AudioItem) -> bool {
     };
     !album_a.is_empty()
         && album_a == album_b
+        && !artists_a.is_empty()
         && artists_a == artists_b
         && ((disc_a == disc_b && *number_b == number_a.saturating_add(1))
             || (*disc_b == disc_a.saturating_add(1) && *number_b == 1))
@@ -165,6 +286,32 @@ pub fn same_album_gapless(a: &AudioItem, b: &AudioItem) -> bool {
 pub(crate) mod tests {
     use super::*;
     use librespot_metadata::artist::ArtistsWithRole;
+
+    #[test]
+    fn full_recipe_projects_to_the_existing_dsp_fields() {
+        let recipe = TransitionRecipe {
+            mode: "manual",
+            preset: "fusion",
+            duration_ms: 3500,
+            start_b_ms: 1250,
+            volume: "overlap",
+            eq: "bass_swap_center",
+            filter: "lowpass_in_highpass_out",
+            effect: "echo_half_end_out",
+            loop_beats: 8,
+            beat_sync: true,
+            curve: "graves",
+        };
+        let mut transitions = PlaylistTransitions::new();
+        transitions.insert_recipe("a".into(), "b".into(), recipe);
+        let manual = transitions.get("a").unwrap()["b"];
+        assert_eq!(
+            (manual.duration_ms, manual.start_b_ms, manual.bass),
+            (3500, 1250, true)
+        );
+        assert_eq!(transitions.recipe("a", "b"), Some(&recipe));
+        assert_eq!(transitions.recipe("b", "a"), None);
+    }
 
     pub(crate) fn item(
         uri: &str,
@@ -310,5 +457,35 @@ pub(crate) mod tests {
             seconds: 4,
         });
         assert_eq!(control.allowed(), None);
+    }
+}
+
+#[cfg(test)]
+mod d1_tests {
+    use super::{same_album_gapless, tests::item};
+
+    #[test]
+    fn d1_mix_keeps_the_fade_between_unrelated_tracks_with_matching_album_names() {
+        let first = item(
+            "spotify:track:4uLU6hMCjMI75M1A2tKUQC",
+            "Greatest Hits",
+            &[],
+            1,
+            1,
+            180_000,
+        );
+        let second = item(
+            "spotify:track:0000000000000000000001",
+            "Greatest Hits",
+            &[],
+            1,
+            2,
+            180_000,
+        );
+
+        assert!(
+            !same_album_gapless(&first, &second),
+            "El título del álbum, sin artistas de álbum, no identifica una secuencia gapless"
+        );
     }
 }

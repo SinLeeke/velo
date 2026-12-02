@@ -1,4 +1,5 @@
 import QtQuick
+import "../motion"
 import QtQuick.Controls.Basic
 import Velo.Backend as Backend
 import "../../theme"
@@ -84,14 +85,13 @@ Item {
         width: content.width + 2 * Theme.library.cardBleed
         height: Theme.library.cardWidth + Theme.size.trackRow + Theme.space.md
         orientation: ListView.Horizontal
+        snapMode: ListView.SnapToItem
         spacing: Theme.space.md
         reuseItems: true
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.horizontal: LibraryScrollBar { height: Theme.space.sm; policy: shelf.contentWidth > shelf.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
-        WheelHandler {
-            onWheel: event => { if (event.angleDelta.y !== 0) { viewport.scrollWheel(event.angleDelta.y); event.accepted = true } }
-        }
+        SmoothWheel { parent: shelf; forwardTo: viewportWheel }
         delegate: MediaCard {
             required property int index
             required property string albumId
@@ -123,6 +123,7 @@ Item {
 
     Flickable {
         id: viewport
+        SmoothWheel { id: viewportWheel; parent: viewport }
         x: -Theme.library.cardBleed
         width: page.width + 2 * Theme.library.cardBleed
         height: page.height
@@ -132,10 +133,6 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         ScrollBar.vertical: LibraryScrollBar {}
-        function scrollWheel(delta) {
-            contentY = Math.max(originY, Math.min(contentY - delta / 120 * Theme.size.trackRow,
-                originY + Math.max(0, contentHeight - height)))
-        }
         function tabCard(list, event, fromIndex) {
             const backwards = event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))
             if (event.key !== Qt.Key_Tab && !backwards) return
@@ -172,8 +169,36 @@ Item {
             width: page.width - Theme.space.md
             spacing: Theme.space.xxl
 
+            // ---- P5b banner: full-width photo, parallax at half the scroll speed (static when motion is off).
+            Item {
+                id: banner
+                objectName: "artistBanner"
+                width: parent.width
+                height: visible ? Theme.p5b.bannerHeight : 0
+                visible: bannerImage.status === Image.Ready
+                clip: true
+                Accessible.ignored: true
+                Image {
+                    id: bannerImage
+                    width: parent.width
+                    height: parent.height + Theme.p5b.bannerHeight / 2
+                    y: Theme.p5b.move ? -Theme.p5b.bannerHeight / 4 + Math.min(viewport.contentY, Theme.p5b.bannerHeight) / 2 : -Theme.p5b.bannerHeight / 4
+                    source: Backend.Library.currentImageUrl
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    cache: true
+                }
+                Rectangle {
+                    anchors.fill: parent
+                    gradient: Gradient {
+                        GradientStop { position: 0.4; color: "transparent" }
+                        GradientStop { position: 1.0; color: Theme.bg }
+                    }
+                }
+            }
             // ---- header
             Column {
+                id: headerBlock
                 width: parent.width
                 spacing: Theme.space.xl
                 LibraryPageHeader {
@@ -227,6 +252,22 @@ Item {
                         text: qsTr("Más opciones de %1").arg(Backend.Library.currentTitle)
                         iconSource: Qt.resolvedUrl("../../icons/more_horiz.svg")
                         onClicked: { artistMenu.active = true; const menu = artistMenu.item as MediaMenu; menu.popup(artistMore, 0, artistMore.height) }
+                    }
+                    // P5b: radio by artist (Player.startRadio) and the DJ asked for this artist.
+                    LibraryButton {
+                        objectName: "artistRadioButton"
+                        text: qsTr("Radio")
+                        iconSource: Qt.resolvedUrl("../../icons/graphic_eq.svg")
+                        Accessible.name: qsTr("Radio de %1").arg(Backend.Library.currentTitle)
+                        enabled: page.artistUri !== "" && (Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium))
+                        onClicked: Backend.Player.startRadio(page.artistUri)
+                    }
+                    LibraryButton {
+                        objectName: "artistDjButton"
+                        text: qsTr("DJ")
+                        Accessible.name: qsTr("Pedir %1 al DJ").arg(Backend.Library.currentTitle)
+                        enabled: Backend.Library.currentTitle !== "" && (Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium))
+                        onClicked: Backend.Actions.djRequest(Backend.Library.currentTitle)
                     }
                     Loader { id: artistMenu; active: false; sourceComponent: MediaMenu { uri: page.artistUri } }
                 }
@@ -341,7 +382,7 @@ Item {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.horizontal: LibraryScrollBar { height: Theme.space.sm; policy: relatedList.contentWidth > relatedList.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
-                    WheelHandler { onWheel: event => { if (event.angleDelta.y !== 0) { viewport.scrollWheel(event.angleDelta.y); event.accepted = true } } }
+                    SmoothWheel { parent: relatedList; forwardTo: viewportWheel }
                     model: Backend.Library.artistRelated
                     delegate: MediaCard {
                         required property int index
@@ -397,7 +438,7 @@ Item {
                     clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.horizontal: LibraryScrollBar { height: Theme.space.sm; policy: photos.contentWidth > photos.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
-                    WheelHandler { onWheel: event => { if (event.angleDelta.y !== 0) { viewport.scrollWheel(event.angleDelta.y); event.accepted = true } } }
+                    SmoothWheel { parent: photos; forwardTo: viewportWheel }
                     model: Backend.Library.artistPhotos
                     delegate: LibraryArtwork {
                         required property string imageUrl
@@ -426,6 +467,28 @@ Item {
                 }
             }
 
+        }
+    }
+
+    // P5b: once the name scrolls away it stays pinned on a compact bar at the top.
+    Rectangle {
+        objectName: "artistPinnedTitle"
+        width: page.width
+        height: Theme.p5b.pinnedHeight
+        color: Theme.bg
+        readonly property bool pinned: viewport.contentY > banner.height + headerBlock.height / 2
+        opacity: pinned ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Theme.p5b.fade } }
+        Accessible.ignored: true
+        LibraryLabel {
+            anchors.verticalCenter: parent.verticalCenter
+            x: Theme.space.sm
+            width: parent.width - 2 * Theme.space.sm
+            text: Backend.Library.currentTitle
+            font.pixelSize: Theme.type.heading
+            font.weight: Theme.type.bold
+            elide: Text.ElideRight
         }
     }
 }

@@ -1,9 +1,11 @@
 import QtQuick
+import "../motion"
 import QtQuick.Templates as T
 import QtQuick.Controls.impl
 import Velo.Backend as Backend
 import "../../theme"
 import "../controls"
+import "../settings"
 import ".."
 
 // S9/N2: Ajustes as a page of the library (route Nav.show("settings", "<section>")), like
@@ -176,18 +178,18 @@ FocusScope {
         Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
-        scale: pressed ? Theme.feel.pressScale : 1
+        scale: pressed && Theme.motion.scale > 0 ? Theme.feel.pressScale : 1
         background: Rectangle {
             radius: entry.rail ? Theme.radius.md : height / 2
             color: entry.hovered ? Theme.surface2 : (entry.rail ? Theme.library.clearPaint : Theme.surface1)
             border.width: entry.visualFocus ? Theme.stroke.focus : (entry.rail ? 0 : Theme.stroke.hairline)
             border.color: entry.visualFocus ? Theme.focusRing : Theme.hairline
-            // Selection is immediate; no motion while navigating settings in pause.
+            // Chips mark their own selection; the rail has one sliding plate (railIndicator).
             Rectangle {
                 anchors.fill: parent
                 radius: parent.radius
                 color: Theme.accentSoft
-                opacity: entry.selected ? 1 : 0
+                opacity: entry.selected && !entry.rail ? 1 : 0
             }
         }
         contentItem: Item {
@@ -320,7 +322,7 @@ FocusScope {
         property bool available: true          // false: never shown (no data / not applicable)
         property bool stacked: false           // control under the text, full width
         property bool dimmed: false            // shown but inactive (e.g. its master switch is off)
-        property color hintColor: Theme.textTertiary
+        property color hintColor: Theme.textSecondary
         default property alias control: slot.data
         // Layout: stacked on request, or when the control would take most of the row (a narrow
         // window or a large zoom), so the text never gets squeezed to a sliver.
@@ -347,7 +349,7 @@ FocusScope {
         // Master switch dims/restores dependent rows softly. One owner per property: the filter
         // reveal below owns opacity while it runs, so this stays off then.
         Behavior on opacity {
-            enabled: !reveal.running
+            enabled: Theme.motion.scale > 0 && !reveal.running
             OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
         }
 
@@ -512,8 +514,6 @@ FocusScope {
         property string sectionKey: ""
         property string title: ""
         property int order: 0
-        readonly property string icon: ({ account: "account_circle", playback: "play_circle", appearance: "palette",
-                                          proxy: "computer", equalizer: "graphic_eq", storage: "storage", about: "info" })[sectionKey] || ""
         readonly property string settingsSearchText: title
         default property alias cards: cardsColumn.data
         readonly property bool shown: {
@@ -526,57 +526,30 @@ FocusScope {
         width: parent ? parent.width : 0
         height: shown ? body.height : 0
 
-        // Entrance (once, when the page opens): fade + rise by entrance.cardShift after the
-        // section's stagger. Animators on the inner body (the Column places `section`).
         function enter() {
-            if (Theme.motion.base <= 0) return
-            body.opacity = 0
-            body.y = Theme.entrance.cardShift
-            hold.duration = Math.max(1, order < Theme.entrance.staggerMax ? order * Theme.entrance.stagger : 0)
-            sectionIn.start()
+            if (shown) sectionIn.begin()
         }
-        SequentialAnimation {
+        FirstUseReveal {
             id: sectionIn
-            PauseAnimation { id: hold }
-            ParallelAnimation {
-                OpacityAnimator { target: body; from: 0; to: 1; duration: Math.max(1, Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-                YAnimator { target: body; from: Theme.entrance.cardShift; to: 0; duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-            }
+            item: body
+            shift: sectionShift
+            order: Math.min(section.order, Theme.entrance.staggerMax)
+            effectsAllowed: section.visible && Theme.motion.scale > 0
         }
 
         Column {
             id: body
             width: section.width
             spacing: Theme.space.md
-            Row {
+            transform: Translate { id: sectionShift }
+            LibraryLabel {
                 width: parent.width
-                spacing: Theme.space.md
-                bottomPadding: Theme.space.xxs
-                Rectangle {   // section badge: the same glyph as the index entry
-                    width: Theme.settingsPage.badge; height: width
-                    anchors.verticalCenter: titleText.verticalCenter
-                    radius: Theme.radius.md
-                    color: Theme.accentSoft
-                    IconImage {
-                        anchors.centerIn: parent
-                        source: section.icon !== "" ? Qt.resolvedUrl("../../icons/" + section.icon + ".svg") : ""
-                        sourceSize: Qt.size(Theme.icon.sm, Theme.icon.sm)
-                        color: Theme.accent
-                    }
-                }
-                Text {
-                    id: titleText
-                    width: parent.width - Theme.settingsPage.badge - Theme.space.md
-                    text: section.title
-                    elide: Text.ElideRight
-                    font.family: Theme.family
-                    font.pixelSize: Theme.type.title
-                    font.weight: Theme.type.bold
-                    font.letterSpacing: Theme.type.tracking(Theme.type.title)
-                    color: Theme.text
-                    Accessible.role: Accessible.Heading
-                    Accessible.name: text
-                }
+                text: section.title
+                font.pixelSize: Theme.type.heading
+                font.weight: Theme.type.semibold
+                font.letterSpacing: Theme.type.tracking(Theme.type.heading)
+                Accessible.role: Accessible.Heading
+                Accessible.name: text
             }
             Column {
                 id: cardsColumn
@@ -610,7 +583,7 @@ FocusScope {
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
         Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
-        scale: pressed ? Theme.feel.pressScale : 1
+        scale: pressed && Theme.motion.scale > 0 ? Theme.feel.pressScale : 1
         Behavior on scale {
             ScaleAnimator { duration: pill.pressed ? Theme.motion.instant : Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
         }
@@ -687,7 +660,7 @@ FocusScope {
             color: eq.enabled ? (eq.hovered || eq.pressed ? Theme.accentHover : Theme.accent) : Theme.textDisabled
             border.width: eq.visualFocus ? Theme.stroke.focus : 0
             border.color: Theme.text
-            scale: eq.pressed ? Theme.feel.knobGrow : 1
+            scale: eq.pressed && Theme.motion.scale > 0 ? Theme.feel.knobGrow : 1
             Behavior on scale {
                 ScaleAnimator { duration: eq.pressed ? Theme.motion.instant : Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
             }
@@ -695,6 +668,37 @@ FocusScope {
     }
 
     // ===================================================================== index (rail)
+    // P5a: one plate slides (spring) to the selected section as the scroll-spy or a click moves
+    // it, with a short accent bar at its edge. Jumps with motion off; static at rest.
+    Rectangle {
+        id: railIndicator
+        objectName: "settingsIndexIndicator"
+        readonly property Item target: {
+            for (let i = 0; i < railRepeater.count; ++i) {
+                const it = railRepeater.itemAt(i)
+                if (it && it.visible && it.selected) return it
+            }
+            return null
+        }
+        visible: root.railMode && target !== null
+        x: rail.x
+        y: target ? rail.y + target.y : rail.y
+        z: 0.5
+        width: rail.width
+        height: Theme.library.settingsRailItem
+        radius: Theme.radius.md
+        color: Theme.accentSoft
+        Behavior on y {
+            enabled: Theme.button.springs && railIndicator.visible
+            SpringAnimation { spring: Theme.p5a.indexSpring; damping: Theme.p5a.indexDamping; epsilon: 0.25 }
+        }
+        Rectangle {
+            x: 0; width: Theme.p5a.indexBar
+            y: parent.height / 4; height: parent.height / 2
+            radius: width / 2
+            color: Theme.accent
+        }
+    }
     Column {
         id: rail
         objectName: "settingsIndex"
@@ -772,8 +776,7 @@ FocusScope {
         // The user takes over (wheel, drag, scrollbar): the glide yields at once.
         onMovingChanged: if (moving) { navAnim.stop(); wheel.stop() }
 
-        // The mouse wheel moves ~3 rows per notch and glides (components/WheelScroll.qml).
-        WheelScroll { id: wheel; rowHeight: Theme.settingsPage.rowMinHeight }
+        SmoothWheel { id: wheel; parent: flick; step: Math.min(3 * Theme.settingsPage.rowMinHeight, flick.height * 0.4); onScrolled: navAnim.stop() }
 
         Column {
             id: page
@@ -784,22 +787,18 @@ FocusScope {
             // ---- header: title + search ----------------------------------------------
             Column {
                 width: parent.width
-                spacing: Theme.space.lg
-                Text {
-                    text: qsTr("Ajustes")
-                    font.family: Theme.family
-                    font.pixelSize: Theme.type.display
-                    font.weight: Theme.type.heavy
-                    font.letterSpacing: Theme.type.tracking(Theme.type.display)
-                    color: Theme.text
-                    Accessible.role: Accessible.Heading
-                    Accessible.name: text
+                spacing: Theme.space.xl
+                LibraryPageHeader {
+                    width: parent.width
+                    title: qsTr("Ajustes")
+                    fallback: Qt.resolvedUrl("../../icons/tune.svg")
                 }
                 VTextField {
                     id: searchField
                     objectName: "settingsSearch"
                     width: Math.min(parent.width, Theme.settingsPage.searchWidth)
                     placeholderText: qsTr("Buscar en los ajustes")
+                    Accessible.name: placeholderText
                     leftPadding: Theme.space.md + Theme.icon.sm + Theme.space.sm
                     rightPadding: clearSearch.visible ? clearSearch.width + Theme.space.sm : Theme.space.md
                     Keys.onEscapePressed: event => {
@@ -831,29 +830,20 @@ FocusScope {
             }
 
             // ---- empty search ----------------------------------------------------------
-            Column {
-                visible: root.shownSections === 0
+            // P5a: Veli thinks while nothing matches; one action clears the search.
+            Loader {
+                objectName: "settingsEmpty"
+                active: root.shownSections === 0
+                visible: active
                 width: parent.width
-                spacing: Theme.space.sm
-                Accessible.role: Accessible.StaticText
-                Accessible.name: emptyTitle.text
-                Text {
-                    id: emptyTitle
-                    width: parent.width
-                    wrapMode: Text.WordWrap
-                    text: qsTr("No hay ajustes que coincidan con «%1»").arg(searchField.text.trim())
-                    font.family: Theme.family
-                    font.pixelSize: Theme.type.title
-                    font.weight: Theme.type.semibold
-                    color: Theme.text
-                }
-                Text {
-                    width: parent.width
-                    wrapMode: Text.WordWrap
-                    text: qsTr("Prueba con otra palabra, como «tema», «caché» o «proxy».")
-                    font.family: Theme.family
-                    font.pixelSize: Theme.type.body
-                    color: Theme.textSecondary
+                sourceComponent: EmptyState {
+                    width: page.width
+                    centered: false
+                    mood: "think"
+                    title: qsTr("No hay ajustes que coincidan con «%1»").arg(searchField.text.trim())
+                    message: qsTr("Prueba con otra palabra, como «tema», «caché» o «proxy».")
+                    actionText: qsTr("Borrar la búsqueda")
+                    onActionRequested: { searchField.clear(); searchField.forceActiveFocus() }
                 }
             }
 
@@ -1058,7 +1048,7 @@ FocusScope {
                         SettingRow {
                             label: qsTr("Normalizar volumen")
                             hint: qsTr("Todas las canciones suenan a un volumen parecido.")
-                            VToggle {
+                            SpringToggle {
                                 text: qsTr("Normalizar volumen")
                                 checked: Backend.Settings.normalizeVolume
                                 onToggled: Backend.Settings.normalizeVolume = checked
@@ -1068,7 +1058,7 @@ FocusScope {
                             label: qsTr("Reproducción automática")
                             hint: qsTr("Al terminar la lista, sigue con canciones parecidas.")
                             keywords: qsTr("autoplay")
-                            VToggle {
+                            SpringToggle {
                                 text: qsTr("Reproducción automática")
                                 checked: Backend.Settings.autoplay
                                 onToggled: Backend.Settings.autoplay = checked
@@ -1078,7 +1068,7 @@ FocusScope {
                             label: qsTr("Ocultar actividad") // English: Hide activity
                             hint: qsTr("No guardar en Recientes de Velo y ocultar tu actividad en Spotify")
                             keywords: qsTr("privacidad historial recientes")
-                            VToggle {
+                            SpringToggle {
                                 text: qsTr("Ocultar actividad")
                                 checked: Backend.Settings.privateSession
                                 onToggled: Backend.Settings.privateSession = checked
@@ -1088,7 +1078,7 @@ FocusScope {
                             label: qsTr("Sin pausas entre canciones")
                             hint: qsTr("Una canción empieza justo cuando termina la anterior.")
                             keywords: qsTr("gapless")
-                            VToggle {
+                            SpringToggle {
                                 text: qsTr("Sin pausas entre canciones")
                                 checked: Backend.Settings.gapless
                                 onToggled: Backend.Settings.gapless = checked
@@ -1102,7 +1092,7 @@ FocusScope {
                                 : qsTr("Requiere activar «Sin pausas entre canciones».")
                             keywords: qsTr("mixear mezcla fundido crossfade")
                             dimmed: !Backend.Settings.gapless
-                            VToggle {
+                            SpringToggle {
                                 objectName: "mixAutoToggle"
                                 text: qsTr("Mixear automáticamente")
                                 enabled: Backend.Settings.gapless
@@ -1156,7 +1146,7 @@ FocusScope {
                             label: qsTr("Al cerrar, seguir en la bandeja")
                             hint: qsTr("Cerrar la ventana la oculta y la música sigue. Sal desde el icono de la bandeja.")
                             keywords: qsTr("cerrar bandeja segundo plano")
-                            VToggle {
+                            SpringToggle {
                                 text: qsTr("Al cerrar, seguir en la bandeja")
                                 checked: Backend.Settings.closeToTray
                                 onToggled: Backend.Settings.closeToTray = checked
@@ -1183,6 +1173,34 @@ FocusScope {
                                 ]
                                 current: Backend.Settings.theme
                                 onActivated: value => Backend.Settings.theme = value
+                                // P5a: the mode under the cursor shows in the colour preview below.
+                                HoverHandler {
+                                    id: modeHover
+                                    function valueAt(p) {
+                                        let item = parent, x = p.x, y = p.y
+                                        for (let depth = 0; item && depth < 8; ++depth) {
+                                            const child = item.childAt(x, y)
+                                            if (!child) break
+                                            const q = item.mapToItem(child, x, y)
+                                            if (child.modelData && child.modelData.value !== undefined) return child.modelData.value
+                                            item = child; x = q.x; y = q.y
+                                        }
+                                        return ""
+                                    }
+                                    onPointChanged: colorPicker.peekMode = hovered ? valueAt(point.position) : ""
+                                    onHoveredChanged: if (!hovered) colorPicker.peekMode = ""
+                                }
+                            }
+                        }
+                        SettingRow {
+                            objectName: "colorThemeRow"
+                            label: qsTr("Tema de color")
+                            hint: qsTr("Pasa el cursor por un tema para verlo en la vista previa; haz clic para aplicarlo.")
+                            keywords: qsTr("color colores paleta acento cobalto atardecer grafito lavanda ámbar velo")
+                            stacked: true
+                            ColorThemePicker {
+                                id: colorPicker
+                                width: parent.width
                             }
                         }
                         SettingRow {
@@ -1266,7 +1284,7 @@ FocusScope {
                             label: qsTr("Barra lateral compacta")
                             hint: qsTr("Tu biblioteca sin carátulas, en filas más bajas.")
                             keywords: qsTr("sidebar")
-                            VToggle {
+                            SpringToggle {
                                 text: qsTr("Barra lateral compacta")
                                 checked: Backend.Settings.sidebarCompact
                                 onToggled: Backend.Settings.sidebarCompact = checked
@@ -1276,7 +1294,7 @@ FocusScope {
                             label: qsTr("Listas de canciones compactas")
                             hint: qsTr("Vista inicial de las listas; cada lista puede cambiarla con «Ver como».")
                             keywords: qsTr("compacta filas canciones")
-                            VToggle {
+                            SpringToggle {
                                 text: qsTr("Listas de canciones compactas")
                                 checked: Backend.Settings.compactTracks
                                 onToggled: Backend.Settings.compactTracks = checked
@@ -1303,7 +1321,7 @@ FocusScope {
                         SettingRow {
                             label: qsTr("Mostrar el visualizador")
                             hint: qsTr("Solo decoración: no cambia el sonido. Usa algo de CPU y batería mientras suena.")
-                            VToggle {
+                            SpringToggle {
                                 text: qsTr("Mostrar el visualizador")
                                 checked: Backend.Visualizer.enabled
                                 onToggled: Backend.Visualizer.enabled = checked
@@ -1324,7 +1342,7 @@ FocusScope {
                         SettingRow {
                             label: qsTr("Banda inferior")
                             dimmed: !Backend.Visualizer.enabled
-                            VToggle {
+                            SpringToggle {
                                 text: qsTr("Banda inferior")
                                 enabled: Backend.Visualizer.enabled
                                 checked: Backend.Visualizer.band
@@ -1372,7 +1390,7 @@ FocusScope {
                             label: qsTr("Fondo con la carátula")
                             hint: qsTr("Muestra la carátula desenfocada detrás de la canción.")
                             keywords: qsTr("blur fondo")
-                            VToggle {
+                            SpringToggle {
                                 text: qsTr("Fondo con la carátula")
                                 checked: Backend.Settings.coverBlur
                                 onToggled: Backend.Settings.coverBlur = checked
@@ -1382,7 +1400,7 @@ FocusScope {
                             label: qsTr("Deriva lenta")
                             hint: qsTr("Mueve despacio el fondo. Desactívala para ahorrar batería.")
                             keywords: qsTr("fondo movimiento")
-                            VToggle {
+                            SpringToggle {
                                 text: qsTr("Deriva lenta")
                                 checked: Backend.Settings.drift
                                 onToggled: Backend.Settings.drift = checked
@@ -1436,7 +1454,7 @@ FocusScope {
                             label: qsTr("Teñir la interfaz")
                             hint: qsTr("Usa los colores de la carátula en los controles.")
                             keywords: qsTr("color")
-                            VToggle {
+                            SpringToggle {
                                 text: qsTr("Teñir la interfaz")
                                 checked: Backend.Settings.tintUi
                                 onToggled: Backend.Settings.tintUi = checked
@@ -1446,7 +1464,7 @@ FocusScope {
                             label: qsTr("Mostrar letras")
                             hint: qsTr("Letras sincronizadas junto a la carátula, cuando existan.")
                             keywords: qsTr("lyrics")
-                            VToggle {
+                            SpringToggle {
                                 text: qsTr("Mostrar letras")
                                 checked: Backend.Settings.showLyrics
                                 onToggled: Backend.Settings.showLyrics = checked
@@ -1454,22 +1472,44 @@ FocusScope {
                         }
                     }
                     Card {
-                        heading: qsTr("Movimiento y batería")
+                        heading: qsTr("Movimiento y rendimiento")
                         SettingRow {
                             label: qsTr("Reducir movimiento")
-                            hint: qsTr("Quita desplazamientos y escalas; los fundidos suaves se mantienen.")
+                            hint: qsTr("Apaga desplazamientos, escalas y resortes; deja solo fundidos suaves.")
                             keywords: qsTr("animaciones accesibilidad")
-                            VToggle {
+                            SpringToggle {
                                 text: qsTr("Reducir movimiento")
                                 checked: Backend.Settings.reduceMotion
                                 onToggled: Backend.Settings.reduceMotion = checked
                             }
                         }
                         SettingRow {
+                            label: qsTr("Mostrar a Veli")
+                            hint: qsTr("Una pajarita que vive en la ventana y reacciona a la música. Se queda quieta en Modo rendimiento.")
+                            Row {
+                                spacing: Theme.space.md
+                                // P5a: switched on, a small Veli waves hello right here (once).
+                                Loader {
+                                    objectName: "mascotPreview"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    active: Backend.Settings.mascotEnabled
+                                    visible: active
+                                    sourceComponent: VeliCameo { pixels: 1 }
+                                }
+                                SpringToggle {
+                                    objectName: "mascotEnabledToggle"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: qsTr("Mostrar a Veli")
+                                    checked: Backend.Settings.mascotEnabled
+                                    onToggled: Backend.Settings.mascotEnabled = checked
+                                }
+                            }
+                        }
+                        SettingRow {
                             label: qsTr("Modo rendimiento")
-                            hint: qsTr("Sin animaciones, fundidos ni visualizador: gasta menos CPU y batería.")
+                            hint: qsTr("Apaga animaciones, fundidos, visualizador y fondos vivos: menos CPU y batería.")
                             keywords: qsTr("animaciones cpu")
-                            VToggle {
+                            SpringToggle {
                                 text: qsTr("Modo rendimiento")
                                 checked: Backend.Settings.performanceMode
                                 onToggled: Backend.Settings.performanceMode = checked
@@ -1485,7 +1525,7 @@ FocusScope {
                             label: qsTr("Mantener el visualizador")
                             hint: qsTr("Sigue mostrando el visualizador con el Modo rendimiento activo.")
                             keywords: qsTr("modo rendimiento visualizador barras ola")
-                            VToggle {
+                            SpringToggle {
                                 text: qsTr("Mantener el visualizador")
                                 checked: Backend.Settings.performanceKeepVisualizer
                                 enabled: Backend.Settings.performanceMode
@@ -1496,9 +1536,9 @@ FocusScope {
                             label: qsTr("Pausar efectos en segundo plano")
                             hint: Backend.Settings.performanceMode
                                   ? qsTr("Siempre activo en Modo rendimiento.")
-                                  : qsTr("El visualizador se detiene cuando Velo pierde el foco.")
+                                  : qsTr("Detiene el visualizador, los fondos vivos y a Veli cuando Velo pierde el foco.")
                             keywords: qsTr("foco animaciones")
-                            VToggle {
+                            SpringToggle {
                                 text: qsTr("Pausar efectos en segundo plano")
                                 checked: Backend.Settings.pauseInBackground || Backend.Settings.performanceMode
                                 enabled: !Backend.Settings.performanceMode
@@ -1654,7 +1694,7 @@ FocusScope {
                                     enabled: eqSection.on
                                     onClicked: Backend.Settings.resetEq()
                                 }
-                                VToggle {
+                                SpringToggle {
                                     objectName: "settingsEqToggle"
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: qsTr("Ecualizador")
@@ -1885,7 +1925,7 @@ FocusScope {
                             label: qsTr("Caché de audio")
                             hint: qsTr("Guarda cifrado lo que escuchas para que vuelva a sonar antes. No son archivos de música.")
                             keywords: qsTr("disco espacio streaming")
-                            VToggle {
+                            SpringToggle {
                                 text: qsTr("Caché de audio")
                                 checked: Backend.Settings.audioCacheEnabled
                                 onToggled: Backend.Settings.audioCacheEnabled = checked
@@ -1998,7 +2038,7 @@ FocusScope {
                         SettingRow {
                             label: qsTr("Buscar actualizaciones al iniciar")
                             keywords: qsTr("actualizar versión automática")
-                            VToggle {
+                            SpringToggle {
                                 objectName: "settingsCheckUpdates"
                                 checked: Backend.Settings.checkUpdates
                                 onToggled: Backend.Settings.checkUpdates = checked

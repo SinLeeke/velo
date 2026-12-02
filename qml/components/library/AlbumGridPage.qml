@@ -1,4 +1,6 @@
 import QtQuick
+import "../motion"
+import "../skeleton"
 import QtQuick.Controls.Basic
 import Velo.Backend as Backend
 import "../../theme"
@@ -50,6 +52,7 @@ Item {
     }
     GridView {
         id: grid
+        SmoothWheel { parent: grid }
         objectName: "albumGrid"
         anchors.top: heading.bottom
         anchors.topMargin: Theme.space.xl
@@ -101,10 +104,28 @@ Item {
             Keys.onPressed: event => grid.tabCard(event, index)
             onClicked: page.albumRequested(albumId)
         }
+        // P5b: the visible cards cascade in once (fade only; nothing with motion off).
+        populate: Transition {
+            id: cascade
+            SequentialAnimation {
+                PauseAnimation { duration: Theme.p5b.move ? Math.min(cascade.ViewTransition.targetIndexes.indexOf(cascade.ViewTransition.index), 12) * Theme.motion.instant / 2 : 0 }
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.p5b.fade; easing.type: Easing.OutCubic }
+            }
+        }
+        add: populate
         footer: Column {
             x: Theme.space.sm
             width: grid.width - 2 * Theme.space.sm
             spacing: Theme.space.md
+            // P5b: card-shaped placeholders while the first page loads.
+            Row {
+                objectName: "albumGridSkeletons"
+                spacing: grid.cellWidth - grid.cardWidth
+                Repeater {
+                    model: Backend.Library.loading && grid.count === 0 ? Math.max(1, Math.floor(grid.width / grid.cellWidth)) : 0
+                    SkeletonCard { width: grid.cardWidth; round: false }
+                }
+            }
             LibraryLabel {
                 objectName: "albumGridStatus"
                 width: parent.width

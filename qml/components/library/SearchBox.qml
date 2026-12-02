@@ -41,10 +41,12 @@ Item {
     // Ctrl+F / Ctrl+L / «Buscar» of the sidebar: into the field with its text selected.
     function focusField() {
         field.forceActiveFocus(Qt.ShortcutFocusReason)
+        if (dismissed) { dismissed = false; resumeSuggestions() }
         field.selectAll()
     }
     function closeSuggestions() {
         dismissed = true
+        suggestIndex = -1
         Backend.Library.cancelSearchSuggestions()
     }
     function submit(text) {
@@ -55,9 +57,11 @@ Item {
         submitted(q)
     }
     function openRow(row) {
-        closeSuggestions()
         if (row.kind === "track") submit(row.subtitle !== "" ? row.title + " " + row.subtitle : row.title)
-        else navigate(row.kind, row.objectId, row.kind === "playlist" ? row.subtitle : "")
+        else {
+            closeSuggestions()
+            navigate(row.kind, row.objectId, row.kind === "playlist" ? row.subtitle : "")
+        }
     }
 
     // R4 (P3-6): saved state of the suggested songs. Asked from Spotify when a suggestion is
@@ -92,7 +96,8 @@ Item {
         accessibleName: qsTr("Buscar")
         // A search box with a list of suggestions under it: a combobox for Narrator.
         Accessible.role: Accessible.ComboBox
-        Accessible.description: qsTr("¿Qué quieres reproducir? Atajo: Ctrl+L")
+        Accessible.description: box.selectionText || (suggestions.visible ? status.text : qsTr("¿Qué quieres reproducir? Atajo: Ctrl+L"))
+        Accessible.editable: true
         background: Rectangle {
             radius: height / 2
             color: field.hovered && !field.activeFocus ? Theme.searchBox.fillHover : Theme.searchBox.fill
@@ -147,69 +152,124 @@ Item {
                 field.forceActiveFocus(Qt.MouseFocusReason)
             }
         }
+        onPressed: if (box.dismissed) { box.dismissed = false; box.resumeSuggestions() }
         onTextEdited: {
             box.suggestIndex = -1
             box.dismissed = false
             Backend.Library.suggestSearch(text)
         }
-        onActiveFocusChanged: { if (!activeFocus) Backend.Library.cancelSearchSuggestions() }
-        Keys.onDownPressed: {
-            if (!suggestions.opened && Backend.Library.searchSuggestions.count > 0) box.dismissed = false
-            box.suggestIndex = Math.min(suggestionList.count - 1, box.suggestIndex + 1)
+        onActiveFocusChanged: {
+            if (!activeFocus) box.closeSuggestions()
+            else {
+                box.dismissed = false
+                Qt.callLater(box.resumeSuggestions)
+            }
         }
-        Keys.onUpPressed: box.suggestIndex = Math.max(-1, box.suggestIndex - 1)
+        Keys.onDownPressed: {
+            if (box.dismissed && text.trim()) {
+                box.dismissed = false
+                box.resumeSuggestions()
+            }
+            if (box.canChoose) box.suggestIndex = Math.min(box.front.count - 1, box.suggestIndex + 1)
+        }
+        Keys.onUpPressed: if (box.canChoose) box.suggestIndex = Math.max(-1, box.suggestIndex - 1)
         // First Esc closes the list, the second one leaves the field (focus back to the window).
         // The field claims Esc ahead of any window Shortcut while it has the focus.
         Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Escape) event.accepted = true }
         Keys.onEscapePressed: event => {
-            if (suggestions.opened) box.closeSuggestions()
+            if (box.suggestionsWanted) box.closeSuggestions()
             else field.focus = false
             event.accepted = true
         }
         onAccepted: {
-            const row = suggestions.opened && box.suggestIndex >= 0 ? suggestionList.itemAtIndex(box.suggestIndex) : null
-            if (row) box.openRow(row)
+            if (box.canChoose && box.suggestIndex >= 0 && box.suggestIndex < box.front.count)
+                box.openRow(box.front.model[box.suggestIndex])
             else box.submit()
         }
     }
 
-    // U4: the popup follows one condition instead of opening on a query change. It opens when
-    // rows (or an error) are there for a non-empty field with focus, and closes when the field
-    // empties, loses focus, Esc dismisses it or a press lands outside. Rust keeps the previous
-    // rows until the new query answers, so typing does not blink it. Binding `visible` on a Popup
-    // opens/closes it for good, so open()/close() it is. It never takes focus: the field keeps
-    // typing. The model's own `count` is read: the ListView inside the closed popup does not apply
-    // row changes until it is shown. `dismissed` (Esc, a press outside) lasts until the next edit.
     property bool dismissed: false
-    readonly property bool suggestionsWanted: field.activeFocus && field.text.trim() !== "" && !dismissed
-        && Backend.Library.searchSuggestionQuery !== ""
-        && (Backend.Library.searchSuggestions.count > 0 || Backend.Library.searchSuggestionError !== "")
+    readonly property string query: field.text.trim()
+    onQueryChanged: Qt.callLater(resumeSuggestions)
+    readonly property bool suggestionsWanted: field.activeFocus && query !== "" && !dismissed
+    readonly property bool awaiting: Backend.Library.searchSuggesting || Backend.Library.searchSuggestionQuery !== query
+    property bool firstBatch: true
+    property string displayedQuery: ""
+    property bool secondFront: false
+    readonly property ListView front: secondFront ? second : first
+    readonly property ListView back: secondFront ? first : second
+    readonly property bool canChoose: suggestionsWanted && !awaiting && displayedQuery === query
+    readonly property string selectionText: canChoose && suggestIndex >= 0 && suggestIndex < front.count
+        ? qsTr("%1, %2").arg(front.model[suggestIndex].title).arg(kindLabel(front.model[suggestIndex].kind)) : ""
+    onSelectionTextChanged: if (selectionText) field.Accessible.announce(selectionText, Accessible.Polite)
+    function resumeSuggestions() {
+        if (suggestionsWanted && Backend.Library.searchSuggestionQuery !== query)
+            Backend.Library.suggestSearch(query)
+    }
+
+    // The bridge publishes query, busy state and model resets separately in one UI turn.
+    // Snapshot the completed batch so old rows can fade out without accepting input.
+    function syncRows() {
+        if (!suggestionsWanted || awaiting) return
+        const source = Backend.Library.searchSuggestions
+        const rows = []
+        for (let i = 0; i < source.count; ++i) {
+            const r = source.get(i)
+            rows.push({kind: r.kind, objectId: r.objectId, uri: r.uri, title: r.title,
+                       subtitle: r.subtitle, imageUrl: r.imageUrl})
+        }
+        if (displayedQuery === query && JSON.stringify(rows) === JSON.stringify(front.model)) return
+        const incoming = front.count ? back : front
+        incoming.cascade = rows.length > 0 && firstBatch
+        incoming.model = rows
+        incoming.positionViewAtBeginning()
+        secondFront = incoming === second
+        displayedQuery = query
+        if (suggestIndex >= rows.length) suggestIndex = -1
+        if (rows.length) firstBatch = false
+    }
+    Connections {
+        target: Backend.Library.searchSuggestions
+        function onCountChanged() { Qt.callLater(box.syncRows) }
+        function onModelReset() { Qt.callLater(box.syncRows) }
+        function onDataChanged() { Qt.callLater(box.syncRows) }
+    }
+    Connections {
+        target: Backend.Library
+        function onSearchSuggestingChanged() { Qt.callLater(box.syncRows) }
+        function onSearchSuggestionQueryChanged() { Qt.callLater(box.syncRows) }
+    }
     onSuggestionsWantedChanged: {
-        if (suggestionsWanted) { if (!suggestions.opened) suggestions.open() }
-        else if (suggestions.opened) suggestions.close()
+        if (suggestionsWanted) {
+            suggestions.open()
+            Qt.callLater(syncRows)
+        } else suggestions.close()
     }
     Popup {
         id: suggestions
-        // Under the pill, centered on it; never narrower than a readable list, and kept inside the
-        // window (margins) when the pill sits near an edge.
-        width: Math.max(box.width, Theme.searchBox.popupMinWidth)
-        x: Math.round((box.width - width) / 2)
+        width: Math.max(0, Math.min(box.width, (box.Window.window ? box.Window.window.width : box.width) - 2 * margins))
+        x: 0
         y: box.height + Theme.space.xs
         margins: Theme.searchBox.popupMargin
         padding: Theme.space.xs
+        readonly property real room: box.Window.window
+            ? box.Window.window.height - box.mapToItem(null, 0, box.height).y - Theme.space.xs - margins : 0
+        property real panelHeight: Math.max(Theme.size.trackRow, box.front.count * Theme.size.trackRow + status.height)
+        Behavior on panelHeight { NumberAnimation { duration: Theme.motion.fast; easing.type: Easing.OutCubic } }
+        height: Math.max(0, Math.min(room, panelHeight + 2 * padding))
         focus: false
         modal: false
-        // Esc is the field's (first closes, second leaves); a press outside the box closes it.
         closePolicy: Popup.CloseOnPressOutsideParent
-        // Motion (S1-2): only the opening animates (fade + scale 0.98 -> 1 from the field above,
-        // `instant`); while typing the rows change instantly and closing is immediate.
         transformOrigin: Popup.Top
         enter: null
-        property PopupEntrance entrance: PopupEntrance { popup: suggestions; fromScale: Theme.entrance.menuScale; duration: Theme.motion.instant }
+        property PopupEntrance entrance: PopupEntrance { popup: suggestions; fromScale: Theme.entrance.dialogScale; duration: Theme.motion.base }
         exit: null
         onClosed: {
+            if (box.suggestionsWanted) box.closeSuggestions()
             box.suggestIndex = -1
-            if (box.suggestionsWanted) box.dismissed = true   // closed from outside (a press elsewhere)
+            box.displayedQuery = ""
+            first.model = []
+            second.model = []
         }
         // P2-1: lifted off the page like the menus (one RectangularShadow, no layer).
         background: Rectangle {
@@ -227,105 +287,148 @@ Item {
                 color: Theme.library.contextMenuShadow
             }
         }
-        contentItem: Column {
+        contentItem: Item {
+            clip: true
             Accessible.role: Accessible.List
             Accessible.name: qsTr("Sugerencias de búsqueda")
-            ListView {
-                id: suggestionList
-                objectName: "searchSuggestionList"
+            ResultList { id: first }
+            ResultList { id: second }
+            LibraryLabel {
+                id: status
+                objectName: "suggestionStatus"
+                anchors.bottom: parent.bottom
                 width: parent.width
-                height: count * Theme.size.trackRow
-                interactive: false
-                reuseItems: true
-                currentIndex: box.suggestIndex
-                model: Backend.Library.searchSuggestions
-                delegate: ItemDelegate {
-                    id: suggestion
-                    required property int index
-                    required property string kind
-                    required property string objectId
-                    required property string uri
-                    required property string title
-                    required property string subtitle
-                    required property string imageUrl
-                    readonly property bool current: index === box.suggestIndex
-                    readonly property bool isSong: kind === "track"
-                    readonly property bool saved: isSong && box.savedSongs[uri] === true
-                    readonly property bool savedKnown: isSong && box.savedSongs[uri] !== undefined
-                    // Ask once the suggestion is pointed at (mouse or arrows), not for every row.
-                    readonly property bool pointed: current || hovered
-                    onPointedChanged: if (pointed && isSong && box.savedSongs[uri] === undefined) Backend.Actions.inspectSaved(uri)
-                    width: suggestionList.width
-                    height: Theme.size.trackRow
-                    padding: Theme.space.sm
-                    hoverEnabled: true
+                visible: box.awaiting || box.front.count === 0
+                height: visible ? Theme.size.trackRow : 0
+                leftPadding: Theme.space.md
+                rightPadding: Theme.space.md
+                verticalAlignment: Text.AlignVCenter
+                wrapMode: Text.Wrap
+                color: Theme.textSecondary
+                text: box.awaiting || box.displayedQuery !== box.query ? qsTr("Buscando…") : Backend.Library.searchSuggestionError
+                    || (box.front.count === 0 ? qsTr("Sin coincidencias. Prueba con otro nombre.") : "")
+                onTextChanged: if (status.text && box.canChoose && suggestions.visible)
+                    field.Accessible.announce(status.text, Accessible.Polite)
+            }
+        }
+    }
+    component ResultList: ListView {
+        id: suggestionList
+        SmoothWheel { parent: suggestionList }
+        property bool cascade: false
+        readonly property bool inFront: box.front === suggestionList
+        objectName: inFront ? "searchSuggestionList" : ""
+        width: parent.width
+        height: Math.max(0, parent.height - status.height)
+        clip: true
+        z: inFront ? 1 : 0
+        opacity: inFront ? (box.awaiting ? Theme.library.disabledOpacity : 1) : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.motion.fast } }
+        visible: opacity > 0
+        enabled: inFront && box.canChoose
+        Accessible.ignored: !enabled
+        interactive: contentHeight > height
+        boundsBehavior: Flickable.StopAtBounds
+        model: []
+        currentIndex: inFront ? box.suggestIndex : -1
+        highlightMoveDuration: Theme.motion.fast
+        highlightMoveVelocity: -1
+        highlightResizeDuration: 0
+        highlight: Rectangle { radius: Theme.radius.md; color: Theme.surface3 }
+        delegate: ItemDelegate {
+            id: suggestion
+            required property int index
+            required property var modelData
+            readonly property string kind: modelData.kind
+            readonly property string objectId: modelData.objectId
+            readonly property string uri: modelData.uri
+            readonly property string title: modelData.title
+            readonly property string subtitle: modelData.subtitle
+            readonly property string imageUrl: modelData.imageUrl
+            readonly property bool current: suggestionList.inFront && index === box.suggestIndex
+            readonly property bool isSong: kind === "track"
+            readonly property bool saved: isSong && box.savedSongs[uri] === true
+            readonly property bool savedKnown: isSong && box.savedSongs[uri] !== undefined
+            // Ask once the suggestion is pointed at (mouse or arrows), not for every row.
+            readonly property bool pointed: current || hovered
+            onPointedChanged: if (pointed && isSong && box.savedSongs[uri] === undefined) Backend.Actions.inspectSaved(uri)
+            width: suggestionList.width
+            height: Theme.size.trackRow
+            padding: Theme.space.sm
+            hoverEnabled: true
+            focusPolicy: Qt.NoFocus
+            Accessible.role: Accessible.ListItem
+            Accessible.name: qsTr("%1, %2").arg(title).arg(box.kindLabel(kind))
+            Accessible.selected: current
+            Accessible.description: isSong ? qsTr("Ver resultados de esta canción") : qsTr("Abrir %1").arg(box.kindLabel(kind))
+            Accessible.onPressAction: if (suggestionList.enabled) box.openRow(modelData)
+            SequentialAnimation {
+                id: reveal
+                PauseAnimation { duration: Math.min(suggestion.index, 4) * Theme.entrance.stagger / 2 }
+                NumberAnimation { target: suggestion; property: "opacity"; to: 1; duration: Theme.motion.fast; easing.type: Easing.OutCubic }
+            }
+            Component.onCompleted: if (suggestionList.cascade && Theme.motion.fast) { opacity = 0; reveal.start() }
+            background: Rectangle {
+                radius: Theme.radius.md
+                color: !suggestion.current && suggestion.hovered ? Theme.surface3 : Theme.library.clearPaint
+            }
+            contentItem: Row {
+                spacing: Theme.space.md
+                LibraryArtwork {
+                    id: artwork
+                    width: Theme.size.trackRow - 2 * Theme.space.sm
+                    height: width
+                    anchors.verticalCenter: parent.verticalCenter
+                    source: suggestion.imageUrl
+                    portrait: suggestion.kind === "artist"
+                    fallback: suggestion.kind === "artist" ? Qt.resolvedUrl("../../icons/person.svg")
+                            : suggestion.kind === "track" ? Qt.resolvedUrl("../../icons/music_note.svg") : Qt.resolvedUrl("../../icons/library_music.svg")
+                }
+                Column {
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.max(0, suggestion.availableWidth - artwork.width - Theme.icon.sm - 2 * parent.spacing
+                           - (addButton.visible ? addButton.width + parent.spacing : 0))
+                    spacing: Theme.space.xxs
+                    LibraryLabel { width: parent.width; text: suggestion.title; font.weight: Theme.type.semibold }
+                    LibraryLabel {
+                        width: parent.width
+                        text: suggestion.subtitle !== "" ? qsTr("%1 · %2").arg(box.kindLabel(suggestion.kind)).arg(suggestion.subtitle) : box.kindLabel(suggestion.kind)
+                        color: Theme.textSecondary
+                        font.pixelSize: Theme.type.caption
+                    }
+                }
+                // P3-6: the heart of the rows, with its state: saves or removes the song
+                // and pops when it is saved.
+                IconButton {
+                    id: addButton
+                    objectName: "suggestionSaveButton"
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: suggestion.isSong
                     focusPolicy: Qt.NoFocus
-                    Accessible.role: Accessible.ListItem
-                    Accessible.name: qsTr("%1, %2").arg(title).arg(box.kindLabel(kind))
-                    Accessible.selected: current
-                    background: Rectangle {
-                        radius: Theme.radius.md
-                        color: suggestion.current || suggestion.hovered ? Theme.surface3 : Theme.library.clearPaint
+                    enabled: suggestion.savedKnown
+                    Accessible.checkable: true
+                    text: !suggestion.savedKnown ? qsTr("Comprobando Tus me gusta…") : suggestion.saved ? qsTr("Quitar de Tus me gusta") : qsTr("Guardar en Tus me gusta")
+                    iconSource: suggestion.saved ? Qt.resolvedUrl("../../icons/favorite_fill.svg") : Qt.resolvedUrl("../../icons/favorite.svg")
+                    iconSize: Theme.icon.sm
+                    ink: Theme.textSecondary
+                    active: suggestion.saved
+                    activeFill: Theme.library.clearPaint
+                    activeInk: Theme.accent
+                    onClicked: Backend.Actions.setSaved(suggestion.uri, !suggestion.saved)
+                    Connections {
+                        target: Backend.Actions
+                        function onSavedChanged(uri, saved) { if (saved && uri === suggestion.uri) addButton.pop() }
                     }
-                    contentItem: Row {
-                        spacing: Theme.space.md
-                        LibraryArtwork {
-                            width: Theme.size.trackRow - 2 * Theme.space.sm
-                            height: width
-                            anchors.verticalCenter: parent.verticalCenter
-                            source: suggestion.imageUrl
-                            portrait: suggestion.kind === "artist"
-                            fallback: suggestion.kind === "artist" ? Qt.resolvedUrl("../../icons/person.svg")
-                                    : suggestion.kind === "track" ? Qt.resolvedUrl("../../icons/music_note.svg") : Qt.resolvedUrl("../../icons/library_music.svg")
-                        }
-                        Column {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: suggestion.width - 2 * suggestion.padding - Theme.size.trackRow - Theme.space.md
-                                   - (addButton.visible ? Theme.size.iconButton + Theme.space.md : 0)
-                            spacing: Theme.space.xxs
-                            LibraryLabel { width: parent.width; text: suggestion.title; font.weight: Theme.type.semibold }
-                            LibraryLabel {
-                                width: parent.width
-                                text: suggestion.subtitle !== "" ? qsTr("%1 · %2").arg(box.kindLabel(suggestion.kind)).arg(suggestion.subtitle) : box.kindLabel(suggestion.kind)
-                                color: Theme.textSecondary
-                                font.pixelSize: Theme.type.caption
-                            }
-                        }
-                        // P3-6: the heart of the rows, with its state: saves or removes the song
-                        // and pops when it is saved.
-                        IconButton {
-                            id: addButton
-                            objectName: "suggestionSaveButton"
-                            anchors.verticalCenter: parent.verticalCenter
-                            visible: suggestion.isSong
-                            focusPolicy: Qt.NoFocus
-                            enabled: suggestion.savedKnown
-                            Accessible.checkable: true
-                            text: !suggestion.savedKnown ? qsTr("Comprobando Tus me gusta…") : suggestion.saved ? qsTr("Quitar de Tus me gusta") : qsTr("Guardar en Tus me gusta")
-                            iconSource: suggestion.saved ? Qt.resolvedUrl("../../icons/favorite_fill.svg") : Qt.resolvedUrl("../../icons/favorite.svg")
-                            iconSize: Theme.icon.sm
-                            ink: Theme.textSecondary
-                            active: suggestion.saved
-                            activeFill: Theme.library.clearPaint
-                            activeInk: Theme.accent
-                            onClicked: Backend.Actions.setSaved(suggestion.uri, !suggestion.saved)
-                            Connections {
-                                target: Backend.Actions
-                                function onSavedChanged(uri, saved) { if (saved && uri === suggestion.uri) addButton.pop() }
-                            }
-                        }
-                    }
-                    onClicked: box.openRow(suggestion)
+                }
+                IconImage {
+                    anchors.verticalCenter: parent.verticalCenter
+                    source: Qt.resolvedUrl("../../icons/chevron_right.svg")
+                    sourceSize: Qt.size(Theme.icon.sm, Theme.icon.sm)
+                    color: Theme.textSecondary
+                    Accessible.ignored: true
                 }
             }
-            LibraryLabel {
-                visible: suggestionList.count === 0 && Backend.Library.searchSuggestionError !== ""
-                width: parent.width
-                padding: Theme.space.md
-                text: Backend.Library.searchSuggestionError
-                color: Theme.textSecondary
-                wrapMode: Text.Wrap
-            }
+            onClicked: box.openRow(modelData)
         }
     }
 }

@@ -1,0 +1,14 @@
+{
+  "image": "sad.png",
+  "frames": 8,
+  "frameSize": [
+    48,
+    48
+  ],
+  "fps": 4,
+  "loop": true,
+  "pivot": [
+    24,
+    46
+  ]
+}

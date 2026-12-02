@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.impl
 import Velo.Backend as Backend
 import "../../theme"
+import "../dj"
 
 // E5b: the DJ card of Inicio ("Hecho para ti" row). Same card as the shelves (MediaCard), with
 // its own art: an accent tile with Livi's glyph. Click: start DJ Livi in Velo; during a session
@@ -12,8 +13,10 @@ MediaCard {
     objectName: "homeDjCard"
     readonly property bool live: Backend.Player.djActive
     title: qsTr("DJ")
-    subtitle: live ? qsTr("Cambiar de onda") : qsTr("Música elegida por Livi")
+    subtitle: live ? qsTr("Cambiar de onda") : panel.voiceName
+    Accessible.description: live ? panel.voiceName : qsTr("Escuchar al DJ")
     onClicked: live ? Backend.Actions.djNextSegment() : Backend.Actions.startDj()
+    DjPanel { id: panel }
 
     // Drawn over MediaCard's (empty) artwork slot, same inset and corner radius.
     Rectangle {
@@ -26,7 +29,7 @@ MediaCard {
         radius: Theme.radius.md
         color: Theme.accent
         // Hover lifts the tile a little (transform only): in at `fast`, back at `fast`.
-        scale: card.hovered && card.enabled ? Theme.feel.hoverLift : 1
+        scale: card.hovered && card.effectsAllowed ? Theme.feel.hoverLift : 1
         Behavior on scale {
             ScaleAnimator { duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
         }
@@ -53,14 +56,19 @@ MediaCard {
             ScaleAnimator { target: glyph; from: Theme.dj.glyphBreath; to: 1; duration: Theme.dj.pulse; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
             onRunningChanged: if (!running) Qt.callLater(card.settleGlyph)
         }
-        LibraryLabel {
+        LibraryButton {
+            id: ask
+            objectName: "homeDjRequest"
             anchors.left: parent.left
             anchors.bottom: parent.bottom
-            anchors.margins: Theme.space.md
-            text: qsTr("DJ")
-            color: Theme.accentInk
-            font.pixelSize: Theme.type.heading
-            font.weight: Theme.type.bold
+            anchors.margins: Theme.space.sm
+            height: Theme.djPanel.askHeight
+            leftPadding: Theme.space.md
+            rightPadding: Theme.space.md
+            restFill: Theme.surface1
+            text: qsTr("Pedir")
+            Accessible.name: qsTr("Pedirle algo al DJ")
+            onClicked: panel.toggleFrom(ask, false)
         }
     }
     function settleGlyph() { if (!swell.running) glyph.scale = 1 }

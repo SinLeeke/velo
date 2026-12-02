@@ -17,6 +17,8 @@ pub mod ffi {
         #[qproperty(i32, inspected_saved, READ, NOTIFY)]
         #[qproperty(i32, sleep_minutes, READ, NOTIFY)]
         #[qproperty(f64, sleep_ends_at_ms, READ, NOTIFY)]
+        #[qproperty(QString, dj_request_state, READ, NOTIFY)]
+        #[qproperty(QString, dj_request_label, READ, NOTIFY)]
         type Actions = super::ActionsRust;
 
         #[qinvokable]
@@ -37,6 +39,8 @@ pub mod ffi {
         fn start_dj_on(self: &Actions, device_id: &QString);
         #[qinvokable]
         fn start_dj(self: &Actions);
+        #[qinvokable]
+        fn dj_request(self: &Actions, text: &QString);
         #[qinvokable]
         fn dj_next_segment(self: &Actions);
         #[qsignal]
@@ -68,6 +72,8 @@ pub struct ActionsRust {
     inspected_saved: i32,
     sleep_minutes: i32,
     sleep_ends_at_ms: f64,
+    dj_request_state: QString,
+    dj_request_label: QString,
 }
 
 impl Default for ActionsRust {
@@ -77,6 +83,8 @@ impl Default for ActionsRust {
             inspected_saved: -1,
             sleep_minutes: 0,
             sleep_ends_at_ms: 0.0,
+            dj_request_state: QString::default(),
+            dj_request_label: QString::default(),
         }
     }
 }
@@ -150,6 +158,33 @@ impl ffi::Actions {
                 self.as_mut()
                     .credits_ready(QString::from(uri.as_str()), QString::from(json.as_str()));
             }
+            ActionsUi::DjRequest {
+                generation,
+                state,
+                label,
+            } => {
+                if !core().actions.dj_request_current(generation) {
+                    return;
+                }
+                let state = QString::from(state.as_str());
+                let label = QString::from(label.as_str());
+                let (state_changed, label_changed) = {
+                    let mut rust = self.as_mut().rust_mut();
+                    let changed = (
+                        rust.dj_request_state != state,
+                        rust.dj_request_label != label,
+                    );
+                    rust.dj_request_state = state;
+                    rust.dj_request_label = label;
+                    changed
+                };
+                if label_changed {
+                    self.as_mut().dj_request_label_changed();
+                }
+                if state_changed {
+                    self.as_mut().dj_request_state_changed();
+                }
+            }
         }
     }
 
@@ -167,6 +202,10 @@ impl ffi::Actions {
 
     pub fn start_dj(&self) {
         core().actions.start_dj();
+    }
+
+    pub fn dj_request(&self, text: &QString) {
+        core().actions.dj_request(text.to_string());
     }
 
     pub fn dj_next_segment(&self) {

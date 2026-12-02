@@ -12,8 +12,10 @@ use std::time::Duration;
 
 use super::reconnect::ReconnectBudget;
 use tokio::sync::{broadcast, watch};
+use velo_player::mix::{ManualTransition, PlaylistTransitions};
 use velo_player::session_api::{Session, SessionSource};
 use velo_player::{Engine, EngineConfig, EngineState, PlayerError, login};
+use velo_services::transitions::{Curve, Transition, TransitionStore};
 use velo_spotify::{MemoryTokenStore, TokenStore};
 
 #[path = "settings_runtime.rs"]
@@ -84,6 +86,7 @@ pub struct AudioCtl {
     preferences: RwLock<Option<Arc<super::prefs::Prefs>>>,
     /// Mixear por contexto: la playlist marcada pide fundido cruzado.
     mix_context: AtomicBool,
+    pub(super) transitions: Arc<velo_domain::Result<TransitionStore>>,
     hooks: RwLock<Option<EngineHooks>>,
     hot_settings: Mutex<Option<HotSettings>>,
     pub settings_runtime: Arc<SettingsRuntime>,
@@ -119,8 +122,8 @@ pub fn audio_message(e: &PlayerError) -> String {
         PlayerError::QueueChanged => {
             "La canción cambió mientras editabas la cola. Vuelve a intentarlo."
         }
-        PlayerError::DjUnavailable => "No se pudo iniciar DJ Livi. Vuelve a intentarlo.",
-        PlayerError::DjInactive => "DJ Livi no está sonando en Velo.",
+        PlayerError::DjUnavailable => "No se pudo iniciar el DJ. Vuelve a intentarlo.",
+        PlayerError::DjInactive => "El DJ no está sonando en Velo.",
         PlayerError::InvalidOptions => "Esos ajustes de audio no son válidos.",
         PlayerError::AudioCache => "No se pudo abrir la caché de audio.",
     }
@@ -149,6 +152,7 @@ impl AudioCtl {
             reconnect_volume: Mutex::new(None),
             preferences: RwLock::new(None),
             mix_context: AtomicBool::new(false),
+            transitions: Arc::new(TransitionStore::new()),
             hooks: RwLock::new(Some(EngineHooks::player())),
             hot_settings: Mutex::new(None),
             settings_runtime: Arc::new(SettingsRuntime::new()),
@@ -534,6 +538,35 @@ impl AudioCtl {
         if self.generation.load(Ordering::SeqCst) != expected {
             return false;
         }
+        let store = self.transitions.clone();
+        engine.set_transition_loader(move |playlist_id| {
+            let mut recipes = PlaylistTransitions::new();
+            let entries = store
+                .as_ref()
+                .as_ref()
+                .ok()
+                .and_then(|store| store.entries(playlist_id).ok())
+                .unwrap_or_default();
+            for (a, b, transition) in entries {
+                if let Transition::Manual {
+                    duration_ms,
+                    start_b_ms,
+                    curve,
+                } = transition
+                {
+                    recipes
+                        .entry(a)
+                        .or_default()
+                        .entry(b)
+                        .or_insert(ManualTransition {
+                            duration_ms,
+                            start_b_ms,
+                            bass: curve == Curve::Graves,
+                        });
+                }
+            }
+            recipes
+        });
         let generation = self.generation.fetch_add(1, Ordering::SeqCst) + 1;
         let mut state = engine.state();
         let mut stopped = engine.stopped();

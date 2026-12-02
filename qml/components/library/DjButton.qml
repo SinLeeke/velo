@@ -3,6 +3,7 @@ import QtQuick.Controls.Basic
 import Velo.Backend as Backend
 import "../../theme"
 import "../motion"
+import "../dj"
 import ".."
 
 // E5b: DJ Livi in the player bar. Without a DJ session it starts one in Velo (Actions.startDj
@@ -13,21 +14,23 @@ import ".."
 Item {
     id: root
     visible: Backend.Player.djAvailable
-    implicitWidth: button.implicitWidth
+    implicitWidth: button.implicitWidth + ask.implicitWidth
     implicitHeight: button.implicitHeight
     readonly property bool live: Backend.Player.djActive
     readonly property bool speaking: live && Backend.Player.djSpeaking
     readonly property string line: speaking ? Backend.Player.djLine : ""
 
-    DjHalo { anchors.fill: parent }
+    DjPanel { id: panel }
+    DjHalo { anchors.fill: button }
     IconButton {
         id: button
         objectName: "playerBarDj"
-        anchors.fill: parent
-        text: root.live ? qsTr("Cambiar de onda") : qsTr("Escuchar a DJ Livi")
+        anchors.verticalCenter: parent.verticalCenter
+        text: root.live ? qsTr("Cambiar de onda") : qsTr("Escuchar al DJ")
+        toolTip: ""
         iconSource: root.live ? Qt.resolvedUrl("../../icons/record_voice_over_fill.svg") : Qt.resolvedUrl("../../icons/record_voice_over.svg")
         ink: root.live ? Theme.accent : Theme.text
-        Accessible.description: root.line
+        Accessible.description: root.line ? panel.voiceName + ". " + root.line : panel.voiceName
         // C6 language: the glyph pops when the DJ starts and on every «Cambiar de onda».
         onClicked: {
             pop()
@@ -35,10 +38,22 @@ Item {
             else Backend.Actions.startDj()
         }
     }
+    IconButton {
+        id: ask
+        objectName: "playerBarDjRequest"
+        focusPolicy: Qt.StrongFocus
+        anchors.left: button.right
+        anchors.verticalCenter: parent.verticalCenter
+        implicitWidth: Math.max(Theme.size.minimumHitTarget, Theme.djPanel.askHeight)
+        text: qsTr("Pedirle algo al DJ")
+        iconSource: Qt.resolvedUrl("../../icons/expand_more.svg")
+        iconSize: Theme.icon.sm
+        onClicked: panel.toggleFrom(ask, true)
+    }
     ToolTip {
         id: tip
         parent: button
-        visible: button.enabled && (button.hovered || button.visualFocus)
+        visible: !panel.visible && button.enabled && (button.hovered || button.visualFocus)
         delay: Theme.dj.tipDelay
         y: -height - Theme.space.sm
         padding: Theme.space.md
@@ -52,6 +67,11 @@ Item {
             LibraryLabel {
                 text: button.text
                 font.weight: Theme.type.semibold
+            }
+            LibraryLabel {
+                text: panel.voiceName
+                color: Theme.textSecondary
+                font.pixelSize: Theme.type.caption
             }
             LibraryLabel {
                 visible: root.line !== ""

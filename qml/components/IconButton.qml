@@ -11,6 +11,8 @@ import "library"
 // hover or keyboard focus (Windows convention for icon-only buttons). `toolTip: ""` hides it.
 // `toggle: true` when `active` is an on/off state (shuffle, repeat, lyrics): screen readers
 // then announce it as a toggle button, pressed or not.
+// F1: `size` "sm" (default, as it was) | "md" | "lg" follows Theme.button.height, so an icon
+// button lines up with a LibraryButton of the same size; the glyph keeps `iconSize`.
 T.AbstractButton {
     id: control
 
@@ -27,9 +29,10 @@ T.AbstractButton {
     property real fillRadius: height / 2            // hover disc
     property real activeRadius: fillRadius          // active state may use a rounded square
     property string toolTip: text
+    property string size: "sm"
 
-    implicitWidth: Math.max(Theme.size.iconButton, Theme.size.minimumHitTarget)
-    implicitHeight: Math.max(Theme.size.iconButton, Theme.size.minimumHitTarget)
+    implicitWidth: Theme.button.height[size] || Math.max(Theme.size.iconButton, Theme.size.minimumHitTarget)
+    implicitHeight: implicitWidth
     hoverEnabled: true
     focusPolicy: Qt.TabFocus
     padding: 0
@@ -50,13 +53,20 @@ T.AbstractButton {
         }
     }
 
-    // Press: the button settles (scale, instant down / fast back). Hover: the hover fill
-    // crossfades with the resting one (opacity: instant in, fast out). Transform and opacity only.
+    // Press: the button settles at once (scale) and springs back on release (Theme.button).
+    // Hover: the hover fill crossfades with the resting one (opacity: instant in, fast out).
+    // Transform and opacity only.
     readonly property bool hot: !active && enabled && (hovered || pressed)
-    scale: pressed ? Theme.feel.pressScale : 1
-    Behavior on scale {
-        ScaleAnimator { duration: Math.max(1, control.pressed ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+    // Consumers may bind `scale` themselves (Inicio's quick tiles); the press then stays theirs.
+    property real pressFactor: 1
+    scale: pressFactor
+    onPressedChanged: {
+        if (pressed) tipSuppressed = true   // v0.9.2, see below
+        release.stop()
+        if (pressed || !Theme.button.springs) pressFactor = pressed ? Theme.feel.pressScale : 1
+        else release.start()
     }
+    SpringAnimation { id: release; target: control; property: "pressFactor"; to: 1; spring: Theme.button.spring; damping: Theme.button.damping; epsilon: Theme.button.epsilon }
     // C6: a short pop of the glyph (1 → likePop → 1, `base` in total), e.g. when a song is saved.
     function pop() { glyphUnpop.stop(); glyphToggle.stop(); glyphPop.restart() }
     // Regla 7: a toggle (`toggle: true`) confirms with its glyph: a small pop when it turns ON,
@@ -73,7 +83,6 @@ T.AbstractButton {
     // v0.9.2: after a press the tooltip stays away until the pointer leaves (a click that flips
     // the theme changed its text mid-crossfade and the bubble showed up torn at the edge).
     property bool tipSuppressed: false
-    onPressedChanged: if (pressed) tipSuppressed = true
     onHoveredChanged: if (!hovered) tipSuppressed = false
 
     // Tooltip: built only while the pointer or the keyboard focus is on the button (none in

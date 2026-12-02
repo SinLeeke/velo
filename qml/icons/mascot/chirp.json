@@ -1,0 +1,14 @@
+{
+  "image": "chirp.png",
+  "frames": 6,
+  "frameSize": [
+    48,
+    48
+  ],
+  "fps": 10,
+  "loop": false,
+  "pivot": [
+    24,
+    46
+  ]
+}

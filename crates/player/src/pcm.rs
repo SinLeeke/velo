@@ -1,3 +1,5 @@
+use crate::analysis::TrackAnalysis;
+use crate::dsp::{MixPlan, Resampler, TransitionDsp};
 use crate::eq::{EqControl, Equalizer};
 use crate::mix::{self, MixControl, MixStatus};
 use librespot_metadata::audio::item::AudioItem;
@@ -10,7 +12,7 @@ use librespot_playback::{
     player::{PlayerEvent, PlayerEventChannel},
 };
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     sync::{
         Arc, Mutex,
         atomic::{AtomicU64, Ordering},
@@ -66,7 +68,7 @@ struct PcmSpan {
     request_id: u64,
     samples: usize,
     /// Primer tramo de una pista que siguió a un fin natural: al oírse, su posición empieza.
-    natural: bool,
+    natural_start_ms: Option<u64>,
 }
 
 /// Fundido cruzado en curso: `frames` es lo que quedaba de A al empezar.
@@ -79,14 +81,16 @@ struct Fade {
     t0: f32,
 }
 impl Fade {
+    fn progress_at(&self, frame: f32) -> f32 {
+        let u = frame / self.frames.max(1) as f32;
+        self.t0 + (1.0 - self.t0) * u
+    }
     fn gains_at(&self, frame: usize) -> (f32, f32) {
-        let u = (frame as f32 + 0.5) / self.frames.max(1) as f32;
-        mix::gains(self.t0 + (1.0 - self.t0) * u)
+        mix::gains(self.progress_at(frame as f32 + 0.5))
     }
     /// Ganancias retenidas mientras B no tiene muestras: el progreso actual, sin avanzar.
     fn held_gains(&self) -> (f32, f32) {
-        let u = self.elapsed as f32 / self.frames.max(1) as f32;
-        mix::gains(self.t0 + (1.0 - self.t0) * u)
+        mix::gains(self.progress_at(self.elapsed as f32))
     }
     /// B se atrasó: congela el progreso y reparte lo que queda de él en lo que queda de A.
     fn rebase(&mut self, remaining: usize) {
@@ -361,6 +365,9 @@ impl Ramp {
     }
 }
 
+/// Análisis (BPM, beats) de una pista si ya está en caché; lo instala el motor.
+pub(crate) type AnalysisLookup = Arc<dyn Fn(&str) -> Option<Arc<TrackAnalysis>> + Send + Sync>;
+
 /// Sobrevive al cierre de WASAPI, incluido el canal derecho pendiente.
 struct Playback {
     queue: VecDeque<f32>,
@@ -405,6 +412,9 @@ struct Playback {
     release_after_voice: bool,
     /// Mixear: ajuste en caliente (atómico) y estado del fundido.
     mix: MixControl,
+    playlist_id: Option<String>,
+    transitions: Option<Arc<mix::PlaylistTransitions>>,
+    next_playlist: Option<(Option<String>, Arc<mix::PlaylistTransitions>)>,
     /// «Deck B»: PCM de la pista siguiente mientras A todavía suena (solo en memoria).
     deck_b: VecDeque<f32>,
     spans_b: VecDeque<PcmSpan>,
@@ -414,6 +424,16 @@ struct Playback {
     /// Solape planificado en frames.
     mix_window: usize,
     fade: Option<Fade>,
+    bass_curve: bool,
+    bass_fade: Option<mix::BassCrossfade>,
+    /// M3b: receta completa del par en curso, DSP reutilizable (se reserva la primera vez que
+    /// hay receta) y remuestreo de B si hay beatSync.
+    analysis: Option<AnalysisLookup>,
+    mix_plan: Option<MixPlan>,
+    dsp: Option<Box<TransitionDsp>>,
+    dsp_on: bool,
+    resampler: Option<Resampler>,
+    skip_b_until_ms: u64,
     /// Peso 0..1 del limitador de la mezcla (rampa de entrada/salida del solape).
     limiter_weight: f32,
     /// Metadatos de la pista que se decodifica (A; luego B al llegar su TrackChanged).
@@ -429,6 +449,7 @@ struct Playback {
     lookahead: bool,
     ahead_ms: u64,
     started: Option<(u64, Instant)>,
+    started_position_ms: u64,
     mix_status: watch::Sender<MixStatus>,
 }
 impl Playback {
@@ -476,12 +497,23 @@ impl Playback {
             worker: None,
             release_after_voice: false,
             mix: MixControl::default(),
+            playlist_id: None,
+            transitions: None,
+            next_playlist: None,
             deck_b: VecDeque::new(),
             spans_b: VecDeque::with_capacity(32),
             ledger_active_b: None,
             route_b: false,
             mix_window: 0,
             fade: None,
+            bass_curve: false,
+            bass_fade: None,
+            analysis: None,
+            mix_plan: None,
+            dsp: None,
+            dsp_on: false,
+            resampler: None,
+            skip_b_until_ms: 0,
             limiter_weight: 0.0,
             item: None,
             after_natural: false,
@@ -492,6 +524,7 @@ impl Playback {
             lookahead: false,
             ahead_ms: 0,
             started: None,
+            started_position_ms: 0,
             mix_status: watch::channel(MixStatus::default()).0,
         }
     }
@@ -521,11 +554,16 @@ impl Playback {
             let frames = (self.queue.len() / 2).min(MICRO_FRAMES);
             for frame in 0..frames {
                 let (ga, gb) = fade.gains_at(fade.elapsed + frame);
-                for channel in 0..2 {
-                    let at = frame * 2 + channel;
-                    let b = self.deck_b.get(at).copied().unwrap_or(0.0);
-                    self.queue[at] = mix::limit(self.queue[at] * ga + b * gb);
-                }
+                let at = frame * 2;
+                let a = [self.queue[at], self.queue[at + 1]];
+                let b = self
+                    .deck_b
+                    .get(at + 1)
+                    .map(|&right| [self.deck_b[at], right]);
+                let progress = fade.progress_at((fade.elapsed + frame) as f32 + 0.5);
+                let mixed = self.blend(a, b, (ga, gb), progress);
+                self.queue[at] = mix::limit(mixed[0]);
+                self.queue[at + 1] = mix::limit(mixed[1]);
             }
         }
         self.end_mix();
@@ -565,18 +603,25 @@ impl Playback {
                 PlayerEvent::PlayRequestIdChanged { play_request_id } => {
                     self.final_tail = false;
                     // Si la siguiente falló antes de su TrackChanged, la otra sigue siendo natural.
-                    let natural = self.natural_end || self.after_natural;
+                    let new_playlist = self.next_playlist.take();
+                    let natural =
+                        new_playlist.is_none() && (self.natural_end || self.after_natural);
                     if !natural {
                         self.cancel_timer();
                         self.discontinuity();
                     }
                     self.natural_end = false;
+                    if let Some((playlist_id, transitions)) = new_playlist {
+                        self.transitions = playlist_id.as_ref().map(|_| transitions);
+                        self.playlist_id = playlist_id;
+                    }
                     self.after_natural = natural;
                     // Solo si el decoder iba por delante (ventana de mezcla) la posición de la
                     // siguiente se reancla al oírse; sin ventana, librespot ya va a tiempo.
                     self.natural_request =
                         (natural && self.ahead_ms > 0).then_some(play_request_id);
                     self.decoding_request = Some(play_request_id);
+                    self.skip_b_until_ms = 0;
                     self.anchor_decode(0);
                     self.decode_duration_ms = 0;
                     self.lookahead = false;
@@ -625,6 +670,11 @@ impl Playback {
                     }
                 }
                 PlayerEvent::SessionDisconnected { .. } | PlayerEvent::Stopped { .. } => {
+                    if matches!(event, PlayerEvent::SessionDisconnected { .. }) {
+                        self.playlist_id = None;
+                        self.transitions = None;
+                        self.next_playlist = None;
+                    }
                     self.cancel_timer();
                     self.discontinuity();
                     self.transport(false);
@@ -711,28 +761,79 @@ impl Playback {
             .allowed()
             .filter(|_| self.timer_uri.is_none() && self.voice.is_none())
     }
+    fn manual_transitions(&self, uri: &str) -> Option<&HashMap<String, mix::ManualTransition>> {
+        self.transitions.as_ref()?.get(uri)
+    }
     /// TrackChanged(B) tras el fin natural de A, antes de cualquier muestra de B: mezclar en
     /// el deck B o concatenar (gapless de álbum, sin ventana, mezcla apagada).
     fn plan_mix(&mut self, previous: Option<&AudioItem>) {
+        self.stop_dsp();
         let (Some(a), Some(b)) = (previous, self.item.as_deref()) else {
             return;
         };
         let Some(seconds) = self.mix_seconds() else {
             return;
         };
-        if mix::same_album_gapless(a, b) || self.queue.len() / 2 < MIX_MIN_TAIL_FRAMES {
+        if mix::same_album_gapless(a, b) {
             return;
         }
         let shortest = a.duration_ms.min(b.duration_ms);
-        let window = mix::window_frames(seconds, u64::from(shortest));
-        if window > 0 {
+        let recipe = self
+            .manual_transitions(&a.uri)
+            .and_then(|next| next.get(&b.uri))
+            .copied();
+        let mut window = mix::window_frames(seconds, u64::from(shortest));
+        if let Some(recipe) = recipe {
+            let remaining_b = b.duration_ms.saturating_sub(recipe.start_b_ms);
+            if remaining_b >= 1000 {
+                self.skip_b_until_ms = u64::from(recipe.start_b_ms);
+                self.natural_request = self.decoding_request;
+                self.bass_curve = recipe.bass;
+                self.plan_recipe(a);
+                // Dejar B en curso cuando A acaba: el decoder solo dispone de dos decks.
+                let duration = recipe
+                    .duration_ms
+                    .min(a.duration_ms)
+                    .min(remaining_b - 1000);
+                window = mix::frames_from_ms(u64::from(duration));
+            }
+        }
+        if window > 0 && self.queue.len() / 2 >= MIX_MIN_TAIL_FRAMES {
             self.route_b = true;
             self.mix_window = window;
         }
     }
+    /// Receta completa del par (M3a): el DSP de M3b sustituye al cruce de graves de M1.
+    fn plan_recipe(&mut self, a: &AudioItem) {
+        let plan = (|| {
+            let b = self.item.as_deref()?;
+            let recipe = *self.transitions.as_ref()?.recipe(&a.uri, &b.uri)?;
+            let lookup = |uri: &str| self.analysis.as_ref().and_then(|find| find(uri));
+            Some(MixPlan {
+                recipe,
+                a: lookup(&a.uri),
+                b: lookup(&b.uri),
+                a_duration_ms: a.duration_ms,
+            })
+        })();
+        if plan.is_some() {
+            self.mix_plan = plan;
+            self.bass_curve = false;
+            self.dsp.get_or_insert_with(|| Box::new(TransitionDsp::new()));
+        }
+    }
+    fn stop_dsp(&mut self) {
+        self.mix_plan = None;
+        self.dsp_on = false;
+        self.resampler = None;
+    }
     /// Cierra cualquier mezcla (seek, otra carga, parada): ambos decks quedan vacíos.
     fn end_mix(&mut self) {
         self.fade = None;
+        self.bass_curve = false;
+        self.bass_fade = None;
+        self.stop_dsp();
+        self.skip_b_until_ms = 0;
         self.limiter_weight = 0.0;
         self.route_b = false;
         self.mix_window = 0;
@@ -750,6 +851,9 @@ impl Playback {
         self.deck_b.clear();
         self.spans_b.clear();
         self.fade = None;
+        self.bass_curve = false;
+        self.bass_fade = None;
+        self.stop_dsp();
         self.route_b = false;
         self.mix_window = 0;
         self.ahead_ms = 0;
@@ -773,6 +877,12 @@ impl Playback {
                     frames: a_frames,
                     t0: 0.0,
                 });
+                self.bass_fade = self.bass_curve.then(|| mix::BassCrossfade::new(a_frames));
+                if let (Some(plan), Some(dsp)) = (&self.mix_plan, self.dsp.as_mut()) {
+                    dsp.begin(plan, a_frames);
+                    self.dsp_on = true;
+                    self.resampler = dsp.beat_sync().then(Resampler::default);
+                }
                 self.publish_mix();
             }
             if a_frames == 0 {
@@ -780,7 +890,11 @@ impl Playback {
             }
         } else if self.queue.len() < 2 {
             // A terminó sin pista siguiente: nada corre por delante.
-            self.after_natural = false;
+            // Si B aún carga, conservar el plan manual para que pueda omitir su introducción.
+            self.after_natural &= self
+                .item
+                .as_ref()
+                .is_some_and(|item| self.manual_transitions(&item.uri).is_some());
             if self.ahead_ms != 0 {
                 self.ahead_ms = 0;
                 self.publish_mix();
@@ -788,40 +902,36 @@ impl Playback {
         }
         let a = pop_frame(&mut self.queue)?;
         self.end_remaining = self.end_remaining.map(|n| n.saturating_sub(2));
-        if let Some(request) = count_frame(
+        if let Some((request, position)) = count_frame(
             &mut self.spans,
             &mut self.ledger,
             &mut self.ledger_next,
             &mut self.ledger_active,
         ) {
-            self.audible(request);
+            self.audible(request, position);
         }
         let Some(mut fade) = self.fade else {
             return Some(self.soften(a, false));
         };
         let mut stalled = false;
         let (ga, gb);
-        let b = match pop_frame(&mut self.deck_b) {
+        let progress;
+        let at = fade.progress_at(fade.elapsed as f32 + 0.5);
+        let b = match self.next_b(at) {
             Some(b) => {
-                (ga, gb) = fade.gains_at(fade.elapsed);
+                progress = at;
+                (ga, gb) = mix::gains(progress);
                 fade.elapsed += 1;
-                if let Some(request) = count_frame(
-                    &mut self.spans_b,
-                    &mut self.ledger,
-                    &mut self.ledger_next,
-                    &mut self.ledger_active_b,
-                ) {
-                    self.audible(request);
-                }
-                b
+                Some(b)
             }
             None => {
                 // B se atrasó (red): el fundido se congela y A conserva la ganancia que tenía
                 // (nunca silencio por falta de B); al volver B continúa sin salto.
                 stalled = true;
+                progress = fade.progress_at(fade.elapsed as f32);
                 (ga, gb) = fade.held_gains();
                 fade.rebase(self.queue.len() / 2);
-                [0.0; 2]
+                None
             }
         };
         self.fade = Some(fade);
@@ -833,7 +943,57 @@ impl Playback {
         if tick % SAMPLE_RATE as usize == 0 {
             self.publish_mix(); // ~1 Hz, solo durante el solape.
         }
-        Some(self.soften([a[0] * ga + b[0] * gb, a[1] * ga + b[1] * gb], true))
+        let frame = self.blend(a, b, (ga, gb), progress);
+        Some(self.soften(frame, true))
+    }
+    /// Siguiente frame de B (contado en el progreso de escucha); con beatSync, remuestreado.
+    fn pull_b(&mut self) -> Option<[f32; 2]> {
+        let b = pop_frame(&mut self.deck_b)?;
+        if let Some((request, position)) = count_frame(
+            &mut self.spans_b,
+            &mut self.ledger,
+            &mut self.ledger_next,
+            &mut self.ledger_active_b,
+        ) {
+            self.audible(request, position);
+        }
+        Some(b)
+    }
+    fn next_b(&mut self, progress: f32) -> Option<[f32; 2]> {
+        let Some(mut resampler) = self.resampler.take() else {
+            return self.pull_b();
+        };
+        while resampler.wants() {
+            let Some(frame) = self.pull_b() else {
+                self.resampler = Some(resampler);
+                return None;
+            };
+            resampler.feed(frame);
+        }
+        let rate = self.dsp.as_ref().map_or(1.0, |dsp| {
+            dsp.b_rate(progress, self.queue.len() / 2, resampler.phase())
+        });
+        let b = resampler.output(rate);
+        self.resampler = Some(resampler);
+        Some(b)
+    }
+    fn blend(
+        &mut self,
+        a: [f32; 2],
+        b: Option<[f32; 2]>,
+        (ga, gb): (f32, f32),
+        progress: f32,
+    ) -> [f32; 2] {
+        if self.dsp_on
+            && let Some(dsp) = self.dsp.as_mut()
+        {
+            return dsp.process(a, b, progress);
+        }
+        if let Some(bass) = &mut self.bass_fade {
+            return bass.blend(a, b, (ga, gb), progress);
+        }
+        let b = b.unwrap_or([0.0; 2]);
+        [a[0] * ga + b[0] * gb, a[1] * ga + b[1] * gb]
     }
     /// Limitador continuo: su peso sube/baja con una rampa de pocos ms al entrar y salir del
     /// solape (incluida la cola de B ya sola), y con peso 0 la señal pasa idéntica.
@@ -848,8 +1008,9 @@ impl Playback {
         [mix::limit_blend(frame[0], w), mix::limit_blend(frame[1], w)]
     }
     /// La pista siguiente a un fin natural empieza a oírse: su posición empieza aquí.
-    fn audible(&mut self, request: u64) {
+    fn audible(&mut self, request: u64, position_ms: u64) {
         self.started = Some((request, Instant::now()));
+        self.started_position_ms = position_ms;
         self.ahead_ms = 0;
         self.publish_mix();
     }
@@ -888,8 +1049,16 @@ impl Playback {
             let Some(seconds) = self.mix_seconds() else {
                 return 0;
             };
-            let window_ms = mix::window_frames(seconds, self.decode_duration_ms) as u64 * 1000
+            let auto_ms = mix::window_frames(seconds, self.decode_duration_ms) as u64 * 1000
                 / u64::from(SAMPLE_RATE);
+            let manual_ms = self
+                .item
+                .as_ref()
+                .and_then(|a| self.manual_transitions(&a.uri))
+                .and_then(|recipes| recipes.values().map(|r| u64::from(r.duration_ms)).max())
+                .unwrap_or(0)
+                .min(self.decode_duration_ms);
+            let window_ms = auto_ms.max(manual_ms);
             let decoded_ms = self.decode_anchor_ms
                 + self.decoded_samples / NUM_CHANNELS as u64 * 1000 / u64::from(SAMPLE_RATE);
             if window_ms == 0
@@ -940,13 +1109,30 @@ impl Playback {
     }
     /// PCM del decoder a su deck, con el tramo por request id (progreso de escucha).
     fn push_decoded(&mut self, samples: &[f32]) {
+        let mut start_position_ms = 0;
+        let before = self.decoded_samples;
+        self.decoded_samples += samples.len() as u64;
+        let samples = if self.skip_b_until_ms != 0 {
+            let skip_frames =
+                mix::frames_from_ms(self.skip_b_until_ms.saturating_sub(self.decode_anchor_ms));
+            let skip = (skip_frames * 2)
+                .saturating_sub(before as usize)
+                .min(samples.len());
+            if skip == samples.len() {
+                return;
+            }
+            start_position_ms =
+                std::mem::take(&mut self.skip_b_until_ms).max(self.decode_anchor_ms);
+            &samples[skip..]
+        } else {
+            samples
+        };
         let (deck, spans) = if self.route_b {
             (&mut self.deck_b, &mut self.spans_b)
         } else {
             (&mut self.queue, &mut self.spans)
         };
         deck.extend(samples);
-        self.decoded_samples += samples.len() as u64;
         let Some(request_id) = self.decoding_request else {
             return;
         };
@@ -956,14 +1142,15 @@ impl Playback {
         {
             span.samples += samples.len();
         } else {
-            let natural = self.natural_request == Some(request_id);
-            if natural {
+            let natural_start_ms =
+                (self.natural_request == Some(request_id)).then_some(start_position_ms);
+            if natural_start_ms.is_some() {
                 self.natural_request = None;
             }
             spans.push_back(PcmSpan {
                 request_id,
                 samples: samples.len(),
-                natural,
+                natural_start_ms,
             });
         }
     }
@@ -1135,10 +1322,13 @@ fn count_frame(
     ledger: &mut [ProgressEntry; 32],
     ledger_next: &mut usize,
     active: &mut Option<usize>,
-) -> Option<u64> {
+) -> Option<(u64, u64)> {
     let span = spans.front_mut()?;
     let request_id = span.request_id;
-    let started = std::mem::take(&mut span.natural).then_some(request_id);
+    let started = span
+        .natural_start_ms
+        .take()
+        .map(|position| (request_id, position));
     span.samples = span.samples.saturating_sub(2);
     if span.samples == 0 {
         spans.pop_front();
@@ -1205,6 +1395,39 @@ impl OutputControl {
         state.volume_override = volume;
         state.progress_tx = Some(progress);
         state.mix = mix;
+    }
+    /// Dónde leer el BPM y los beats de las pistas (caché de análisis de la app).
+    pub fn set_analysis(&self, lookup: AnalysisLookup) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).analysis = Some(lookup);
+    }
+    pub fn stage_playlist(
+        &self,
+        playlist_id: Option<String>,
+        transitions: mix::PlaylistTransitions,
+    ) {
+        let transitions = Arc::new(transitions);
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .next_playlist = Some((playlist_id, transitions));
+    }
+    pub fn refresh_playlist(&self, id: &str, transitions: mix::PlaylistTransitions) {
+        let transitions = Arc::new(transitions);
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, recipes)) = state
+            .next_playlist
+            .as_mut()
+            .filter(|(playlist, _)| playlist.as_deref() == Some(id))
+        {
+            *recipes = transitions.clone();
+        }
+        if state.playlist_id.as_deref() == Some(id) {
+            state.transitions = Some(transitions);
+        }
+    }
+    pub fn mix_start_position(&self, started: (u64, Instant)) -> Option<u64> {
+        let state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        (state.started == Some(started)).then_some(state.started_position_ms)
     }
     /// Estado del fundido, publicado sin sondeo.
     pub fn mix_status(&self) -> watch::Receiver<MixStatus> {
@@ -1709,7 +1932,7 @@ mod tests {
         state.spans.push_back(PcmSpan {
             request_id,
             samples: frame_count * 2,
-            natural: false,
+            natural_start_ms: None,
         });
     }
     fn heard(state: &Playback, request_id: u64) -> u64 {
@@ -2732,6 +2955,210 @@ mod tests {
         assert_eq!(state.mix_window, SECOND);
         decode(&mut state, SECOND * 2, b);
         (state, tx, output, pcm)
+    }
+
+    fn manual_transition(state: &mut Playback, duration_ms: u32, start_b_ms: u32, bass: bool) {
+        let mut recipes = mix::PlaylistTransitions::new();
+        recipes.entry(MIX_A.into()).or_default().insert(
+            MIX_B.into(),
+            mix::ManualTransition {
+                duration_ms,
+                start_b_ms,
+                bass,
+            },
+        );
+        state.next_playlist = Some((Some("playlist".into()), Arc::new(recipes)));
+    }
+
+    #[test]
+    fn mix_manual_uses_the_directed_pair_window_and_skips_b_intro() {
+        let (mut state, tx, _, _) = mixing(false);
+        manual_transition(&mut state, 2500, 1250, false);
+        begin(&mut state, &tx, album_item(MIX_A, "Atlas", 1));
+        state.anchor_decode(6500);
+        assert!(
+            state.queue_extra() >= SECOND * 7,
+            "la ventana manual se abre antes que auto"
+        );
+        decode(&mut state, SECOND * 5 / 2, [0.0; 2]);
+        natural_next(&mut state, &tx, album_item(MIX_B, "Mapa", 1));
+        assert_eq!(state.mix_window, SECOND * 5 / 2);
+
+        decode(&mut state, SECOND, [0.1; 2]);
+        assert!(state.deck_b.is_empty());
+        let mut packet = vec![0.1; SECOND / 2];
+        packet.extend(std::iter::repeat_n(0.4, SECOND * 2));
+        state.push_decoded(&packet);
+        assert_eq!(state.deck_b.front(), Some(&0.4));
+        assert_eq!(state.deck_b.len(), SECOND * 2);
+        let _ = state.deck_frame();
+        assert_eq!(state.started_position_ms, 1250);
+    }
+
+    #[test]
+    fn mix_manual_lineal_matches_auto_bit_for_bit() {
+        let (mut auto, _, _, _) = ready_to_mix(false, [0.6, 0.0], [0.0, 0.6]);
+        let (mut manual, tx, _, _) = mixing(false);
+        manual_transition(&mut manual, 1000, 0, false);
+        begin(&mut manual, &tx, album_item(MIX_A, "Atlas", 1));
+        manual.anchor_decode(8500);
+        decode(&mut manual, SECOND * 3 / 2, [0.6, 0.0]);
+        let _ = manual.queue_extra();
+        natural_next(&mut manual, &tx, album_item(MIX_B, "Mapa", 1));
+        decode(&mut manual, SECOND * 2, [0.0, 0.6]);
+        for _ in 0..SECOND * 2 {
+            assert_eq!(manual.deck_frame(), auto.deck_frame());
+        }
+    }
+
+    /// M3b: la receta completa del par y el análisis (BPM, beats cada 500 ms) de A y B.
+    fn recipe_transition(state: &mut Playback, recipe: mix::TransitionRecipe, bpm: [u32; 2]) {
+        let mut recipes = mix::PlaylistTransitions::new();
+        recipes.insert_recipe(MIX_A.into(), MIX_B.into(), recipe);
+        state.next_playlist = Some((Some("playlist".into()), Arc::new(recipes)));
+        state.analysis = Some(Arc::new(move |uri: &str| {
+            Some(Arc::new(TrackAnalysis {
+                bpm: bpm[usize::from(uri != MIX_A)],
+                beats_ms: (0..40).map(|k| k * 500).collect(),
+                ..Default::default()
+            }))
+        }));
+    }
+    const PLAIN: mix::TransitionRecipe = mix::TransitionRecipe {
+        mode: "manual",
+        preset: "custom",
+        duration_ms: 1000,
+        start_b_ms: 0,
+        volume: "smooth_crossfade",
+        eq: "none",
+        filter: "none",
+        effect: "none",
+        loop_beats: 0,
+        beat_sync: false,
+        curve: "lineal",
+    };
+
+    #[test]
+    fn m3b_recipe_without_ingredients_matches_auto_bit_for_bit() {
+        let (mut auto, _, _, _) = ready_to_mix(false, [0.6, 0.0], [0.0, 0.6]);
+        let (mut recipe, tx, _, _) = mixing(false);
+        recipe_transition(&mut recipe, PLAIN, [120, 120]);
+        begin(&mut recipe, &tx, album_item(MIX_A, "Atlas", 1));
+        recipe.anchor_decode(8500);
+        decode(&mut recipe, SECOND * 3 / 2, [0.6, 0.0]);
+        let _ = recipe.queue_extra();
+        natural_next(&mut recipe, &tx, album_item(MIX_B, "Mapa", 1));
+        decode(&mut recipe, SECOND * 2, [0.0, 0.6]);
+        for _ in 0..SECOND * 2 {
+            assert_eq!(recipe.deck_frame(), auto.deck_frame());
+        }
+        assert!(!recipe.dsp_on && recipe.resampler.is_none(), "el DSP se apaga al promover B");
+    }
+
+    #[test]
+    fn m3b_full_recipe_runs_through_the_fade_and_hands_b_over_without_a_click() {
+        let (mut state, tx, _, _) = mixing(false);
+        let recipe = mix::TransitionRecipe {
+            eq: "bass_swap_center",
+            filter: "lowpass_out",
+            effect: "echo_half_end_out",
+            beat_sync: true,
+            ..PLAIN
+        };
+        recipe_transition(&mut state, recipe, [120, 111]);
+        begin(&mut state, &tx, album_item(MIX_A, "Atlas", 1));
+        let a: Vec<_> = (0..SECOND).flat_map(|f| [mix_sine(f, 220.0); 2]).collect();
+        state.push_decoded(&a);
+        natural_next(&mut state, &tx, album_item(MIX_B, "Mapa", 1));
+        let b: Vec<_> = (0..SECOND * 2).flat_map(|f| [mix_sine(f, 330.0); 2]).collect();
+        state.push_decoded(&b);
+        let mut out = Vec::new();
+        let mut started = false;
+        for _ in 0..SECOND * 3 / 2 {
+            started |= state.dsp_on;
+            let Some(frame) = state.deck_frame() else { break };
+            out.push(frame);
+        }
+        assert!(started, "la receta activó el DSP");
+        assert!(!state.dsp_on && state.resampler.is_none() && state.mix_plan.is_none());
+        assert_eq!(out.len(), SECOND * 3 / 2, "B sigue sonando tras el cruce");
+        assert!(out.iter().flatten().all(|x| x.is_finite() && x.abs() <= 1.0));
+        let jump = out
+            .windows(2)
+            .map(|w| (w[1][0] - w[0][0]).abs().max((w[1][1] - w[0][1]).abs()))
+            .fold(0.0_f32, f32::max);
+        assert!(jump < 0.12, "salto de {jump} (incluye el relevo de B)");
+        // Tras el relevo B suena sola, sin cambios de ganancia: amplitud 0,3.
+        let tail = &out[out.len() - SECOND / 4..];
+        assert!(tail.iter().all(|f| f[0].abs() <= 0.3 + 1e-3) && tail.iter().any(|f| f[0].abs() > 0.29));
+    }
+
+    #[test]
+    fn mix_manual_respects_blocks_and_uses_auto_for_another_pair() {
+        for (uri, album, blocked, window) in [
+            (MIX_B, "Atlas", false, 0),
+            (MIX_B, "Mapa", true, 0),
+            (
+                "spotify:track:0000000000000000000002",
+                "Mapa",
+                false,
+                SECOND,
+            ),
+        ] {
+            let (mut state, tx, _, _) = mixing(false);
+            manual_transition(&mut state, 2500, 1250, true);
+            begin(&mut state, &tx, album_item(MIX_A, "Atlas", 1));
+            decode(&mut state, SECOND * 3, [0.2; 2]);
+            state.mix.set_blocked(blocked);
+            natural_next(&mut state, &tx, album_item(uri, album, 2));
+            assert_eq!(state.mix_window, window);
+            assert_eq!(state.skip_b_until_ms, 0);
+            assert!(!state.bass_curve);
+        }
+    }
+
+    #[test]
+    fn mix_manual_graves_swaps_the_bass_and_fades_highs_without_clicks() {
+        let (mut state, tx, _, _) = mixing(false);
+        manual_transition(&mut state, 1000, 0, true);
+        let tone = |frame| mix_sine(frame, 60.0) + mix_sine(frame, 2000.0);
+        begin(&mut state, &tx, album_item(MIX_A, "Atlas", 1));
+        let a: Vec<_> = (0..SECOND).flat_map(|frame| [tone(frame), 0.0]).collect();
+        state.push_decoded(&a);
+        natural_next(&mut state, &tx, album_item(MIX_B, "Mapa", 1));
+        let b: Vec<_> = (0..SECOND * 2)
+            .flat_map(|frame| [0.0, tone(frame)])
+            .collect();
+        state.push_decoded(&b);
+        let out: Vec<_> = (0..SECOND + 1)
+            .map(|_| state.deck_frame().unwrap())
+            .collect();
+
+        let amplitude = |from: usize, channel: usize, hz: f64| {
+            let frames = SECOND / 10;
+            let (mut re, mut im) = (0.0, 0.0);
+            for (i, sample) in out[from..from + frames].iter().enumerate() {
+                let phase = std::f64::consts::TAU * hz * i as f64 / SECOND as f64;
+                re += f64::from(sample[channel]) * phase.cos();
+                im += f64::from(sample[channel]) * phase.sin();
+            }
+            re.hypot(im) * 2.0 / frames as f64
+        };
+        let input = 0.3;
+        for (from, owner) in [(SECOND / 5, 0), (SECOND * 7 / 10, 1)] {
+            assert!(amplitude(from, owner, 60.0) > input * 0.9);
+            assert!(amplitude(from, 1 - owner, 60.0) < input * 0.22);
+            for channel in 0..2 {
+                let high = amplitude(from, channel, 2000.0) / input;
+                let expected = if channel == owner { 0.924 } else { 0.383 };
+                assert!((high - expected).abs() < 0.02, "{high} vs {expected}");
+            }
+        }
+        let max_jump = out
+            .windows(2)
+            .flat_map(|p| [(p[1][0] - p[0][0]).abs(), (p[1][1] - p[0][1]).abs()])
+            .fold(0.0_f32, f32::max);
+        assert!(f64::from(max_jump) < input * 0.31, "salto de {max_jump}");
     }
 
     #[test]

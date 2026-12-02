@@ -1,4 +1,7 @@
 import QtQuick
+import "../motion"
+import "../skeleton"
+import ".."
 import QtQuick.Controls.Basic
 import Velo.Backend as Backend
 import "../../theme"
@@ -57,6 +60,7 @@ Item {
         visible: page.hasResults
         spacing: Theme.space.sm
         Repeater {
+            id: chipChoices
             model: [
                 { kind: "all", label: qsTr("Todo") },
                 { kind: "track", label: qsTr("Canciones") },
@@ -72,6 +76,20 @@ Item {
             }
         }
     }
+    Rectangle {
+        objectName: "searchCategoryIndicator"
+        // itemAt() is not notifiable: depend on count so the chip resolves once the Repeater fills.
+        readonly property Item chip: chipChoices.count < 0 ? null : chipChoices.itemAt(["all", "track", "artist", "playlist", "album"].indexOf(page.kind))
+        visible: chips.visible && !!chip
+        x: chip ? chip.x + (chip.width - width) / 2 : 0
+        y: chip ? chip.y + chip.height : 0
+        width: Theme.icon.md
+        height: Theme.stroke.focus
+        radius: height / 2
+        color: Theme.accent
+        Behavior on x { enabled: Theme.p5b.move; NumberAnimation { duration: Theme.motion.fast; easing.type: Easing.OutCubic } }
+        Behavior on y { enabled: Theme.p5b.move; NumberAnimation { duration: Theme.motion.fast; easing.type: Easing.OutCubic } }
+    }
     // Searching / failed. A failed search says why (Rust's message) and offers to run it again.
     readonly property bool searchFailed: Backend.Library.searchError !== "" && !Backend.Library.searchLoading
     Column {
@@ -81,13 +99,17 @@ Item {
         width: parent.width
         spacing: Theme.space.md
         z: 1
-        visible: page.hasResults && page.kind !== "track" && (page.searchFailed || (Backend.Library.searchLoading && allView.empty))
+        visible: page.hasResults && (page.searchFailed && page.kind !== "track" || Backend.Library.searchLoading && (page.kind === "all" ? allView.empty : page.kind === "track" ? songList.count === 0 : grid.count === 0))
         LibraryLabel {
             objectName: "searchStatus"
             width: parent.width
             text: page.searchFailed ? Backend.Library.searchError : qsTr("Buscando…")
             color: page.searchFailed ? Theme.text : Theme.textSecondary
             wrapMode: Text.Wrap
+        }
+        Repeater {
+            model: status.visible && Backend.Library.searchLoading ? 3 : 0
+            SkeletonRow { width: status.width }
         }
         LibraryButton {
             objectName: "searchRetryButton"
@@ -100,6 +122,7 @@ Item {
     // "Todo": best result + songs, then shelves.
     Flickable {
         id: allView
+        SmoothWheel { id: viewportWheel; parent: allView }
         readonly property bool empty: bestRepeater.count === 0 && songList.count === 0
             && artistShelf.count === 0 && albumShelf.count === 0 && playlistShelf.count === 0
         anchors.top: status.visible ? status.bottom : chips.bottom
@@ -124,10 +147,6 @@ Item {
         function revealCard(list, index) {
             list.positionViewAtIndex(index, ListView.Contain)
             revealItem(list)
-        }
-        function scrollWheel(delta) {
-            contentY = Math.max(originY, Math.min(contentY - delta / 120 * Theme.size.trackRow,
-                originY + Math.max(0, contentHeight - height)))
         }
         function tabCard(list, event, fromIndex) {
             const backwards = event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))
@@ -193,6 +212,7 @@ Item {
                             addedWidth: 0
                             sharedMenu: songMenu
                             keyboardCount: Math.min(songList.count, Theme.search.songsShown)
+                            Accessible.onPressAction: play()
                             onActiveFocusChanged: if (activeFocus) { songList.currentIndex = index; allView.revealItem(this) }
                             onAddToPlaylistRequested: uri => page.addToPlaylistRequested(uri)
                         }
@@ -202,13 +222,13 @@ Item {
             SearchShelf { id: artistShelf; heading: qsTr("Artistas"); resultType: "artist"; model: Backend.Library.searchArtists; portrait: true }
             SearchShelf { id: albumShelf; heading: qsTr("Álbumes"); resultType: "album"; model: Backend.Library.searchAlbums }
             SearchShelf { id: playlistShelf; heading: qsTr("Playlists"); resultType: "playlist"; model: Backend.Library.searchPlaylists }
-            LibraryLabel {
+            EmptyState {
                 objectName: "searchEmpty"
+                mood: "think"
                 visible: allView.empty && !Backend.Library.searchLoading && Backend.Library.searchError === ""
                 width: parent.width
-                text: qsTr("No encontramos nada para «%1». Revisa la ortografía o prueba con menos palabras.").arg(Backend.Library.searchQuery)
-                color: Theme.textSecondary
-                wrapMode: Text.Wrap
+                title: qsTr("Sin resultados para «%1»").arg(Backend.Library.searchQuery)
+                message: qsTr("Revisa la ortografía o prueba con menos palabras.")
             }
         }
     }
@@ -228,6 +248,7 @@ Item {
     // "Artistas" / "Álbumes" / "Playlists": card grid with paging near the end.
     GridView {
         id: grid
+        SmoothWheel { parent: grid }
         objectName: "searchGrid"
         anchors.top: status.visible ? status.bottom : chips.bottom
         anchors.topMargin: Theme.space.xl
@@ -286,12 +307,12 @@ Item {
             uri: model.uri
             onClicked: page.openRow({ kind: kind, objectId: objectId, title: model.title, subtitle: model.subtitle })
         }
-        LibraryLabel {
+        EmptyState {
+            mood: "think"
             x: Theme.space.sm
             width: grid.width - 2 * Theme.space.sm
             visible: grid.count === 0 && !Backend.Library.searchLoading && !page.searchFailed
-            text: qsTr("No hay resultados de este tipo.")
-            color: Theme.textSecondary
+            title: qsTr("No hay resultados de este tipo.")
         }
     }
 
@@ -341,7 +362,7 @@ Item {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.horizontal: LibraryScrollBar { height: Theme.space.sm; policy: shelfList.contentWidth > shelfList.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
-            WheelHandler { onWheel: event => { if (event.angleDelta.y !== 0) { allView.scrollWheel(event.angleDelta.y); event.accepted = true } } }
+            SmoothWheel { parent: shelfList; forwardTo: viewportWheel }
             delegate: MediaCard {
                 required property int index
                 required property string kind
@@ -367,6 +388,13 @@ Item {
     component T_BestCard: LibraryButton {
         id: best
         objectName: "searchBestCard"
+        Component.onCompleted: if (visible && Theme.p5b.fade > 0) bestIn.start()
+        onVisibleChanged: if (visible && Theme.p5b.fade > 0) bestIn.restart()
+        ParallelAnimation {
+            id: bestIn
+            OpacityAnimator { target: best; from: 0; to: 1; duration: Theme.p5b.fade }
+            ScaleAnimator { target: best; from: Theme.p5b.move ? Theme.entrance.dialogScale : 1; to: 1; duration: Theme.p5b.move ? Theme.motion.base : 0; easing.type: Easing.OutCubic }
+        }
         required property string kind
         required property string objectId
         required property string title

@@ -651,20 +651,19 @@ impl SearchCtl {
                 let Some(engine) = this.env.audio.engine() else {
                     return;
                 };
-                let target = if kind == "track" {
-                    LoadTarget::Tracks {
-                        uris: vec![uri],
-                        index: 0,
-                        shuffle: false,
-                    }
+                let result = if kind == "track" {
+                    let shuffle = this.player.view.borrow().shuffle;
+                    this.player
+                        .load_search_track(&engine, uri, shuffle, generation)
+                        .await
                 } else {
-                    LoadTarget::Context {
+                    engine.load(LoadTarget::Context {
                         uri,
                         index: None,
                         shuffle: false,
-                    }
+                    })
                 };
-                if let Err(e) = engine.load(target) {
+                if let Err(e) = result {
                     let _ = this.env.errors.send(super::audio::audio_message(&e));
                 }
             } else if let Some(api) = this.api() {

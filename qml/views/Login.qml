@@ -7,7 +7,7 @@ import Velo.Backend as Backend
 import "../theme"
 import "../components/library"
 import "../components"
-import "../components/nowplaying/scallop.js" as Scallop
+import "../components/settings"
 
 Rectangle {
     id: root
@@ -29,7 +29,7 @@ Rectangle {
     function reveal(firstAppearance) {
         if (appeared) return
         appeared = true
-        if (firstAppearance) { logoIn.begin(); titleIn.begin(); textIn.begin(); actionsIn.begin(); disclaimerIn.begin() }
+        if (firstAppearance) { unfold(); logoIn.begin(); titleIn.begin(); textIn.begin(); actionsIn.begin(); disclaimerIn.begin() }
         focusSignIn()
     }
     // Enter signs in from the start: the only action holds the focus (no ring until the
@@ -66,6 +66,92 @@ Rectangle {
         function onBusyChanged() { if (Backend.Account.busy) { toast.dismiss(); root.errorMessage = "" } }
     }
     Toast { id: toast; objectName: "loginToast"; onActionRequested: root.signIn() }
+
+    // P5a: soft living background. Two accent lights (radial, peak Theme.p5a.lightAlpha so the
+    // text keeps >= 4.6:1 over them) drift slowly on the render thread. Ambient: only while the
+    // window is shown and focused, motion is allowed and the sign-in is not finishing; they stop
+    // where they are (no reset) and resume from there.
+    readonly property bool ambient: effectsAllowed && Theme.windowFocused && !celebrating
+    component Light: Shape {
+        id: light
+        property real driftX: 0
+        property real driftY: 0
+        property int phase: 0
+        width: Theme.p5a.lightSize; height: width
+        ShapePath {
+            strokeWidth: -1
+            fillGradient: RadialGradient {
+                centerX: light.width / 2; centerY: light.height / 2; centerRadius: light.width / 2
+                focalX: centerX; focalY: centerY
+                GradientStop { position: 0; color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.p5a.lightAlpha) }
+                GradientStop { position: 0.5; color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, Theme.p5a.lightAlpha * 0.4) }
+                GradientStop { position: 1; color: Qt.rgba(Theme.accent.r, Theme.accent.g, Theme.accent.b, 0) }
+            }
+            PathLine { x: light.width; y: 0 }
+            PathLine { x: light.width; y: light.height }
+            PathLine { x: 0; y: light.height }
+            PathLine { x: 0; y: 0 }
+        }
+        SequentialAnimation {
+            objectName: "loginLightDrift"
+            running: root.ambient
+            loops: Animation.Infinite
+            ParallelAnimation {
+                XAnimator { target: light; to: light.homeX0 + light.driftX; duration: Theme.p5a.lightLeg; easing.type: Easing.InOutSine }
+                YAnimator { target: light; to: light.homeY0 + light.driftY; duration: Theme.p5a.lightLeg; easing.type: Easing.InOutSine }
+            }
+            ParallelAnimation {
+                XAnimator { target: light; to: light.homeX0; duration: Theme.p5a.lightLeg; easing.type: Easing.InOutSine }
+                YAnimator { target: light; to: light.homeY0; duration: Theme.p5a.lightLeg; easing.type: Easing.InOutSine }
+            }
+        }
+        property real homeX0: 0
+        property real homeY0: 0
+        x: homeX0; y: homeY0
+    }
+    Item {
+        id: lights
+        objectName: "loginLights"
+        anchors.fill: parent
+        clip: true
+        readonly property bool running: root.ambient
+        Light {
+            homeX0: -width * 0.35; homeY0: -height * 0.3
+            driftX: root.width * 0.12; driftY: root.height * 0.10
+        }
+        Light {
+            homeX0: root.width - width * 0.6; homeY0: root.height - height * 0.55
+            driftX: -root.width * 0.10; driftY: -root.height * 0.12
+        }
+    }
+
+    // P5a: the new mark (02 Pliegue Glass, icons/velo.svg) unfolds once on the first appearance:
+    // the band settles in, then the fold flips down from its hinge (3D rotation about x). Brand
+    // colours are the SVG's own. Reducir movimiento: a fade; Modo rendimiento: already there.
+    function unfold() {
+        if (!effectsAllowed || Theme.motion.scale === 0) {
+            if (Theme.p5a.logoFade > 0) { logoMark.opacity = 0; logoFadeIn.restart() }
+            return
+        }
+        band.opacity = 0; flap.opacity = 0; flapTurn.angle = -100; bandShift.y = 14
+        unfoldAnim.restart()
+    }
+    OpacityAnimator { id: logoFadeIn; target: logoMark; from: 0; to: 1; duration: Math.max(1, Theme.p5a.logoFade); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+    SequentialAnimation {
+        id: unfoldAnim
+        ParallelAnimation {
+            OpacityAnimator { target: band; from: 0; to: 1; duration: Math.max(1, Theme.p5a.logoUnfold * 0.45); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+            NumberAnimation { target: bandShift; property: "y"; to: 0; duration: Theme.p5a.logoUnfold * 0.6; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.npEase }
+            SequentialAnimation {
+                PauseAnimation { duration: Theme.p5a.logoUnfold * 0.3 }
+                ParallelAnimation {
+                    OpacityAnimator { target: flap; from: 0; to: 1; duration: Math.max(1, Theme.p5a.logoUnfold * 0.2) }
+                    SpringAnimation { target: flapTurn; property: "angle"; to: 0; spring: 3.2; damping: 0.32; epsilon: 0.2 }
+                }
+            }
+        }
+    }
+    onAmbientChanged: if (!effectsAllowed && unfoldAnim.running) { unfoldAnim.stop(); band.opacity = 1; flap.opacity = 1; flapTurn.angle = 0; bandShift.y = 0 }
     Item {
         id: shakeLayer
         width: parent.width; height: parent.height
@@ -93,30 +179,38 @@ Rectangle {
                 width: parent.width; spacing: Theme.space.lg
                 transform: Translate { id: logoShift }
                 Item {
+                    id: logoMark
+                    objectName: "veloLogo"
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Theme.login.heroMark; height: width
-                    RectangularShadow {
-                        anchors.fill: parent
-                        radius: width / 2
-                        blur: Theme.elevation.cover.blur
-                        spread: Theme.elevation.cover.spread
-                        color: Theme.accentSoft
-                    }
-                    Shape {
-                        id: mark
-                        anchors.fill: parent
-                        preferredRendererType: Shape.CurveRenderer
-                        ShapePath {
-                            strokeWidth: -1; fillColor: Theme.accentSoft
-                            PathPolyline { path: Scallop.points(mark.width, mark.height, Theme.scallop.lobesPlay, Theme.scallop.depth) }
+                    Accessible.role: Accessible.Graphic
+                    Accessible.name: qsTr("Logo de Velo")
+                    // The SVG's 256-unit box, scaled to the hero size (CurveRenderer stays crisp).
+                    Item {
+                        width: 256; height: 256
+                        transformOrigin: Item.TopLeft
+                        scale: logoMark.width / 256
+                        Shape {
+                            id: band
+                            anchors.fill: parent
+                            preferredRendererType: Shape.CurveRenderer
+                            transform: Translate { id: bandShift }
+                            ShapePath {
+                                strokeWidth: -1; fillColor: "#376BD1"; fillRule: ShapePath.OddEvenFill
+                                PathSvg { path: "M47 174 V123 C47 94 60 76 89 65 L208 22 V70 C208 97 195 113 169 123 Z" }
+                            }
                         }
-                    }
-                    IconImage {
-                        objectName: "veloLogo"
-                        anchors.centerIn: parent
-                        source: Qt.resolvedUrl("../icons/velo_mono.svg")
-                        sourceSize: Qt.size(Theme.login.heroGlyph, Theme.login.heroGlyph)
-                        color: Theme.accent
+                        Shape {
+                            id: flap
+                            anchors.fill: parent
+                            preferredRendererType: Shape.CurveRenderer
+                            // Hinge on the fold's top edge (y 158 in the SVG).
+                            transform: Rotation { id: flapTurn; origin.x: 126; origin.y: 158; axis { x: 1; y: 0; z: 0 } angle: 0 }
+                            ShapePath {
+                                strokeWidth: -1; fillColor: "#659DCF"; fillRule: ShapePath.OddEvenFill
+                                PathSvg { path: "M69 182 L126 158 L182 178 Q195 183 195 198 V231 Z" }
+                            }
+                        }
                     }
                 }
                 LibraryLabel {
@@ -200,6 +294,17 @@ Rectangle {
                     }
                 }
             }
+        }
+        // P5a: Veli perched on the action: she waves hello once, thinks while the browser is
+        // open and is sad after a failure (then holds still: nothing moves at rest).
+        VeliCameo {
+            id: loginVeli
+            objectName: "loginVeli"
+            pixels: Math.max(1, Math.round(Theme.zoomFactor))
+            x: form.x + form.width - width + 4 * pixels      // on the button's corner, clear of the text
+            y: form.y + actions.y - height + 2 * pixels
+            visible: !root.celebrating
+            pose: root.errorMessage !== "" ? "sad" : root.waiting ? "think" : ""
         }
         // Aviso de no afiliación: al pie, discreto, nunca encima del formulario.
         LibraryLabel {

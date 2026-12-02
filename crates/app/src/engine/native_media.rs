@@ -136,7 +136,7 @@ mod tests {
         engine.dj.active = true;
         engine.dj.speech = Some(velo_player::DjSpeech {
             title: "Siguiente bloque".into(),
-            artist: "DJ Livi".into(),
+            artist: "DJ".into(),
             album: "DJ".into(),
             image_url: None,
             line: "Hola".into(),
@@ -147,7 +147,7 @@ mod tests {
         });
         let view = PlayerView {
             title: "Siguiente bloque".into(),
-            artist: "DJ Livi".into(),
+            artist: "DJ".into(),
             album: "DJ".into(),
             cover_url: "file:///C:/cache/livi.png".into(),
             ..Default::default()
@@ -161,7 +161,7 @@ mod tests {
                 voice.duration_ms,
                 voice.position_ms
             ),
-            ("Siguiente bloque", "DJ Livi", 5000, 2000)
+            ("Siguiente bloque", "DJ", 5000, 2000)
         );
         assert_eq!(voice.cover_url, view.cover_url);
         assert_eq!(action(Button::Pause, &voice), Some(SourceAction::Pause));

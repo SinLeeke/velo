@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Templates as T
 import Velo.Backend as Backend
 import "../../theme"
+import "../flight"
 
 // Album / playlist / artist card. The art sits Theme.space.sm inside the hover surface, so
 // lists of cards are offset by -Theme.space.sm to keep the art flush with page headings.
@@ -22,11 +23,20 @@ T.AbstractButton {
     // Hide the action until that invocable exists; other pages inherit the affordance.
     readonly property bool isTrack: uri.indexOf("spotify:track:") === 0
     property bool playable: uri !== "" && (isTrack || typeof Backend.Library.playContext === "function")
+    readonly property alias artItem: cardArt
     signal playRequested()
     function play() {
+        SongFlight.launch(cardArt, card.artSource, card.uri, card.portrait)
         if (isTrack) Backend.Library.openLink(uri)
         else if (uri !== "" && playable) Backend.Library.playContext(uri)
         else playRequested()
+    }
+    Connections {
+        target: card
+        function onClicked() {
+            if (card.isTrack || (card.playable && card.uri === ""))
+                SongFlight.launch(cardArt, card.artSource, card.uri, card.portrait)
+        }
     }
     // Starting something new never needs an active session: with Premium, Velo's own engine
     // (or its one-time audio login) plays it. canControl alone left the disc disabled and faint
@@ -78,6 +88,8 @@ T.AbstractButton {
         spacing: Theme.space.sm
         topPadding: Theme.space.sm
         LibraryArtwork {
+            id: cardArt
+            objectName: "mediaCardArt"
             width: card.width - 2 * Theme.space.sm
             height: width
             anchors.horizontalCenter: parent.horizontalCenter

@@ -1,5 +1,4 @@
 import QtQuick
-import Velo.Backend
 import "../../theme"
 
 // S1-2: how a Popup leaves (its `exit`): shorter than the entrance, ease-in, from wherever the
@@ -9,7 +8,7 @@ import "../../theme"
 Transition {
     id: transition
     property real toScale: Theme.entrance.dialogExitScale
-    property bool effectsOn: Player.isPlaying
+    property bool effectsOn: Theme.interactionAllowed
     property int duration: effectsOn ? Theme.motion.fast : 0
 
     NumberAnimation {

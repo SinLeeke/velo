@@ -1,5 +1,6 @@
 pragma Singleton
 import QtQuick
+import "palettes.js" as Palettes
 
 // Velo design tokens. Single source of truth for color, type, space, shape, depth and motion.
 // Rules:
@@ -66,30 +67,40 @@ QtObject {
     }
 
     // --------------------------------------------------- neutral world (library, settings)
-    // Faintly green-tinted neutrals so the accent belongs to the ground instead of sitting on it.
-    readonly property color bg:        dark ? "#0E0F0F" : "#F5F7F6"
-    readonly property color surface1:  dark ? "#151716" : "#FFFFFF"   // sidebar, panels
-    readonly property color surface2:  dark ? "#1C1F1E" : "#EEF1EF"   // cards, rows on hover
-    readonly property color surface3:  dark ? "#262A28" : "#E2E6E3"   // pressed, segmented track
+    // F1: color presets (palettes.js, shared with scripts/check_contrast.py). Settings writes
+    // `palette` (Backend.Settings.colorTheme); unknown names fall back to "velo", the original
+    // green. Every preset tints its neutrals with the accent's hue so the accent belongs to the
+    // ground, and keeps the contrast rules the script checks: text, textSecondary, textTertiary
+    // and accent >= 4.5:1 on bg and surface1-3, accentInk on accent >= 4.5:1, controlBorder and
+    // focusRing >= 3:1. Token names never change: every screen reads these.
+    property string palette: "velo"
+    readonly property var palettes: Palettes.names
+    readonly property var paletteLabels: ({ velo: qsTr("Velo"), cobalto: qsTr("Cobalto"), atardecer: qsTr("Atardecer"),
+                                            grafito: qsTr("Grafito"), lavanda: qsTr("Lavanda"), ambar: qsTr("Ámbar") })
+    function paletteColors(name, isDark) { return Palettes.resolve(name, isDark) }
+    readonly property var _p: Palettes.resolve(palette, dark)
+    readonly property color bg:        _p.bg
+    readonly property color surface1:  _p.surface1   // sidebar, panels
+    readonly property color surface2:  _p.surface2   // cards, rows on hover
+    readonly property color surface3:  _p.surface3   // pressed, segmented track
     readonly property color hairline:  dark ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(0, 0, 0, 0.08)   // dividers only (decorative)
     // Edges that identify a control: >= 3:1 (WCAG 1.4.11) on bg and surface1/2/3, both modes.
-    readonly property color controlBorder: highContrast ? textSecondary : dark ? "#6E7672" : "#767D79"
+    readonly property color controlBorder: highContrast ? textSecondary : _p.controlBorder
     readonly property color scrim:     Qt.rgba(0, 0, 0, dark ? 0.55 : 0.32)
 
-    readonly property color text:          dark ? "#F1F4F2" : "#111413"   // 17.3:1 / 17.2:1 on bg
-    readonly property color textSecondary: dark ? "#A7AFAB" : "#4B5450"   // 8.6:1 / 7.3:1
-    readonly property color textTertiary:  dark ? "#8C9591" : "#5C6561"   // 6.2:1 / 5.6:1 (>= 4.7 on every surface, surface3 included)
-    readonly property color textDisabled:  dark ? "#565D5A" : "#A2A9A5"   // decorative only
+    readonly property color text:          _p.text            // velo: 17.3:1 / 17.2:1 on bg
+    readonly property color textSecondary: _p.textSecondary   // velo: 8.6:1 / 7.3:1
+    readonly property color textTertiary:  _p.textTertiary    // velo: 6.2:1 / 5.6:1 (>= 4.6 on every surface, surface3 included)
+    readonly property color textDisabled:  _p.textDisabled    // decorative only
 
-    // Accent: Velo green. Not Spotify's #1ED760; a cooler, bluer green so we never wear their dress.
-    // Usable as text too: >= 4.5:1 on every surface in both modes (dark 7.7 on surface3; light
-    // 5.5 / 5.9 / 5.2 / 4.7 on bg / surface1 / surface2 / surface3, and 5.2 on accentSoft).
-    readonly property color accent:        dark ? "#3CD68A" : "#0A733F"   // fills, toggles, sliders, selected text
-    readonly property color accentHover:   dark ? "#5BE29F" : "#085F33"
-    readonly property color accentInk:     dark ? "#04140B" : "#FFFFFF"   // text/icons on accent (10.1:1 / 5.9:1)
-    readonly property color accentSoft:    dark ? Qt.rgba(0.235, 0.84, 0.54, 0.14) : Qt.rgba(0.039, 0.451, 0.247, 0.10)
-    readonly property color danger:        dark ? "#FF6B6B" : "#C42B2B"
-    readonly property color focusRing:     accent
+    // Accent (velo: a cooler, bluer green than Spotify's #1ED760, so we never wear their dress).
+    // Usable as text too: >= 4.5:1 on every surface in both modes, and on accentSoft.
+    readonly property color accent:        _p.accent          // fills, toggles, sliders, selected text
+    readonly property color accentHover:   _p.accentHover
+    readonly property color accentInk:     _p.accentInk       // text/icons on accent (>= 4.5:1)
+    readonly property color accentSoft:    Qt.rgba(accent.r, accent.g, accent.b, dark ? 0.14 : 0.10)
+    readonly property color danger:        _p.danger
+    readonly property color focusRing:     highContrast ? text : accent
 
     // ---------------------------------------------------- cover world (Now Playing)
     // Defaults approximate referencias/ref_01 (teal) until the first track arrives.
@@ -422,6 +433,68 @@ QtObject {
         readonly property int toggleWidth: theme.px(46)
         readonly property int toggleHeight: theme.px(28)
         readonly property real toggleKnobInset: theme.space.xs - theme.stroke.hairline
+    }
+
+    // F1: one size scale for buttons (LibraryButton `size`, IconButton `size`, LibraryPlayButton
+    // `size`; catalog in qml/preview/StyleGuide.qml). md is the library text button as it was
+    // (44 px = size.titleBar); sm is the chip / icon-button row; lg is the hero action. Every
+    // height keeps >= size.minimumHitTarget at any zoom.
+    // Press: down to feel.pressScale at once, release springs back to 1 with one small overshoot
+    // (SpringAnimation on scale, a transform). Motion off (Reducir movimiento, Modo rendimiento,
+    // hidden window): the release is instant too.
+    readonly property QtObject button: QtObject {
+        readonly property var height: ({ sm: Math.max(theme.px(32), theme.size.minimumHitTarget),
+                                         md: Math.max(theme.size.titleBar, theme.size.minimumHitTarget),
+                                         lg: Math.max(theme.px(52), theme.size.minimumHitTarget) })
+        readonly property var radius: ({ sm: theme.px(8), md: theme.radius.md, lg: theme.radius.lg })
+        readonly property var padding: ({ sm: theme.space.md, md: theme.space.lg, lg: theme.space.xl })
+        readonly property var icon: ({ sm: theme.icon.sm, md: theme.icon.md, lg: theme.icon.lg })
+        readonly property var font: ({ sm: theme.type.body, md: theme.type.body, lg: theme.type.title })
+        // Round play disc: sm = player bar (as it was), lg = the big play of page headers.
+        readonly property var play: ({ sm: Math.max(theme.size.iconButton, theme.size.minimumHitTarget),
+                                       md: Math.max(theme.px(44), theme.size.minimumHitTarget),
+                                       lg: theme.px(56) })
+        readonly property var playIcon: ({ sm: theme.icon.md, md: theme.icon.lg, lg: theme.px(28) })
+        readonly property real spring: 6
+        readonly property real damping: 0.38
+        readonly property real epsilon: 0.002
+        readonly property bool springs: theme.motion.scale > 0
+    }
+
+    // F1: loading skeletons (components/skeleton). Plates in the shape of the content; one shine
+    // sweeps the whole window diagonally, driven by ONE clock shared by every plate (each plate
+    // only reads `phase`). The clock runs only while a plate is visible, the window is shown and
+    // focused, and neither Reducir movimiento nor Modo rendimiento is on; otherwise the plates
+    // are static blocks. When the data arrives the content fades in where the plates stood
+    // (`reveal`, a fade: Reducir movimiento keeps it, Modo rendimiento drops it).
+    readonly property QtObject skeleton: QtObject {
+        id: skeletonClock
+        readonly property color fill: theme.dark ? theme.surface2 : theme.surface3
+        readonly property color shine: theme.dark ? theme.surface3 : theme.surface1
+        readonly property int sweep: 1400            // ms: one pass of the shine across the window
+        readonly property int rest: 600              // ms of stillness between passes
+        readonly property real band: 0.28            // shine width, share of the window diagonal
+        readonly property real tilt: 0.35            // the sweep leans: lower plates light a little later
+        readonly property int reveal: theme.motion.viewFade
+        property int users: 0                        // visible plates (Skeleton.qml counts itself)
+        property real phase: 0
+        property int pass: 0                         // plates re-measure their window position once per pass
+        readonly property bool running: users > 0 && theme.windowVisible && theme.windowFocused
+                                        && !theme.reduceMotion && !theme.performanceMode
+        // Shine strength (0..1) at a plate whose centre sits at `offset` (0 = top-left, 1 = bottom-right).
+        function shineAt(offset) {
+            const s = phase * (1 + 2 * band) - band
+            const x = Math.max(0, 1 - Math.abs(s - offset) / band)
+            return x * x * (3 - 2 * x)
+        }
+        readonly property SequentialAnimation clock: SequentialAnimation {
+            running: skeletonClock.running
+            loops: Animation.Infinite
+            onRunningChanged: if (!running) skeletonClock.phase = 0
+            ScriptAction { script: ++skeletonClock.pass }
+            NumberAnimation { target: skeletonClock; property: "phase"; from: 0; to: 1; duration: skeletonClock.sweep; easing.type: Easing.InOutSine }
+            PauseAnimation { duration: skeletonClock.rest }
+        }
     }
 
     readonly property QtObject panel: QtObject {
@@ -912,5 +985,203 @@ QtObject {
         readonly property int iconInset: theme.space.md            // search glyph from the left edge
         readonly property color fill: theme.surface2
         readonly property color fillHover: theme.surface3
+    }
+
+    // H1
+    readonly property QtObject h1: QtObject {
+        readonly property int greetingTitle: theme.px(44)
+        readonly property real greetingTitleLines: 1.6
+        readonly property int greetingSubtitle: theme.type.title
+        readonly property int greetingTitleRise: theme.px(14)
+        readonly property int greetingPhraseRise: theme.px(9)
+        readonly property int greetingEnter: 420 * theme.motion.scale
+        readonly property int greetingPhraseEnter: 380 * theme.motion.scale
+        readonly property int greetingStep: 75 * theme.motion.scale
+        readonly property int shelfStart: 140 * theme.motion.scale
+        readonly property int shelfStep: 45 * theme.motion.scale
+        readonly property int shelfEnter: 360 * theme.motion.scale
+        readonly property int shelfRise: theme.space.md
+        readonly property int shelfMaxOrder: 5
+        readonly property int reduceFade: theme.performanceMode || !theme.interactionAllowed ? 0 : 160
+        readonly property var easeOutQuint: [0.22, 1, 0.36, 1, 1, 1]
+        readonly property real shelfHoverScale: 1.02
+        readonly property real shelfPressScale: 0.98
+    }
+
+    // L2
+    // DJ panel (components/dj/DjPanel.qml): request field, state line and voice chips. It grows out
+    // of the button that opened it (scale `fromScale` -> 1 + opacity over `enter`, ease-out) and
+    // leaves shorter (`exit`, toward `exitScale`). Reducir movimiento keeps only the fade (`fade`);
+    // Modo rendimiento or a hidden/background window make it instant. The «Buscando» dots are the
+    // only loop: they run while a request is being searched, never at rest, and not at all when
+    // `motion.scale` is 0 (Reducir movimiento, Modo rendimiento, background).
+    readonly property QtObject djPanel: QtObject {
+        readonly property int width: theme.px(340)
+        readonly property int padding: theme.space.lg
+        readonly property int gap: theme.space.sm                 // panel to the button that opened it
+        readonly property int margin: theme.space.md              // the panel stays this far inside the window
+        readonly property int glyph: theme.icon.md                // DJ glyph in the header
+        readonly property int enter: 260 * theme.motion.scale
+        readonly property int exit: 150 * theme.motion.scale
+        readonly property int fade: theme.performanceMode || !theme.interactionAllowed ? 0 : 160
+        readonly property real fromScale: 0.96
+        readonly property real exitScale: 0.98
+        readonly property int dot: theme.space.xs + 1             // «Buscando» dot diameter
+        readonly property int dotPulse: 360 * theme.motion.scale  // ms per half pulse of one dot
+        readonly property int dotStep: 120 * theme.motion.scale   // ms between the dots (a wave)
+        readonly property real dotRest: 0.35                      // dot opacity between pulses / when still
+        readonly property int chipHeight: Math.max(theme.size.iconButton - theme.space.xs, theme.size.minimumHitTarget)
+        readonly property int chipPadding: theme.space.md
+        readonly property int askHeight: Math.max(theme.size.iconButton - theme.space.sm, theme.size.minimumHitTarget)
+    }
+
+    // M2
+    // Transition editor of Mixear (components/mix/MixEditor.qml): a popover that grows out of the
+    // «Transiciones» button (scale `fromScale` -> 1 + opacity over `enter`, ease-out; the pair list
+    // follows `stagger` later) and leaves shorter (`exit`). Reducir movimiento keeps only the fades
+    // (`fade`); Modo rendimiento or a hidden/background window make it instant. The selected
+    // connector opens over `expand`; the crossfade graph tweens over `graphTween` (0 with
+    // Reducir movimiento and Modo rendimiento: the graph jumps). Nothing loops.
+    readonly property QtObject mix: QtObject {
+        readonly property int width: theme.px(420)
+        readonly property int maxHeight: theme.px(560)
+        readonly property int minHeight: theme.px(260)
+        readonly property int padding: theme.space.lg
+        readonly property int gap: theme.space.sm
+        readonly property int margin: theme.space.md
+        readonly property int enter: 280 * theme.motion.scale
+        readonly property int exit: 160 * theme.motion.scale
+        readonly property int stagger: 60 * theme.motion.scale
+        readonly property int fade: theme.performanceMode || !theme.interactionAllowed ? 0 : 160
+        readonly property int expand: theme.motion.base
+        readonly property int graphTween: theme.motion.base
+        readonly property real fromScale: 0.96
+        readonly property real exitScale: 0.98
+        readonly property int rise: theme.space.sm                  // the list settles this far up on open
+        readonly property int trackRow: theme.px(40)
+        readonly property int connector: Math.max(theme.px(30), theme.size.minimumHitTarget)
+        readonly property int stemX: theme.px(15)                   // the dotted stem that joins two songs
+        readonly property int graphHeight: theme.px(56)
+        readonly property real graphLead: 1000                      // ms of A alone (and B alone) drawn around the overlap
+        readonly property real graphSpan: 12000 + 2 * graphLead     // the widest overlap (12 s) fills the graph
+        readonly property color fillA: theme.dark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.12)
+        readonly property color fillB: theme.accentSoft
+        readonly property color edgeA: theme.textSecondary
+        readonly property color edgeB: theme.accent
+    }
+
+    // P5a: Ajustes (colour-theme cards + live preview, sliding index, spring switches), Inicio
+    // (time-of-day wash, shelf peek), Login (logo unfold, soft living lights), EmptyState (Veli).
+    // Washes and lights are decorative under the text: their alpha keeps textTertiary >= 4.5:1
+    // in every preset and mode (tst_P5a checks it). Fades survive Reducir movimiento; Modo
+    // rendimiento drops them.
+    readonly property QtObject p5a: QtObject {
+        readonly property int themeCard: theme.px(104)
+        readonly property int themeCardHeight: theme.px(84)
+        readonly property int swatch: theme.px(16)
+        readonly property int previewWidth: theme.px(296)
+        readonly property int previewHeight: theme.px(212)
+        readonly property real indexSpring: 4.5
+        readonly property real indexDamping: 0.45
+        readonly property int indexBar: theme.px(3)
+        readonly property real knobStretch: 1.3            // pressed switch knob widens, then springs
+        readonly property int washHeight: theme.px(440)
+        readonly property var wash: ({ dawn: "#2B4C8F", morning: "#F2A65E", afternoon: "#8FA2A6", night: "#1C5E78" })
+        // Per slot and mode: the most each wash can show with textTertiary, textSecondary and accent
+        // still >= 4.6:1 over it in every preset (light grounds take less of the deep washes).
+        readonly property var washAlpha: theme.dark ? ({ dawn: 0.30, morning: 0.14, afternoon: 0.14, night: 0.28 })
+                                                    : ({ dawn: 0.09, morning: 0.20, afternoon: 0.14, night: 0.09 })
+        readonly property int washFade: theme.performanceMode || !theme.interactionAllowed ? 0 : 900
+        readonly property int peekLift: theme.px(6)
+        readonly property real peekPlayFrom: 0.5
+        readonly property int logoUnfold: 760 * theme.motion.scale
+        readonly property int logoFade: theme.performanceMode || !theme.interactionAllowed ? 0 : 320
+        readonly property int lightLeg: 16000              // ms per drift leg of the login lights (ambient)
+        readonly property int lightSize: theme.px(560)
+        readonly property real lightAlpha: theme.dark ? 0.12 : 0.10      // peak; textSecondary/Tertiary stay >= 4.6:1 over it
+        readonly property int emptyWidth: theme.px(380)
+        readonly property int veliHold: 6000                // ms Veli moves before she freezes still
+    }
+
+    // V5
+    // Song cover flight (components/flight/*), player bar reception/scrubber/particles/morphs
+    // (LibraryPlayerBar) and Now Playing stage tabs, spring lyrics, cover parallax and track meta.
+    // All movement scales with `motion.scale` (0 in Reducir movimiento, Modo rendimiento and
+    // unfocused background when paused); `reducedCoverFade` stays a pure opacity fade under
+    // Reducir movimiento and drops to 0 in Modo rendimiento.
+    readonly property QtObject v5: QtObject {
+        readonly property int flightDuration: 620 * theme.motion.scale
+        readonly property int flightRedirectDuration: 540 * theme.motion.scale
+        readonly property int flightMinArc: theme.px(44)
+        readonly property int flightMaxArc: theme.px(112)
+        readonly property real flightLiftScale: 1.09
+        readonly property real flightBankDeg: 7.5
+        readonly property real flightImpactAt: 0.82
+        readonly property real flightSpringDamping: 0.74
+        readonly property real flightSpringOmega: 6.5
+        readonly property real flightSpringKick: 2.6
+        readonly property int reducedCoverFade: theme.performanceMode || !theme.interactionAllowed ? 0 : 200
+
+        readonly property real receiveSquashX: 1.08
+        readonly property real receiveSquashY: 0.91
+        readonly property real receiveReboundX: 0.98
+        readonly property real receiveReboundY: 1.03
+        readonly property real receiveWaveScale: 1.52
+        readonly property real receiveWavePeak: 0.78
+        readonly property int receiveWaveMs: 340 * theme.motion.scale
+        readonly property int receiveTitleSlide: theme.px(8)
+
+        readonly property real seekHoverScale: 1.75
+        readonly property int seekPreviewGap: theme.space.sm
+        readonly property int seekPreviewPadH: theme.space.sm
+        readonly property int seekPreviewPadV: theme.space.xxs
+        readonly property real seekPreviewFromScale: 0.94
+
+        readonly property int likeParticles: 6
+        readonly property int likeBurstMs: 380 * theme.motion.scale
+        readonly property int likeParticleMinSize: theme.px(4)
+        readonly property int likeParticleMaxSize: theme.px(6)
+        readonly property int likeParticleMinDist: theme.px(15)
+        readonly property int likeParticleMaxDist: theme.px(24)
+
+        readonly property real morphFromScale: 0.76
+        readonly property real morphSpinDeg: 180
+        readonly property int activeDotSize: theme.px(4)
+
+        readonly property int tabBarWidth: theme.px(228)
+        readonly property int tabBarHeight: Math.max(theme.px(34), theme.size.minimumHitTarget)
+        readonly property int tabPad: theme.px(3)
+        readonly property real tabSpring: 5.5
+        readonly property real tabDamping: 0.42
+        readonly property real tabEpsilon: 0.25
+        readonly property int tabSwapShift: theme.px(12)
+
+        readonly property real lyricSpring: 4.8
+        readonly property real lyricDamping: 0.48
+        readonly property real lyricEpsilon: 0.5
+        readonly property real lyricActiveScale: 1.03
+        readonly property int lyricAccentWidth: Math.max(2, theme.px(3))
+
+        readonly property int parallaxArt: theme.px(6)
+        readonly property int parallaxRing: theme.px(3)
+        readonly property int parallaxGlare: theme.px(22)
+        readonly property int breathHalfMs: 2600
+        readonly property real breathMinOpacity: 0.14
+        readonly property real breathMaxOpacity: 0.30
+        readonly property real breathMaxScale: 1.12
+
+        readonly property int nextUpHeight: Math.max(theme.px(36), theme.size.minimumHitTarget)
+        readonly property int queueRowHeight: theme.px(52)
+        readonly property int queueThumb: theme.px(38)
+        readonly property int transportNudge: theme.px(2)
+    }
+    // P5b
+    readonly property QtObject p5b: QtObject {
+        readonly property bool foreground: theme.windowVisible && theme.windowFocused && !theme.performanceMode
+        readonly property bool move: foreground && !theme.reduceMotion
+        readonly property int fade: foreground ? theme.motion.viewFade : 0
+        readonly property real bannerHeight: theme.px(232)
+        readonly property real pinnedHeight: theme.px(48)
+        readonly property real swipe: theme.px(72)
     }
 }

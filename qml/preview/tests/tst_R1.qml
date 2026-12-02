@@ -270,6 +270,23 @@ TestCase {
         return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
     }
     function test_theme_contrast_and_palette_veil_opacity() {
+        // F1: every color preset keeps the rules (scripts/check_contrast.py checks the same file).
+        verify(Theme.palettes.length >= 5)
+        for (const palette of Theme.palettes) {
+            Theme.palette = palette
+            for (const mode of ["dark", "light"]) {
+                Theme.mode = mode
+                const tag = palette + " " + mode
+                for (const surface of [Theme.bg, Theme.surface1, Theme.surface2, Theme.surface3]) {
+                    for (const ink of [Theme.text, Theme.textSecondary, Theme.textTertiary, Theme.accent])
+                        verify(contrast(ink, surface) >= 4.5, tag + " text " + ink + " on " + surface)
+                    verify(contrast(Theme.controlBorder, surface) >= 3, tag + " control border")
+                    verify(contrast(Theme.focusRing, surface) >= 3, tag + " focus ring")
+                }
+                verify(contrast(Theme.accentInk, Theme.accent) >= 4.5, tag + " accentInk on accent")
+            }
+        }
+        Theme.palette = "velo"
         for (const mode of ["dark", "light"]) {
             Theme.mode = mode
             for (const surface of [Theme.bg, Theme.surface1, Theme.surface2, Theme.surface3]) {

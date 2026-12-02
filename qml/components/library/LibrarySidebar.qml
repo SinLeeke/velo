@@ -191,13 +191,27 @@ Item {
         }
     }
 
+    // P5b: accent bar that slides to the active section (Inicio / Buscar).
+    Rectangle {
+        objectName: "sidebarSectionIndicator"
+        readonly property Item target: sidebar.currentPage === "home" ? navHome : sidebar.currentPage === "search" ? navSearch : null
+        visible: !!target
+        z: 1
+        x: fixedNav.x
+        y: target ? fixedNav.y + target.y + (target.height - height) / 2 : fixedNav.y
+        width: Theme.stroke.focus
+        height: Theme.icon.md
+        radius: width / 2
+        color: Theme.accent
+        Behavior on y { enabled: Theme.p5b.move; SpringAnimation { spring: 4; damping: 0.4 } }
+    }
     Column {
         id: fixedNav
         width: parent.width
         spacing: Theme.space.xs
-        LibraryButton { width: parent.width; text: qsTr("Inicio"); iconSource: Qt.resolvedUrl("../../icons/home.svg"); selected: sidebar.currentPage === "home"; onClicked: sidebar.navigate("home", "", "") }
+        LibraryButton { id: navHome; width: parent.width; text: qsTr("Inicio"); iconSource: Qt.resolvedUrl("../../icons/home.svg"); selected: sidebar.currentPage === "home"; onClicked: sidebar.navigate("home", "", "") }
         // T3: focuses the search box of the top bar (Library.focusSearch) instead of an empty page.
-        LibraryButton { objectName: "sidebarSearchButton"; width: parent.width; text: qsTr("Buscar"); iconSource: Qt.resolvedUrl("../../icons/search.svg"); selected: sidebar.currentPage === "search"; onClicked: sidebar.searchRequested() }
+        LibraryButton { id: navSearch; objectName: "sidebarSearchButton"; width: parent.width; text: qsTr("Buscar"); iconSource: Qt.resolvedUrl("../../icons/search.svg"); selected: sidebar.currentPage === "search"; onClicked: sidebar.searchRequested() }
         Item { width: parent.width; height: Theme.space.sm }
         // «Biblioteca» header: search in the library, create playlist, compact view.
         Item {
@@ -416,14 +430,14 @@ Item {
             // Regla 4: la playlist/álbum/artista que suena se marca (acento + ícono), como en la
             // fila de una lista.
             readonly property bool playingHere: !isDj && uri !== "" && uri === Backend.Player.contextUri
-            readonly property string shownName: isDj ? qsTr("DJ Livi") : name
+            readonly property string shownName: isDj ? qsTr("DJ") : name
             readonly property bool menuShown: !isDj && playlistMenu.visible && playlistMenu.uri === uri
             // "…" while pointed at, focused or showing its menu; otherwise the pin, if pinned.
             readonly property bool showMore: !isDj && hovered || more.hovered || activeFocus || more.activeFocus || menuShown
             width: playlists.width - Theme.space.sm
             height: sidebar.rowHeight
             text: shownName
-            Accessible.name: qsTr("%1, %2").arg(shownName).arg(isDj ? qsTr("Música elegida por Livi") : sidebar.subtitleFor(kind, creator))
+            Accessible.name: qsTr("%1, %2").arg(shownName).arg(isDj ? qsTr("Música elegida por el DJ") : sidebar.subtitleFor(kind, creator))
             leftPadding: sidebar.compact ? Theme.space.md : Theme.space.sm
             rightPadding: Theme.size.iconButton
             selected: !isDj && sidebar.currentPage === kind && sidebar.currentId === objectId
@@ -496,20 +510,42 @@ Item {
                         }
                         LibraryLabel {
                             width: parent.width - (entry.pinned ? Theme.type.caption + parent.spacing : 0)
-                                - (entry.playingHere ? Theme.type.caption + parent.spacing : 0)
-                            text: entry.isDj ? qsTr("Música elegida por Livi") : sidebar.subtitleFor(entry.kind, entry.creator)
+                                - (entry.playingHere ? playingMark.width + parent.spacing : 0)
+                            text: entry.isDj ? qsTr("Música elegida por el DJ") : sidebar.subtitleFor(entry.kind, entry.creator)
                             color: Theme.textSecondary
                             font.pixelSize: Theme.type.caption
                         }
-                        IconImage {
+                        // P5b: mini equalizer; still bars when paused, in background or with motion off.
+                        Row {
+                            id: playingMark
                             objectName: "sidebarPlayingMark"
+                            readonly property bool live: entry.playingHere && Backend.Player.isPlaying && Theme.effectsAllowed && Theme.p5b.move
                             visible: entry.playingHere
                             anchors.verticalCenter: parent.verticalCenter
-                            source: Qt.resolvedUrl("../../icons/graphic_eq.svg")
-                            sourceSize: Qt.size(Theme.type.caption, Theme.type.caption)
-                            color: Theme.accent
+                            height: Theme.type.caption
+                            spacing: Math.max(1, Theme.type.caption / 8)
                             Accessible.role: Accessible.StaticText
                             Accessible.name: qsTr("Sonando ahora")
+                            Repeater {
+                                model: [0.55, 1.0, 0.75]
+                                Rectangle {
+                                    id: bar
+                                    required property real modelData
+                                    required property int index
+                                    anchors.bottom: parent.bottom
+                                    width: Math.max(2, Theme.type.caption / 4)
+                                    height: playingMark.height * modelData
+                                    radius: width / 2
+                                    color: Theme.accent
+                                    SequentialAnimation on height {
+                                        running: playingMark.live
+                                        loops: Animation.Infinite
+                                        onRunningChanged: if (!running) bar.height = playingMark.height * bar.modelData
+                                        NumberAnimation { to: playingMark.height * 0.25; duration: 260 + bar.index * 70; easing.type: Easing.InOutSine }
+                                        NumberAnimation { to: playingMark.height; duration: 300 + bar.index * 50; easing.type: Easing.InOutSine }
+                                    }
+                                }
+                            }
                         }
                     }
                 }

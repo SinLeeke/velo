@@ -1,5 +1,4 @@
 import QtQuick
-import Velo.Backend
 import "../../theme"
 import "morph.js" as Morph
 
@@ -26,7 +25,7 @@ import "morph.js" as Morph
 // Interruption: a change of mind at any point retargets `presence` from where it is (same
 // windows: no jump, nothing is stacked).
 // Modo rendimiento / Reducir movimiento: instant. Minimized, hidden or (with "Pausar efectos en
-// segundo plano") unfocused mid-way: it settles at once. Paused playback also settles at once.
+// segundo plano") unfocused mid-way: it settles at once.
 // Cost: one GUI-thread NumberAnimation and a handful of opacity/transform bindings while it
 // runs; no layers, no shaders, no textures, no Timer except the one-shot art wait.
 // At rest the library under Now Playing is `visible: false` (not painted) and has nothing that
@@ -51,7 +50,7 @@ Item {
     readonly property rect tileRect: Qt.rect(tileX, height - tileBottom, tileSize, tileSize)
 
     readonly property bool busy: phase !== "idle"
-    readonly property bool motionStopped: !Player.isPlaying || Theme.motion.scale === 0 || !windowShown()
+    readonly property bool motionStopped: Theme.motion.scale === 0 || !windowShown()
         || (Theme.pauseEffectsInBackground && !root.Window.active)
     onMotionStoppedChanged: if (motionStopped && busy) settleNow()
     // The Now Playing view being driven.
@@ -85,7 +84,7 @@ Item {
             if (toNowPlaying) beginEnter(); else runExit()
             break
         case "awaitArt":
-            if (!toNowPlaying) runExit()     // still folded: the exit ends at once
+            if (!toNowPlaying) settleNow()  // still folded, possibly still loading
             break
         default:                             // enter / exit: retarget from where it is
             if (toNowPlaying) runEnter(); else runExit()
@@ -146,8 +145,13 @@ Item {
         presence = 0
         phase = "awaitArt"
         if (apply)
-            apply()                      // Now Playing is built now, already at presence 0
-        if (!view) {                     // nothing to drive
+            apply()                      // start loading at presence 0
+        continueEnter()
+    }
+    function continueEnter() {
+        if (phase !== "awaitArt" || nowPlaying.status === Loader.Loading)
+            return
+        if (!view) {
             settleNow()
             return
         }
@@ -190,7 +194,11 @@ Item {
         easing.type: Easing.Linear
         onFinished: root.runDone()
     }
-    // One shot, only while an entrance waits for the big cover to decode.
+    Connections {
+        target: root.nowPlaying
+        function onStatusChanged() { root.continueEnter() }
+    }
+    // One shot, only after the view is built and the big cover still needs to decode.
     Timer {
         id: artWait
         interval: Theme.motion.npArtWait

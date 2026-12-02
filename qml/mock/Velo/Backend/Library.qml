@@ -114,11 +114,27 @@ QtObject {
             { kind: "album", objectId: "al1", uri: "spotify:album:al1", title: "Atlas de agua", subtitle: "Lumen Fiel", imageUrl: "", artistId: "", albumId: "al1", album: "Atlas de agua", year: 2024, durationMs: 0, following: false, followingKnown: false, followingBusy: false }
         ]
     }
-    function suggestSearch(query) {
-        searchSuggestionQuery = query.trim(); searchSuggestions.clear()
-        if (searchSuggestionQuery) for (let row of mockSearchRows()) searchSuggestions.append(row)
+    property int suggestionDelay: 0
+    property Timer suggestionTimer: Timer { interval: suggestionDelay; onTriggered: finishSuggestions() }
+    function finishSuggestions() {
+        searchSuggestions.clear()
+        for (const row of mockSearchRows()) searchSuggestions.append(row)
+        searchSuggesting = false
     }
-    function cancelSearchSuggestions() { searchSuggestionQuery = ""; searchSuggestions.clear() }
+    function suggestSearch(query) {
+        if (!query.trim()) { cancelSearchSuggestions(); return }
+        searchSuggestionQuery = query.trim()
+        searchSuggesting = true
+        if (suggestionDelay) suggestionTimer.restart()
+        else finishSuggestions()
+    }
+    function cancelSearchSuggestions() {
+        suggestionTimer.stop()
+        searchSuggestionQuery = ""
+        searchSuggesting = false
+        searchSuggestionError = ""
+        searchSuggestions.clear()
+    }
     function setSearchType(kind) {
         if (["all", "track", "artist", "playlist", "album"].indexOf(kind) < 0) return
         searchType = kind; searchResults.clear()
@@ -155,9 +171,9 @@ QtObject {
         ListElement { playlistId: "p3"; name: "Carretera de noche"; owner: "Iria"; imageUrl: ""; trackCount: 61; pinned: false; owned: false; description: "" }
     }
     property ListModel tracks: ListModel {
-        ListElement { trackId: "t1"; uri: "spotify:track:t1"; title: "Marea de cobalto"; artist: "Lumen Fiel"; album: "Atlas de agua"; durationMs: 261000; imageUrl: ""; liked: true; artistId: "a1"; albumId: "al1"; addedLabel: "hace 2 días" }
-        ListElement { trackId: "t2"; uri: "spotify:track:t2"; title: "Insomne"; artist: "Bosque Bajo, Iria Sol"; album: "Canciones y demos 2019–2023"; durationMs: 210000; imageUrl: ""; liked: true; artistId: "a2"; albumId: "al2"; addedLabel: "12 sept 2025" }
-        ListElement { trackId: "t3"; uri: "spotify:track:t3"; title: "Faro sin costa"; artist: "Lumen Fiel"; album: "Atlas de agua"; durationMs: 198000; imageUrl: ""; liked: false; artistId: "a1"; albumId: "al1"; addedLabel: "3 ene 2024" }
+        ListElement { trackId: "t1"; uri: "spotify:track:t1"; title: "Marea de cobalto"; artist: "Lumen Fiel"; album: "Atlas de agua"; durationMs: 261000; imageUrl: ""; liked: true; artistId: "a1"; albumId: "al1"; addedLabel: "hace 2 días"; bpm: 0; camelotKey: "" }
+        ListElement { trackId: "t2"; uri: "spotify:track:t2"; title: "Insomne"; artist: "Bosque Bajo, Iria Sol"; album: "Canciones y demos 2019–2023"; durationMs: 210000; imageUrl: ""; liked: true; artistId: "a2"; albumId: "al2"; addedLabel: "12 sept 2025"; bpm: 0; camelotKey: "" }
+        ListElement { trackId: "t3"; uri: "spotify:track:t3"; title: "Faro sin costa"; artist: "Lumen Fiel"; album: "Atlas de agua"; durationMs: 198000; imageUrl: ""; liked: false; artistId: "a1"; albumId: "al1"; addedLabel: "3 ene 2024"; bpm: 0; camelotKey: "" }
     }
     property ListModel recent: ListModel {
         ListElement { trackId: "t2"; uri: "spotify:track:t2"; title: "Insomne"; artist: "Bosque Bajo, Iria Sol"; album: "Canciones y demos 2019–2023"; durationMs: 210000; imageUrl: ""; liked: true; artistId: "a2"; albumId: "al2"; addedLabel: "" }
@@ -277,6 +293,7 @@ QtObject {
         for (let i = 0; i < playlists.count; ++i)
             if (playlists.get(i).playlistId === id) currentOwnerId = playlists.get(i).owned ? "juan" : String(playlists.get(i).owner).toLowerCase()
         _openList()
+        if (mixCurrent) requestAnalysis()
     }
     function openLiked() { currentKind = "liked"; currentOwnerId = ""; _openList() }
     // U4: profile page (fixture data; "me"/"juan" = the signed-in account, "x" = unavailable).
@@ -323,11 +340,30 @@ QtObject {
         setSearchType("all")
     }
     function fetchMore() {}
+    function requestAnalysis() {
+        if (currentKind !== "playlist") return
+        for (let i = 0; i < tracks.count; ++i) {
+            const seed = Player._analysisSeeds[tracks.get(i).uri]
+            if (seed) tracks.set(i, { bpm: seed[0], camelotKey: seed[1] })
+        }
+        if (_allRows !== null) {
+            for (const row of _allRows) {
+                const seed = Player._analysisSeeds[row.uri]
+                if (seed) {
+                    row.bpm = seed[0]
+                    row.camelotKey = seed[1]
+                }
+            }
+        }
+    }
     function playIndex(i) { lastPlayedIndex = i }
     function playCurrent() {}
     property int shuffleCurrentCount: 0     // PREVIEW
     function shuffleCurrent() { shuffleCurrentCount += 1 }
-    function toggleMixCurrent() { mixCurrent = !mixCurrent }
+    function toggleMixCurrent() {
+        mixCurrent = !mixCurrent
+        if (mixCurrent) requestAnalysis()
+    }
     function toggleMixPlaying() { mixPlaying = !mixPlaying; mixPlayingToggles += 1 }
     function togglePin(playlistId) {
         for (let i = 0; i < playlists.count; ++i)

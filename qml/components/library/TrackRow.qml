@@ -4,6 +4,7 @@ import QtQuick.Controls.impl
 import Velo.Backend as Backend
 import "../../theme"
 import ".."
+import "../flight"
 import "../../nav"
 
 FocusScope {
@@ -48,8 +49,10 @@ FocusScope {
     // Rule 3: pulsar una canción se ve en la fila antes de oírse. `pending` (optimista) vale desde
     // que se pide reproducir hasta que cambia la canción del reproductor, falla, o pasan 6 s.
     property bool pending: false
+    readonly property alias artItem: rowArt
     function play() {
         if (!playingHere) pending = true
+        if (!compact && imageUrl !== "") SongFlight.launch(rowArt, imageUrl, uri, false)
         if (playAction) playAction(index); else Backend.Library.playIndex(index)
     }
     // El «#» y la carátula de búsqueda: reproducen, o alternan pausa si la fila ya suena.
@@ -262,6 +265,8 @@ FocusScope {
             }
         }
         LibraryArtwork {
+            id: rowArt
+            objectName: "trackRowArt"
             visible: !row.compact
             width: Theme.trackList.rowArt
             height: width

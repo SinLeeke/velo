@@ -17,6 +17,15 @@ Column {
     // The heart reads Player.liked; a different surface saving the same song (menu, search, bar)
     // pops it too (see Connections), exactly like the player bar.
     property bool showHeart: true
+    property bool showMeta: false
+    // V5: height the quality line adds when shown (spacing is 0), so NowPlaying can size without a loop.
+    readonly property real metaHeight: Theme.space.xs + qualityLine.implicitHeight
+    readonly property string qualityLabel: {
+        const base = Player.remote && Player.deviceName !== ""
+            ? Player.deviceName
+            : qsTr("%1 kbps · Vorbis").arg(Settings.audioQuality)
+        return root.mixShown && Library.mixPlaying ? qsTr("%1 · Mixear").arg(base) : base
+    }
     // Mixear (crossfade) for what is playing: only where it makes sense (playlists and Tus me gusta) and
     // when Velo's own engine can mix (gapless on, no DJ). Hidden otherwise rather than shown dead.
     readonly property bool mixShown: Player.mixAvailable && /^spotify:(playlist:|collection|user:[^:]+:collection)/.test(Player.contextUri)
@@ -209,5 +218,20 @@ Column {
         font.family: Theme.family
         font.pixelSize: Theme.type.caption
         font.weight: Theme.type.regular
+    }
+
+    Item { visible: root.showMeta; width: 1; height: Theme.space.xs }
+
+    FadeText {
+        id: qualityLine
+        objectName: "trackInfoQuality"
+        visible: root.showMeta
+        width: root.width
+        text: root.qualityLabel
+        color: Theme.coverInkSecondary
+        font.family: Theme.family
+        font.pixelSize: Theme.type.micro
+        font.weight: Theme.type.semibold
+        font.features: Theme.tabularFeatures
     }
 }

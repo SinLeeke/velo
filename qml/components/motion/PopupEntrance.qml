@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Templates as T
-import Velo.Backend
 import "../../theme"
 
 // S1-2: entrance of a Popup or Menu. Declare it as a property of the popup
@@ -17,7 +16,7 @@ ParallelAnimation {
     property real fromScale: Theme.entrance.dialogScale
     property int duration: Theme.motion.base
     readonly property Item item: popup && popup.contentItem ? popup.contentItem.parent : null
-    readonly property bool effectsOn: Player.isPlaying && item !== null && item.Window.window !== null
+    readonly property bool effectsOn: Theme.interactionAllowed && item !== null && item.Window.window !== null
         && item.Window.visibility !== Window.Minimized && item.Window.visibility !== Window.Hidden
         && (!Theme.pauseEffectsInBackground || item.Window.active)
     onEffectsOnChanged: if (!effectsOn && running) complete()

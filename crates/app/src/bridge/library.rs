@@ -148,6 +148,8 @@ pub mod ffi {
         #[qinvokable]
         fn fetch_more(self: &Library);
         #[qinvokable]
+        fn request_analysis(self: &Library);
+        #[qinvokable]
         fn play_index(self: &Library, i: i32);
         #[qinvokable]
         fn play_context(self: &Library, uri: &QString);
@@ -481,7 +483,17 @@ impl cxx_qt::Initialize for ffi::Library {
             .cast_mut()
             .cast();
         let sidebar_model = ListModel::new(crate::engine::sidebar::ROLES, parent);
-        let models: Vec<ListModel> = ROLES.iter().map(|r| ListModel::new(r, parent)).collect();
+        let models: Vec<ListModel> = ROLES
+            .iter()
+            .enumerate()
+            .map(|(model, roles)| {
+                if model == LibModel::Tracks as usize {
+                    ListModel::new(&format!("{roles},bpm,camelotKey"), parent)
+                } else {
+                    ListModel::new(roles, parent)
+                }
+            })
+            .collect();
         let artist_models: Vec<_> = crate::engine::artists::ARTIST_MODEL_ROLES
             .iter()
             .map(|r| ListModel::new(r, parent))
@@ -1126,6 +1138,10 @@ impl ffi::Library {
 
     pub fn fetch_more(&self) {
         dispatch(|library| library.fetch_more());
+    }
+
+    pub fn request_analysis(&self) {
+        dispatch(|library| library.request_analysis());
     }
 
     pub fn play_index(&self, i: i32) {

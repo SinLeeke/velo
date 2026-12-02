@@ -1,0 +1,14 @@
+{
+  "image": "sleep.png",
+  "frames": 6,
+  "frameSize": [
+    48,
+    48
+  ],
+  "fps": 3,
+  "loop": true,
+  "pivot": [
+    24,
+    46
+  ]
+}

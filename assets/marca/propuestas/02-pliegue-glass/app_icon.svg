@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <title>Velo · Pliegue Glass</title>
+  <path fill="#202E54" fill-rule="evenodd" d="M63 8 H193 Q248 8 248 63 V193 Q248 248 193 248 H63 Q8 248 8 193 V63 Q8 8 63 8 Z"/>
+  <path fill="#B9EBFF" fill-rule="evenodd" d="M47 174 V123 C47 94 60 76 89 65 L208 22 V70 C208 97 195 113 169 123 Z"/>
+  <path fill="#6989ED" fill-rule="evenodd" d="M69 182 L126 158 L182 178 Q195 183 195 198 V231 Z"/>
+</svg>

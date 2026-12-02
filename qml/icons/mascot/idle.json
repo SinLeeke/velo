@@ -1,0 +1,14 @@
+{
+  "image": "idle.png",
+  "frames": 8,
+  "frameSize": [
+    48,
+    48
+  ],
+  "fps": 6,
+  "loop": true,
+  "pivot": [
+    24,
+    46
+  ]
+}

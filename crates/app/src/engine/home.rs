@@ -929,3 +929,70 @@ mod tests {
         assert!(tracks.unwrap().items.is_empty());
     }
 }
+
+#[cfg(test)]
+mod d1_tests {
+    use super::super::{library::LibraryCtl, player::PlayerCtl, r4b_test_support::Server, test_env};
+    use serde_json::{Value, json};
+    use std::time::Duration;
+
+    #[test]
+    fn d1_shuffle_current_on_connect_does_not_force_the_first_liked_song() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (_dir, env) = test_env(&rt);
+        rt.block_on(async {
+            tokio::time::timeout(Duration::from_secs(8), async {
+                let mut server = Server::new().await;
+                env.account.set_test_provider(server.provider());
+                let player = PlayerCtl::for_test(&env);
+                let library = LibraryCtl::start(&env, &player);
+                let mut meta = library.meta.subscribe();
+                let uris = [
+                    "spotify:track:4uLU6hMCjMI75M1A2tKUQC",
+                    "spotify:track:0000000000000000000001",
+                ];
+                let items: Vec<_> = uris
+                    .iter()
+                    .map(|uri| json!({"track": {"uri": uri, "name": uri}}))
+                    .collect();
+
+                library.open_liked();
+                let liked = server.next().await;
+                assert!(liked.path.starts_with("/me/tracks?"));
+                liked.respond(200, json!({"items":items,"total":2,"limit":50,"offset":0}));
+                meta.wait_for(|m| !m.loading && m.track_count == 2)
+                    .await
+                    .unwrap();
+
+                library.shuffle_current();
+                let devices = server.next().await;
+                assert_eq!(devices.path, "/me/player/devices");
+                devices.respond(
+                    200,
+                    json!({"devices":[{
+                        "id":"phone","name":"Teléfono","type":"Smartphone","is_active":true
+                    }]}),
+                );
+                let shuffle = server.next().await;
+                assert_eq!(shuffle.path, "/me/player/shuffle?state=true");
+                shuffle.respond(204, Value::Null);
+                let play = server.next().await;
+                assert_eq!(play.path, "/me/player/play");
+                let body = play.body.clone();
+                play.respond(204, Value::Null);
+
+                assert_eq!(body["uris"], json!(uris));
+                assert_eq!(
+                    body.get("offset"),
+                    None,
+                    "Aleatorio sin fila seleccionada debe dejar libre la primera canción"
+                );
+            })
+            .await
+            .expect("No llegaron todas las solicitudes de reproducción");
+        });
+    }
+}

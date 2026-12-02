@@ -91,7 +91,7 @@ Item {
         front.veilColor = root.veil
         front.veilAlpha = root.veilOpacity
         front.veilMovingAlpha = root.veilMovingOpacity
-        if (Theme.motion.coverFade > 0 && root.effectsOn && old !== front) {
+        if (Theme.motion.coverFade > 0 && root.interactionOn && old !== front) {
             under = old
             front.opacity = 0
             fade.target = front
@@ -120,7 +120,7 @@ Item {
             return
         if (fade.running)
             return                       // every visible layer keeps its palette until the fade ends
-        if (Theme.motion.coverFade <= 0 || !root.effectsOn) {
+        if (Theme.motion.coverFade <= 0 || !root.interactionOn) {
             front.veilColor = root.veil
             front.veilAlpha = root.veilOpacity
         front.veilMovingAlpha = root.veilMovingOpacity
@@ -162,14 +162,15 @@ Item {
     }
 
     // ------------------------------------------------------------ drift («Deriva lenta»)
-    readonly property bool effectsOn: visible && playing && windowShown && (!Theme.pauseEffectsInBackground || Window.active)
-    onEffectsOnChanged: if (!effectsOn && fade.running) fade.complete()
+    readonly property bool interactionOn: visible && windowShown && Theme.interactionAllowed
+    readonly property bool ambientOn: interactionOn && playing
+    onInteractionOnChanged: if (!interactionOn && fade.running) fade.complete()
     Connections {
         target: Theme.motion
         function onCoverFadeChanged() { if (Theme.motion.coverFade === 0 && fade.running) fade.complete() }
     }
     readonly property bool driftAllowed: blurOn && Theme.driftActive && Theme.motion.scale > 0
-    readonly property bool driftOn: driftAllowed && playing && effectsOn && front.status === Image.Ready
+    readonly property bool driftOn: driftAllowed && ambientOn && front.status === Image.Ready
     // Turned off: the room goes back to rest at once (stopped, it would stay where it was).
     onDriftAllowedChanged: if (!driftAllowed) { room.scale = 1; room.x = 0; room.y = 0; room.rotation = 0 }
 
@@ -327,7 +328,21 @@ Item {
         // T1: while the art moves the lights are capped (Rust, per cover) so the text keeps 4.5:1.
         opacity: Math.min(1 - (1 - Theme.cover.blobMovingOpacity) * root.movingMix,
                           Theme.nowPlaying.blobAlpha * root.strength + Theme.nowPlaying.beatGlow * root.beat)
-        scale: 1 + Theme.nowPlaying.beatBlobScale * root.beat
+        scale: (1 + Theme.nowPlaying.beatBlobScale * root.beat) * blobsBreath.breathFactor
+        QtObject {
+            id: blobsBreath
+            property real breathFactor: 1
+        }
+        SequentialAnimation {
+            running: root.driftOn && blobs.visible
+            loops: Animation.Infinite
+            NumberAnimation { target: blobsBreath; property: "breathFactor"; from: 1; to: Theme.v5.breathMaxScale; duration: root.period(Theme.v5.breathHalfMs); easing.type: Easing.InOutSine }
+            NumberAnimation { target: blobsBreath; property: "breathFactor"; from: Theme.v5.breathMaxScale; to: 1; duration: root.period(Theme.v5.breathHalfMs); easing.type: Easing.InOutSine }
+        }
+        Connections {
+            target: root
+            function onDriftOnChanged() { if (!root.driftOn) blobsBreath.breathFactor = 1 }
+        }
         Repeater {
             model: root.blobColors.length
             delegate: Item {

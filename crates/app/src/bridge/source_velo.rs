@@ -57,7 +57,7 @@ pub fn state_of(s: &EngineState, name: &str) -> SourceState {
                 } else {
                     speech.title.clone()
                 },
-                artist: "DJ Livi".into(),
+                artist: "DJ".into(),
                 album: speech.album.clone(),
                 duration_ms: speech.duration_ms,
                 uri: None,
@@ -221,7 +221,7 @@ mod tests {
         let track = voice.track.unwrap();
         assert_eq!(
             (track.title.as_str(), track.artist.as_str()),
-            ("DJ", "DJ Livi")
+            ("DJ", "DJ")
         );
         assert!(track.uri.is_none() && track.thumbnail.is_some());
         assert_eq!(

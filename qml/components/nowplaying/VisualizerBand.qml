@@ -41,7 +41,8 @@ Item {
     property real crestAlpha: Theme.vizStyle.alphaTop
     property real baseAlpha: Theme.vizStyle.alphaBottom
     // G4: glide between band sets that arrive slower than the screen refreshes.
-    property bool interpolate: !Theme.performanceMode
+    readonly property real displayGain: Theme.reduceMotion ? gain * 0.4 : gain
+    property bool interpolate: !Theme.performanceMode && !Theme.reduceMotion
     property bool running: Player.isPlaying
     readonly property bool animationOn: running && Player.isPlaying && visible && Window.window !== null
         && Window.visibility !== Window.Minimized && Window.visibility !== Window.Hidden
@@ -96,7 +97,7 @@ Item {
         if (shape === "wave") {
             wavePoints = Viz.waveInto(wavePoints, drawn, width, height, Theme.vizStyle.waveSubdivisions,
                                       Theme.vizStyle.floor, Theme.vizStyle.waveSmoothing,
-                                      outline ? outlineWidth : 0, Theme.vizStyle.knee, gain)
+                                      outline ? outlineWidth : 0, Theme.vizStyle.knee, displayGain)
             wavePath.path = wavePoints
             if (outline)
                 crestPoints = Viz.crestInto(crestPoints, wavePoints)
@@ -105,14 +106,14 @@ Item {
         if (thinBars) {
             spectrumLines = Viz.spectrumInto(spectrumLines, drawn, width, height, barCount,
                                              Theme.vizStyle.floor, Theme.vizStyle.waveSmoothing, barWidth / 2,
-                                             Theme.vizStyle.knee, gain)
+                                             Theme.vizStyle.knee, displayGain)
             barsPath.paths = spectrumLines
         }
     }
     onDrawnChanged: rebuild(false)
     onWidthChanged: rebuild(true)
     onHeightChanged: rebuild(true)
-    onGainChanged: rebuild(true)
+    onDisplayGainChanged: rebuild(true)
     onShapeChanged: rebuild(true)
     onOutlineChanged: rebuild(true)
     onBarCountChanged: rebuild(true)
@@ -147,7 +148,7 @@ Item {
             transform: Scale {
                 origin.y: bar.height
                 yScale: Math.min(1, Math.max(Theme.vizStyle.floor,
-                                             Viz.limit(Viz.level(root.drawn[bar.index]) * root.gain, Theme.vizStyle.knee)))
+                                             Viz.limit(Viz.level(root.drawn[bar.index]) * root.displayGain, Theme.vizStyle.knee)))
             }
         }
     }

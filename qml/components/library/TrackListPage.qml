@@ -1,9 +1,12 @@
 import QtQuick
+import "../motion"
 import QtQuick.Controls.Basic
 import QtQuick.Controls.impl
 import Velo.Backend as Backend
 import "../../theme"
 import ".."
+import "../mix"
+import "../skeleton"
 
 Item {
     id: page
@@ -23,6 +26,9 @@ Item {
     readonly property string listKind: routeKind !== "" ? routeKind : kind
     // Mixear va en playlists y en «Tus me gusta»; en álbumes no (Spotify tampoco lo ofrece).
     readonly property bool mixable: (listKind === "playlist" || listKind === "liked") && !searchResults
+    // M2: per-pair transitions are saved per playlist id, so «Tus me gusta» and albums have none.
+    readonly property bool transitionsEditable: listKind === "playlist" && playlistId !== "" && !searchResults
+        && Backend.Library.currentListable
     readonly property string kindLabel: listKind === "album" ? qsTr("Álbum") : listKind === "playlist" || listKind === "liked" ? qsTr("Playlist") : ""
     // Spotify URI of the open list, for its "…" menu and the save button ("" for «Tus me gusta»).
     readonly property string listUri: playlistId === "" ? ""
@@ -54,6 +60,10 @@ Item {
         : ("loadError" in Backend.Library && Backend.Library.loadError !== "" ? Backend.Library.loadError : localLoadError)
     readonly property bool failed: loadError !== "" && !Backend.Library.loading
     readonly property bool firstLoad: Backend.Library.loading && tracks.count === 0
+    // F1: rows that replace the loading skeleton fade in where its plates stood (same height,
+    // inset and columns). Armed while the skeleton shows; the first reveal disarms it.
+    property bool revealRows: false
+    onFirstLoadChanged: if (firstLoad) revealRows = true
     function reload() {
         localLoadError = ""
         if (tracks.count > 0) { requestedAtCount = tracks.count; Backend.Library.fetchMore(); return }
@@ -71,6 +81,20 @@ Item {
         active: false
         sourceComponent: MediaMenu { uri: page.listUri; owned: page.ownPlaylist; mediaTitle: Backend.Library.currentTitle }
     }
+    // M2: the transition editor, built on first use; it grows out of «Transiciones».
+    Loader {
+        id: mixEditor
+        active: false
+        sourceComponent: MixEditor {}
+    }
+    function openMixEditor(anchor) {
+        mixEditor.active = true
+        const editor = mixEditor.item as MixEditor
+        if (editor.visible) editor.close()
+        else editor.openFrom(anchor, page.playlistId)
+    }
+    onPlaylistIdChanged: if (mixEditor.item) mixEditor.item.close()
+    onVisibleChanged: if (!visible && mixEditor.item) mixEditor.item.close()
     function openListMenu(anchor) {
         listMenu.active = true
         const menu = listMenu.item as MediaMenu
@@ -167,6 +191,7 @@ Item {
     }
     ListView {
         id: tracks
+        SmoothWheel { parent: tracks }
         objectName: "libraryTracks"
         anchors.fill: parent
         clip: true
@@ -179,6 +204,20 @@ Item {
         // does not. NumberAnimation, not Y/OpacityAnimator: in view transitions the Animators
         // did not pick up the transition's from/to (checked in a frame-by-frame probe).
         // TrackRow resets its opacity when the pooled delegate is reused.
+        populate: Transition {
+            enabled: page.revealRows && Theme.skeleton.reveal > 0
+            SequentialAnimation {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.skeleton.reveal; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                ScriptAction { script: page.revealRows = false }
+            }
+        }
+        add: Transition {
+            enabled: page.revealRows && Theme.skeleton.reveal > 0
+            SequentialAnimation {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.skeleton.reveal; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                ScriptAction { script: page.revealRows = false }
+            }
+        }
         remove: Transition {
             NumberAnimation { property: "opacity"; to: 0; duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeIn }
         }
@@ -257,6 +296,7 @@ Item {
                     + (page.canSave ? Theme.size.titleBar + Theme.space.lg : 0)
                     + (page.listUri !== "" && !page.searchResults ? Theme.size.titleBar + Theme.space.lg : 0)
                     + (page.mixable ? Theme.size.titleBar + Theme.space.lg : 0)
+                    + (page.transitionsEditable ? transitionsButton.implicitWidth + Theme.space.lg : 0)
                 readonly property bool stacked: page.listTools
                     && width < buttonRun + Theme.space.lg + 2 * Theme.size.iconButton + tools.spacing
                 height: playButtons.height + (stacked ? Theme.size.titleBar + Theme.space.sm : 0)
@@ -305,6 +345,17 @@ Item {
                         activeFill: hovered ? Theme.surface2 : Theme.library.clearPaint
                         activeInk: Theme.accent
                         onClicked: Backend.Library.toggleMixCurrent()
+                    }
+                    // M2: opens the transition editor of this playlist (one per pair of songs).
+                    LibraryButton {
+                        id: transitionsButton
+                        objectName: "mixTransitionsButton"
+                        visible: page.transitionsEditable
+                        width: implicitWidth
+                        text: qsTr("Transiciones")
+                        iconSource: Qt.resolvedUrl("../../icons/graphic_eq.svg")
+                        enabled: tracks.count > 1
+                        onClicked: page.openMixEditor(transitionsButton)
                     }
                     // R4 (P2-2): save the album / someone else's playlist, and the list's own menu
                     // (queue, radio, link), as on the artist page.
@@ -553,24 +604,22 @@ Item {
         }
         footer: Column {
             width: tracks.width
-            topPadding: Theme.space.xl
+            // F1: while the skeleton shows it starts where the first row will (no top gap).
+            topPadding: page.firstLoad ? 0 : Theme.space.xl
             spacing: Theme.space.md
-            // First load: a quiet skeleton (static plates, no shimmer: nothing runs while it
-            // waits) instead of any "empty" text.
-            Repeater {
-                model: page.firstLoad && Backend.Library.currentListable ? Theme.library.skeletonRows : 0
-                delegate: Row {
-                    objectName: "listSkeletonRow"
-                    x: Theme.trackList.rowInset
-                    height: page.compact ? Theme.trackList.compactRow : Theme.size.trackRow
-                    spacing: Theme.space.md
-                    opacity: Theme.library.disabledOpacity
-                    Rectangle { visible: !page.compact; anchors.verticalCenter: parent.verticalCenter; width: Theme.trackList.rowArt; height: width; radius: Theme.radius.sm; color: Theme.surface2 }
-                    Column {
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: Theme.space.sm
-                        Rectangle { width: Theme.size.coverMin; height: Theme.space.md; radius: height / 2; color: Theme.surface2 }
-                        Rectangle { visible: !page.compact; width: Theme.size.coverMin / 2; height: Theme.space.sm; radius: height / 2; color: Theme.surface2 }
+            // First load: skeleton rows with TrackRow's measures, stacked like the real rows
+            // (shared shine, Theme.skeleton) instead of any "empty" text.
+            Column {
+                visible: page.firstLoad && Backend.Library.currentListable
+                Repeater {
+                    model: page.firstLoad && Backend.Library.currentListable ? Theme.library.skeletonRows : 0
+                    delegate: SkeletonRow {
+                        objectName: "listSkeletonRow"
+                        width: tracks.width - Theme.space.sm
+                        compact: page.compact
+                        numberWidth: page.numberWidth
+                        titleWidth: page.titleWidth
+                        albumWidth: page.albumWidth
                     }
                 }
             }

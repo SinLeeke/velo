@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
+import QtQuick.Controls.impl
 import QtQuick.Templates as T
 import QtQuick.Effects
 import Velo.Backend
@@ -32,7 +33,7 @@ FocusScope {
     objectName: "nowPlayingView"         // NowPlayingMorph drives this view (S1-NP)
 
     Keys.onEscapePressed: root.closeRequested()
-    Component.onCompleted: { built = true; root.forceActiveFocus() }
+    Component.onCompleted: { refreshNextTrack(); built = true; root.forceActiveFocus() }
 
     signal closeRequested()
     signal miniPlayerRequested()
@@ -56,17 +57,51 @@ FocusScope {
 
     // R2: nothing playing at all: no lyrics, no controls, a way back instead.
     readonly property bool idle: !Player.hasSession
-    readonly property bool effectsOn: visible && Player.isPlaying && Window.window !== null
-        && Window.visibility !== Window.Minimized && Window.visibility !== Window.Hidden
-        && (!Theme.pauseEffectsInBackground || Window.active)
-    onEffectsOnChanged: if (!effectsOn && columnSlide.running) columnSlide.complete()
+    readonly property bool interactionOn: visible && Window.window !== null && Theme.interactionAllowed
+    onInteractionOnChanged: if (!interactionOn && columnSlide.running) columnSlide.complete()
     // T4: following the song needs a position that moves with it. While ANOTHER device plays, the
     // backend publishes its interpolated progress; if that device reports no duration (no usable
     // progress), the lyrics and their button stay out instead of showing a panel that cannot follow.
     readonly property bool lyricsReliable: !Player.remote || Player.durationMs > 0
     readonly property bool lyricsShown: Settings.showLyrics && !idle && lyricsReliable
-    // The text scrims glide to a new rect only while effects run and not during the entrance.
-    readonly property bool scrimGlide: effectsOn && !morphing && Theme.motion.slow > 0
+    // V5: right stage holds Letra / Cola tabs. In "lyrics" tab it follows `lyricsShown`; in
+    // "queue" tab it stays open unless the docked external QueuePanel (`queueOpen`) takes the column.
+    property string rightTab: "lyrics"
+    readonly property string effectiveRightTab: rightTab === "lyrics" && !lyricsReliable ? "queue" : rightTab
+    readonly property bool rightColumnShown: !idle && (rightTab === "queue" ? !queueOpen : lyricsShown)
+    function selectRightTab(tab) {
+        if (tab === "lyrics" && !lyricsReliable)
+            return
+        rightTab = tab
+        if (tab === "lyrics" && !Settings.showLyrics) {
+            Settings.showLyrics = true
+            lyricsToggled(true)
+        }
+    }
+    property string nextTrackTitle: ""
+    property string nextTrackArtist: ""
+    function refreshNextTrack() {
+        if (!Player.queue || Player.queue.count <= 0) {
+            nextTrackTitle = ""
+            nextTrackArtist = ""
+            return
+        }
+        const first = Player.queue.get(0)
+        nextTrackTitle = first && first.title ? String(first.title) : ""
+        nextTrackArtist = first && first.artist ? String(first.artist) : ""
+    }
+    Connections {
+        target: Player.queue
+        ignoreUnknownSignals: true
+        function onCountChanged() { root.refreshNextTrack() }
+        function onDataChanged() { root.refreshNextTrack() }
+        function onModelReset() { root.refreshNextTrack() }
+        function onRowsInserted() { root.refreshNextTrack() }
+        function onRowsRemoved() { root.refreshNextTrack() }
+        function onRowsMoved() { root.refreshNextTrack() }
+    }
+    // The text scrims glide to a new rect after the entrance.
+    readonly property bool scrimGlide: interactionOn && !morphing && Theme.motion.slow > 0
     // User 2026-10-10: with the background moving the text panels step aside (the moving art is
     // the point); they come back, fading, when the motion is turned off.
     readonly property bool backdropMoving: Settings.coverBlur && Theme.driftActive
@@ -77,12 +112,12 @@ FocusScope {
     property real lastQueueInset: 0
     function leftWidthFor(inset) {
         const w = width - inset
-        return lyricsShown ? Math.round(w * Theme.nowPlaying.leftColumnRatio) : w
+        return rightColumnShown ? Math.round(w * Theme.nowPlaying.leftColumnRatio) : w
     }
     onQueueInsetChanged: {
         const before = leftWidthFor(lastQueueInset), after = leftWidthFor(queueInset)
         lastQueueInset = queueInset
-        if (!built || !effectsOn || Theme.motion.slow <= 0 || before === after)
+        if (!built || !interactionOn || Theme.motion.slow <= 0 || before === after)
             return
         columnSlide.stop()
         columnShift.x += (before - after) / 2
@@ -132,7 +167,7 @@ FocusScope {
         const m = Theme.nowPlayingClicks.barMargin
         // The cover button counts even while it is off (T8): a click on the art never turns into
         // a background click.
-        const items = [closeButton, toolPill, seekBar, transport, volumeSlider, trackInfo.moreButton, idleAction, lyricsView, cover.artButton]
+        const items = [closeButton, toolPill, seekBar, transport, volumeSlider, nextUpPill, trackInfo.moreButton, idleAction, rightStage, cover.artButton]
         for (const item of items) {
             if (!item.visible)
                 continue
@@ -195,13 +230,21 @@ FocusScope {
     // (single-line texts), so nothing here loops.
     readonly property real slotRatio: circular || coverReactive ? Theme.nowPlaying.ringSlotRatio : 1
     readonly property real columnRoom: leftArea.height - 2 * Theme.space.lg
-    readonly property real controlsHeight: trackInfo.implicitHeight + seekBar.implicitHeight
-                                           + transport.implicitHeight + volumeSlider.implicitHeight
+    readonly property bool nextUpWanted: !idle && nextTrackTitle !== "" && !Player.djSpeaking
+    // V5: trackInfo's meta line follows `compact`, so its height is taken out here; measuring it
+    // made compact flip-flop forever (hang with a non-empty queue).
+    readonly property real baseControlsHeight: trackInfo.implicitHeight - (trackInfo.showMeta ? trackInfo.metaHeight : 0)
+                                               + seekBar.implicitHeight + transport.implicitHeight + volumeSlider.implicitHeight
+    readonly property real roomyExtras: trackInfo.metaHeight + (nextUpWanted ? Theme.v5.nextUpHeight + Theme.space.md : 0)
+    readonly property bool compact: columnRoom < baseControlsHeight + gaps(false) + Theme.size.coverMin * slotRatio
+    // Quality line and «Siguiente» pill only while the cover keeps most of its size (between coverMin and coverFloor).
+    readonly property bool roomy: !compact && columnRoom >= baseControlsHeight + roomyExtras + gaps(false)
+                                  + (Theme.size.coverMin + Theme.nowPlaying.coverFloor) / 2 * slotRatio
+    readonly property real controlsHeight: baseControlsHeight + (roomy ? roomyExtras : 0)
     function gaps(tight) {
         return (circular || coverReactive ? Theme.space.lg : tight ? Theme.space.md : Theme.space.xxl)
              + (tight ? Theme.space.sm : Theme.space.xl) + 2 * (tight ? Theme.space.sm : Theme.space.lg)
     }
-    readonly property bool compact: columnRoom < controlsHeight + gaps(false) + Theme.size.coverMin * slotRatio
     readonly property real coverSize: {
         const preferred = Math.max(Theme.size.coverMin, Math.min(Theme.size.coverMax, height * Theme.nowPlaying.coverHeightRatio))
         const fits = (columnRoom - controlsHeight - gaps(compact)) / slotRatio
@@ -234,7 +277,7 @@ FocusScope {
         // The bass (first bands), at the volume the user hears; only while the visualizer runs.
         pulse: {
             const b = Visualizer.bands
-            if (!Visualizer.running || !b || b.length < 4)
+            if (Theme.reduceMotion || !Visualizer.running || !b || b.length < 4)
                 return 0
             return (Math.max(0, b[0]) + Math.max(0, b[1]) + Math.max(0, b[2]) + Math.max(0, b[3])) / 4 * root.vizGain
         }
@@ -366,7 +409,13 @@ FocusScope {
         dark: Theme.dark
         onDevicesClicked: devicePicker.opened ? devicePicker.close() : devicePicker.open()
         onLyricsClicked: {
+            if (root.rightTab === "queue" && Settings.showLyrics) {
+                root.rightTab = "lyrics"
+                return
+            }
             Settings.showLyrics = !Settings.showLyrics
+            if (Settings.showLyrics)
+                root.rightTab = "lyrics"
             root.lyricsToggled(Settings.showLyrics)
         }
         onQueueClicked: root.queueRequested()
@@ -391,23 +440,23 @@ FocusScope {
     // old centre glides it to the new one (transform only). Retargets from where it is.
     // The binding settles once while the view is being built: only a real toggle slides.
     property bool built: false
-    onLyricsShownChanged: {
-        if (!built || !effectsOn || Theme.motion.slow <= 0)
+    onRightColumnShownChanged: {
+        if (!built || !interactionOn || Theme.motion.slow <= 0)
             return
         const full = contentWidth, narrow = Math.round(contentWidth * Theme.nowPlaying.leftColumnRatio)
         columnSlide.stop()
-        columnShift.x += lyricsShown ? (full - narrow) / 2 : (narrow - full) / 2
+        columnShift.x += rightColumnShown ? (full - narrow) / 2 : (narrow - full) / 2
         columnSlide.from = columnShift.x
-        // Making room for the lyrics it leaves quickly (easeOut), so the incoming lines never sit
+        // Making room for the right column it leaves quickly (easeOut), so the incoming lines never sit
         // on the cover; going back to the centre is a plain A→B move (easeInOut).
-        columnSlide.easing.bezierCurve = lyricsShown ? Theme.motion.easeOut : Theme.motion.easeInOut
+        columnSlide.easing.bezierCurve = rightColumnShown ? Theme.motion.easeOut : Theme.motion.easeInOut
         columnSlide.start()
     }
     Item {
         id: leftArea
         x: 0
         y: Theme.size.titleBar
-        width: root.lyricsShown ? Math.round(root.contentWidth * Theme.nowPlaying.leftColumnRatio) : root.contentWidth
+        width: root.rightColumnShown ? Math.round(root.contentWidth * Theme.nowPlaying.leftColumnRatio) : root.contentWidth
         height: root.height - y - root.bandReserve
         transform: Translate { id: columnShift }
         NumberAnimation {
@@ -417,7 +466,7 @@ FocusScope {
             to: 0
             duration: Theme.motion.slow
             easing.type: Easing.Bezier
-            easing.bezierCurve: Theme.motion.easeInOut   // set per direction in onLyricsShownChanged
+            easing.bezierCurve: Theme.motion.easeInOut   // set per direction in onRightColumnShownChanged
         }
 
         // v0.9.2: local scrim behind the title and controls (the veil alone is light so the art
@@ -426,11 +475,14 @@ FocusScope {
         RectangularShadow {
             objectName: "npControlsScrim"
             readonly property real pad: Theme.nowPlaying.scrimBlur / 2 + Theme.space.md
+            readonly property real bottomEdge: nextUpPill.visible
+                ? nextUpPill.y + nextUpPill.height
+                : volumeSlider.y + volumeSlider.height
             visible: !root.idle && Theme.cover.scrimOpacity > 0 && root.scrimShown > 0
             x: column.x - pad
             y: column.y + trackInfo.y - pad
             width: column.width + 2 * pad
-            height: volumeSlider.y + volumeSlider.height - trackInfo.y + 2 * pad
+            height: bottomEdge - trackInfo.y + 2 * pad
             radius: Theme.radius.xl
             blur: Theme.nowPlaying.scrimBlur
             color: Theme.cover.veil
@@ -555,7 +607,7 @@ FocusScope {
                     Accessible.name: text
                     scale: down ? Theme.feel.pressScale : 1
                     Behavior on scale {
-                        enabled: root.effectsOn
+                        enabled: root.interactionOn
                         ScaleAnimator { duration: idleAction.down ? Theme.motion.instant : Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
                     }
                     onClicked: root.closeRequested()
@@ -581,6 +633,7 @@ FocusScope {
             TrackInfo {
                 id: trackInfo
                 visible: !root.idle
+                showMeta: root.roomy
                 width: parent.width
                 opacity: root.riseIn(0)
                 transform: Translate { y: (1 - root.riseIn(0)) * Theme.motion.npControlsRise }
@@ -607,7 +660,7 @@ FocusScope {
                 // C5: only draw a moving wave while its existing clock runs; otherwise use a
                 // deliberate straight progress line (no extra clock for remote playback).
                 clock: Visualizer.bands
-                clockRunning: Visualizer.running
+                clockRunning: !Theme.reduceMotion && Visualizer.running
                 onSeekRequested: ms => Player.seek(ms)
             }
 
@@ -648,42 +701,98 @@ FocusScope {
                 canControl: Player.canControl
                 onVolumeRequested: v => Player.setVolume(v)
             }
+
+            Item { visible: nextUpPill.visible; width: 1; height: Theme.space.md }
+
+            T.AbstractButton {
+                id: nextUpPill
+                objectName: "npNextUp"
+                visible: root.roomy && root.nextUpWanted
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(parent.width, nextUpRow.implicitWidth + 2 * Theme.space.lg)
+                height: Theme.v5.nextUpHeight
+                hoverEnabled: true
+                focusPolicy: Qt.TabFocus
+                opacity: root.riseIn(3)
+                transform: Translate { y: (1 - root.riseIn(3)) * Theme.motion.npControlsRise }
+                text: qsTr("A continuación: %1, %2").arg(root.nextTrackTitle).arg(root.nextTrackArtist)
+                Accessible.role: Accessible.Button
+                Accessible.name: text
+                Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
+                Keys.onReturnPressed: clicked()
+                Keys.onEnterPressed: clicked()
+                scale: down ? Theme.feel.pressScaleWide : 1
+                Behavior on scale {
+                    enabled: root.interactionOn && Theme.motion.scale > 0
+                    ScaleAnimator { duration: Math.max(1, nextUpPill.down ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                }
+                onClicked: root.selectRightTab("queue")
+                background: Rectangle {
+                    radius: height / 2
+                    color: nextUpPill.hovered ? Theme.cover.pillHover : Theme.cover.pill
+                    border.width: nextUpPill.visualFocus ? Theme.stroke.focus : 0
+                    border.color: Theme.cover.ink
+                }
+                contentItem: Row {
+                    id: nextUpRow
+                    anchors.centerIn: parent
+                    spacing: Theme.space.xs
+                    IconImage {
+                        anchors.verticalCenter: parent.verticalCenter
+                        source: Qt.resolvedUrl("../icons/queue_music.svg")
+                        sourceSize: Qt.size(Theme.icon.sm, Theme.icon.sm)
+                        color: Theme.coverInkSecondary
+                    }
+                    Text {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(implicitWidth, nextUpPill.width - Theme.icon.sm - 2 * Theme.space.lg - Theme.space.xs)
+                        text: root.nextTrackArtist !== ""
+                              ? qsTr("Siguiente · %1 — %2").arg(root.nextTrackTitle).arg(root.nextTrackArtist)
+                              : qsTr("Siguiente · %1").arg(root.nextTrackTitle)
+                        color: Theme.cover.ink
+                        font.family: Theme.family
+                        font.pixelSize: Theme.type.caption
+                        font.weight: Theme.type.semibold
+                        elide: Text.ElideRight
+                    }
+                }
+            }
         }
     }
 
-    // ------------------------------------------------------------ lyrics column
+    // ------------------------------------------------------------ right stage (Letra / Cola)
     // Shown: fades in while sliding lyricsShift px from the right (base, easeOut). Hidden: the
     // reverse, shorter (fast, easeIn). Stays visible only until the fade-out ends.
-    // v0.9.2: the lyrics' scrim (see npControlsScrim), fading with the lyrics column.
     RectangularShadow {
         objectName: "npLyricsScrim"
         readonly property real pad: Theme.nowPlaying.scrimBlur / 2
-        visible: lyricsView.visible && Theme.cover.scrimOpacity > 0 && root.scrimShown > 0
-        x: lyricsView.x - pad
-        y: lyricsView.y - pad
-        width: lyricsView.width + 2 * pad
-        height: lyricsView.height + 2 * pad
+        visible: rightStage.visible && Theme.cover.scrimOpacity > 0 && root.scrimShown > 0
+        x: rightStage.x - pad
+        y: rightStage.y - pad
+        width: rightStage.width + 2 * pad
+        height: rightStage.height + 2 * pad
         radius: Theme.radius.xl
         blur: Theme.nowPlaying.scrimBlur
         color: Theme.cover.veil
-        opacity: Theme.cover.scrimOpacity * lyricsView.opacity * root.scrimShown
-        // Opening/closing the queue or the lyrics resizes what it sits behind: the panel glides
-        // to its new rect (like the column slide) instead of jumping. A leaf quad with no
-        // children, so animating its rect relayouts nothing else.
+        opacity: Theme.cover.scrimOpacity * rightStage.opacity * root.scrimShown
         Behavior on x { enabled: root.scrimGlide; NumberAnimation { duration: Theme.motion.slow; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut } }
         Behavior on y { enabled: root.scrimGlide; NumberAnimation { duration: Theme.motion.slow; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut } }
         Behavior on width { enabled: root.scrimGlide; NumberAnimation { duration: Theme.motion.slow; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut } }
         Behavior on height { enabled: root.scrimGlide; NumberAnimation { duration: Theme.motion.slow; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut } }
     }
-    LyricsView {
-        id: lyricsView
-        opacity: root.lyricsShown ? 1 : 0
+    Item {
+        id: rightStage
+        objectName: "npRightStage"
+        opacity: root.rightColumnShown ? 1 : 0
         visible: opacity > 0
-        enabled: root.lyricsShown
-        // Direction comes from the Behavior's own targetValue (set before it animates).
+        enabled: root.rightColumnShown
+        x: Math.round(root.contentWidth * Theme.nowPlaying.lyricsStartRatio)
+        y: Theme.size.titleBar + Theme.space.xl
+        width: root.contentWidth - x - Theme.space.xxxl
+        height: root.height - y - Theme.space.xxxl - root.bandReserve
         Behavior on opacity {
             id: lyricsFade
-            enabled: root.effectsOn
+            enabled: root.interactionOn
             NumberAnimation {
                 duration: lyricsFade.targetValue > 0 ? Theme.motion.base : Theme.motion.fast
                 easing.type: Easing.Bezier
@@ -691,10 +800,10 @@ FocusScope {
             }
         }
         transform: Translate {
-            x: root.lyricsShown ? 0 : Theme.feel.lyricsShift
+            x: root.rightColumnShown ? 0 : Theme.feel.lyricsShift
             Behavior on x {
                 id: lyricsSlide
-                enabled: root.effectsOn
+                enabled: root.interactionOn
                 NumberAnimation {
                     duration: lyricsSlide.targetValue === 0 ? Theme.motion.base : Theme.motion.fast
                     easing.type: Easing.Bezier
@@ -702,24 +811,81 @@ FocusScope {
                 }
             }
         }
-        x: Math.round(root.contentWidth * Theme.nowPlaying.lyricsStartRatio)
-        y: Theme.size.titleBar + Theme.space.xxxl
-        width: root.contentWidth - x - Theme.space.xxxl
-        height: root.height - y - Theme.space.xxxl - root.bandReserve
-        model: root.unloading ? null : Lyrics.model
-        // S1-NP: lines rise in one after another (LyricsView staggers them).
-        intro: root.presence >= 1 ? 1 : Morph.seg(root.presence, Theme.motion.npWinLyrics)
-        activeIndex: Lyrics.activeIndex
-        status: Lyrics.status
-        playing: Player.isPlaying
-        trackKey: Player.trackUri
-        plainText: Lyrics.plainText
-        onSeekRequested: ms => Player.seek(ms)
+
+        StageTabs {
+            id: stageTabs
+            x: Theme.space.sm
+            width: Math.min(parent.width - 2 * Theme.space.sm, Theme.v5.tabBarWidth)
+            currentTab: root.effectiveRightTab
+            lyricsAvailable: root.lyricsReliable
+            queueCount: Player.queue ? Player.queue.count : 0
+            opacity: root.enterStep(Theme.motion.npWinLyrics, Theme.motion.npEase)
+            onTabSelected: tab => root.selectRightTab(tab)
+        }
+
+        Item {
+            id: stageViewport
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: stageTabs.bottom
+            anchors.topMargin: Theme.space.md
+            anchors.bottom: parent.bottom
+
+            LyricsView {
+                id: lyricsView
+                objectName: "npLyricsView"
+                readonly property bool tabShown: root.effectiveRightTab === "lyrics"
+                anchors.fill: parent
+                opacity: tabShown ? 1 : 0
+                visible: opacity > 0
+                enabled: tabShown && root.rightColumnShown
+                Behavior on opacity {
+                    enabled: root.interactionOn && Theme.motion.scale > 0
+                    OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                }
+                transform: Translate {
+                    x: lyricsView.tabShown ? 0 : -Theme.v5.tabSwapShift
+                    Behavior on x {
+                        enabled: root.interactionOn && Theme.motion.scale > 0
+                        NumberAnimation { duration: Math.max(1, Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                    }
+                }
+                model: root.unloading ? null : Lyrics.model
+                intro: root.presence >= 1 ? 1 : Morph.seg(root.presence, Theme.motion.npWinLyrics)
+                activeIndex: Lyrics.activeIndex
+                status: Lyrics.status
+                playing: Player.isPlaying
+                trackKey: Player.trackUri
+                plainText: Lyrics.plainText
+                onSeekRequested: ms => Player.seek(ms)
+            }
+
+            StageQueueView {
+                id: stageQueue
+                readonly property bool tabShown: root.effectiveRightTab === "queue"
+                anchors.fill: parent
+                opacity: tabShown ? 1 : 0
+                visible: opacity > 0
+                enabled: tabShown && root.rightColumnShown
+                unloading: root.unloading
+                Behavior on opacity {
+                    enabled: root.interactionOn && Theme.motion.scale > 0
+                    OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                }
+                transform: Translate {
+                    x: stageQueue.tabShown ? 0 : Theme.v5.tabSwapShift
+                    Behavior on x {
+                        enabled: root.interactionOn && Theme.motion.scale > 0
+                        NumberAnimation { duration: Math.max(1, Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                    }
+                }
+            }
+        }
     }
     // SF2: where the lyrics come from (Spotify's own, or the LRCLIB fallback).
     Text {
-        visible: lyricsView.visible && Lyrics.source !== "" && (Lyrics.status === "synced" || Lyrics.status === "plain")
-        opacity: lyricsView.opacity * root.enterStep(Theme.motion.npWinLyrics, Theme.motion.npEase)
+        visible: rightStage.visible && lyricsView.visible && Lyrics.source !== "" && (Lyrics.status === "synced" || Lyrics.status === "plain")
+        opacity: rightStage.opacity * lyricsView.opacity * root.enterStep(Theme.motion.npWinLyrics, Theme.motion.npEase)
         x: Math.round(root.contentWidth * Theme.nowPlaying.lyricsStartRatio) + Theme.space.lg
         y: root.height - Theme.space.xxxl - root.bandReserve + Theme.space.sm
         text: Lyrics.source === "spotify" ? qsTr("Letras de Spotify") : qsTr("Letras de LRCLIB")

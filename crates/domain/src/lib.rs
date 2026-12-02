@@ -667,7 +667,15 @@ pub struct PlaybackSettings {
     pub mix_seconds: u32,
     /// Mezclar siempre las canciones consecutivas en el motor local (requiere gapless).
     pub mix_auto: bool,
+    /// Voz del DJ: `"auto"` (la que manda Spotify) o una de [`DJ_VOICES`].
+    pub dj_voice: String,
+    pub mascot_enabled: bool,
+    pub color_theme: String,
 }
+/// Voces de DJ que `client-tts` aceptó en la prueba `dj_voice_probe` (id = `TtsVoice`, nombre
+/// visible). `VOICE1` es la que manda Spotify hoy. Probadas 1-50, 55-100 (de 10 en 10), 101, 150 y
+/// 200 (02-12-2026): solo estas cuatro responden.
+pub const DJ_VOICES: [(&str, &str); 4] = [("1", "Voz 1"), ("33", "Voz 33"), ("35", "Voz 35"), ("40", "Voz 40")];
 impl Default for PlaybackSettings {
     fn default() -> Self {
         Self {
@@ -682,6 +690,9 @@ impl Default for PlaybackSettings {
             output_buffer_ms: 100,
             mix_seconds: MixConfig::DEFAULT_SECONDS,
             mix_auto: false,
+            dj_voice: "auto".into(),
+            mascot_enabled: false,
+            color_theme: "velo".into(),
         }
     }
 }
@@ -1051,6 +1062,19 @@ impl Settings {
             .playback
             .mix_seconds
             .clamp(MixConfig::MIN_SECONDS, MixConfig::MAX_SECONDS);
+        if self.playback.dj_voice != "auto"
+            && !DJ_VOICES.iter().any(|(id, _)| *id == self.playback.dj_voice)
+        {
+            self.playback.dj_voice = "auto".into();
+        }
+        let color_theme = &self.playback.color_theme;
+        if !(1..=32).contains(&color_theme.len())
+            || !color_theme
+                .bytes()
+                .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'))
+        {
+            self.playback.color_theme = "velo".into();
+        }
         self.appearance.ui_zoom = ui_zoom(self.appearance.ui_zoom);
         if !["off", "bars", "wave"].contains(&self.visualizer.player_bar_mode.as_str()) {
             self.visualizer.player_bar_mode = "off".into();

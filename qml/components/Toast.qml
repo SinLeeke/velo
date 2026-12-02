@@ -36,6 +36,7 @@ Item {
         dismissing = false
         kind = severity === "notice" ? "notice" : "error"
         message = text; shown = true
+        if (message !== "" && windowVisible) Accessible.announce(message)
         // A second notice while one is on screen only swaps the text: no second entrance.
         if (!alreadyUp) {
             card.opacity = 0; card.y = -card.height - root.y
@@ -70,6 +71,18 @@ Item {
     Item {
         id: card
         width: root.width; height: Math.max(body.height, actionButton.visible ? actionButton.height : 0) + 2 * Theme.space.md
+        // P5b: swipe sideways past Theme.p5b.swipe to dismiss; short of it, it springs back.
+        x: swipe.active ? swipe.translation.x : 0
+        Behavior on x { enabled: !swipe.active && Theme.p5b.move; SpringAnimation { spring: 4; damping: 0.35 } }
+        DragHandler {
+            id: swipe
+            objectName: "toastSwipe"
+            target: null
+            yAxis.enabled: false
+            property real dx: 0   // translation is already reset when active turns false
+            onTranslationChanged: if (active) dx = translation.x
+            onActiveChanged: { if (!active && Math.abs(dx) > Theme.p5b.swipe) root.dismiss(); if (!active) dx = 0 }
+        }
         RectangularShadow {
             anchors.fill: face; radius: face.radius
             offset.y: Theme.elevation.popover.offsetY
@@ -136,7 +149,7 @@ Item {
         id: deadline
         interval: root.actionText !== "" ? Theme.toast.actionTimeout : Theme.toast.timeout
         repeat: false
-        running: root.armed && root.shown && root.windowVisible && Backend.Player.isPlaying && !root.held
+        running: root.armed && root.shown && root.windowVisible && Backend.Player.isPlaying && !root.held  // paused: the message waits (R1)
         onTriggered: root.dismiss()
     }
 }

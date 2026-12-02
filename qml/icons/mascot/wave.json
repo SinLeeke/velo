@@ -1,0 +1,14 @@
+{
+  "image": "wave.png",
+  "frames": 8,
+  "frameSize": [
+    48,
+    48
+  ],
+  "fps": 8,
+  "loop": false,
+  "pivot": [
+    24,
+    46
+  ]
+}

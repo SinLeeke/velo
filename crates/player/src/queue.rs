@@ -288,7 +288,7 @@ pub fn playable(uri: &str) -> bool {
 }
 
 /// Alinea una respuesta atrasada con la pista autoritativa de Velo/Connect. Solo consume
-/// el prefijo hasta la primera ocurrencia actual si el servidor aún reproduce otra pista.
+/// el prefijo si la pista actual tiene una única ocurrencia en esa respuesta.
 /// Si ya coincide, una URI igual en «A continuación» es un duplicado legítimo.
 /// None: la respuesta no permite reconstruir la cola actual; nunca publicar la cola vieja.
 pub fn align_upcoming(
@@ -299,7 +299,12 @@ pub fn align_upcoming(
     if server_current == Some(current) {
         return Some(tracks);
     }
-    let consumed = tracks.iter().position(|t| t.uri == current)? + 1;
+    let mut anchors = tracks.iter().enumerate().filter(|(_, t)| t.uri == current);
+    let (anchor, _) = anchors.next()?;
+    if anchors.next().is_some() {
+        return None;
+    }
+    let consumed = anchor + 1;
     tracks.drain(..consumed);
     Some(tracks)
 }
@@ -730,12 +735,9 @@ mod tests {
     }
 
     #[test]
-    fn d3_lagging_queue_consumes_only_the_played_occurrence() {
+    fn d3_lagging_queue_requires_an_unambiguous_occurrence() {
         let rows = || ["b", "b", "c", "b"].map(track).to_vec();
-        assert_eq!(
-            align_upcoming("b", Some("a"), rows()),
-            Some(["b", "c", "b"].map(track).to_vec())
-        );
+        assert_eq!(align_upcoming("b", Some("a"), rows()), None);
         assert_eq!(align_upcoming("b", Some("b"), rows()), Some(rows()));
         assert_eq!(
             align_upcoming("c", Some("a"), rows()),
@@ -1020,3 +1022,31 @@ mod tests {
 }
 #[path = "connect_snapshot.rs"]
 pub mod connect_snapshot;
+
+#[cfg(test)]
+mod d1_tests {
+    use super::*;
+
+    #[test]
+    fn d1_stale_queue_with_two_possible_anchors_is_rejected() {
+        let tracks = ["same-song", "already-played", "same-song", "next"]
+            .map(|id| Track {
+                id: Some(id.into()),
+                uri: format!("spotify:track:{id}"),
+                title: id.into(),
+                artists: vec![],
+                album: String::new(),
+                album_id: None,
+                duration_ms: 1000,
+                explicit: false,
+                images: vec![],
+                added_at: None,
+            })
+            .to_vec();
+
+        assert!(
+            align_upcoming("spotify:track:same-song", Some("spotify:track:old"), tracks).is_none(),
+            "Una respuesta atrasada con dos anclas posibles puede volver a mostrar canciones consumidas"
+        );
+    }
+}

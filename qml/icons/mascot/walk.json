@@ -1,0 +1,14 @@
+{
+  "image": "walk.png",
+  "frames": 8,
+  "frameSize": [
+    48,
+    48
+  ],
+  "fps": 10,
+  "loop": true,
+  "pivot": [
+    24,
+    46
+  ]
+}

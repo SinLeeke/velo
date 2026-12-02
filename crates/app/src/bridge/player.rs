@@ -91,6 +91,47 @@ pub mod ffi {
         #[qsignal]
         fn queue_saved(self: Pin<&mut Player>, playlist_id: &QString, name: &QString);
 
+        #[qsignal]
+        fn transitions_changed(self: Pin<&mut Player>, playlist_id: &QString);
+        #[qsignal]
+        fn analysis_ready(self: Pin<&mut Player>, uri: &QString);
+        #[qinvokable]
+        fn analysis_json(self: &Player, uri: &QString) -> QString;
+
+        #[qinvokable]
+        fn transition_json(
+            self: &Player,
+            playlist_id: &QString,
+            uri_a: &QString,
+            uri_b: &QString,
+        ) -> QString;
+        #[qinvokable]
+        fn set_transition_json(
+            self: Pin<&mut Player>,
+            playlist_id: &QString,
+            uri_a: &QString,
+            uri_b: &QString,
+            recipe_json: &QString,
+        );
+        #[qinvokable]
+        fn set_transition(
+            self: Pin<&mut Player>,
+            playlist_id: &QString,
+            uri_a: &QString,
+            uri_b: &QString,
+            mode: &QString,
+            duration_ms: i32,
+            start_b_ms: i32,
+            curve: &QString,
+        );
+        #[qinvokable]
+        fn clear_transition(
+            self: Pin<&mut Player>,
+            playlist_id: &QString,
+            uri_a: &QString,
+            uri_b: &QString,
+        );
+
         #[qinvokable]
         fn play_pause(self: &Player);
         #[qinvokable]
@@ -591,6 +632,7 @@ impl ffi::Player {
     fn apply_ui(self: Pin<&mut Self>, op: PlayerUi) {
         match op {
             PlayerUi::RefreshPlaylists => core().library.refresh_playlists(),
+            PlayerUi::AnalysisReady(uri) => self.analysis_ready(&QString::from(uri)),
             PlayerUi::QueueSaved { playlist_id, name } => {
                 self.queue_saved(
                     &QString::from(playlist_id.as_str()),
@@ -608,6 +650,77 @@ impl ffi::Player {
                 }
                 self.devices_refreshed(&QString::from(error));
             }
+        }
+    }
+
+    pub fn analysis_json(&self, uri: &QString) -> QString {
+        QString::from(core().player.analysis_json(uri.to_string()))
+    }
+
+    pub fn transition_json(&self, playlist_id: &QString, uri_a: &QString, uri_b: &QString) -> QString {
+        let json = core().player.transition_json(
+            &playlist_id.to_string(),
+            &uri_a.to_string(),
+            &uri_b.to_string(),
+        );
+        QString::from(json.as_str())
+    }
+
+    pub fn set_transition_json(
+        self: Pin<&mut Self>,
+        playlist_id: &QString,
+        uri_a: &QString,
+        uri_b: &QString,
+        recipe_json: &QString,
+    ) {
+        let transition = velo_services::transitions::Transition::from_json(&recipe_json.to_string());
+        if core().player.save_transition(
+            &playlist_id.to_string(),
+            &uri_a.to_string(),
+            &uri_b.to_string(),
+            transition,
+        ) {
+            self.transitions_changed(playlist_id);
+        }
+    }
+
+    pub fn set_transition(
+        self: Pin<&mut Self>,
+        playlist_id: &QString,
+        uri_a: &QString,
+        uri_b: &QString,
+        mode: &QString,
+        duration_ms: i32,
+        start_b_ms: i32,
+        curve: &QString,
+    ) {
+        let transition = velo_services::transitions::Transition::from_input(
+            &mode.to_string(),
+            duration_ms,
+            start_b_ms,
+            &curve.to_string(),
+        );
+        if core().player.save_transition(
+            &playlist_id.to_string(),
+            &uri_a.to_string(),
+            &uri_b.to_string(),
+            transition,
+        ) {
+            self.transitions_changed(playlist_id);
+        }
+    }
+
+    pub fn clear_transition(
+        self: Pin<&mut Self>,
+        playlist_id: &QString,
+        uri_a: &QString,
+        uri_b: &QString,
+    ) {
+        if core().player.save_transition(
+            &playlist_id.to_string(), &uri_a.to_string(), &uri_b.to_string(),
+            Ok(velo_services::transitions::Transition::Auto),
+        ) {
+            self.transitions_changed(playlist_id);
         }
     }
 

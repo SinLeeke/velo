@@ -14,11 +14,34 @@ use super::{Bus, Env};
 use crate::bridge::source::SourceState;
 use crate::bridge::source::{activate_device, retry_device_action};
 use tokio::task::AbortHandle;
+use velo_player::{Engine, LoadTarget, discover::Discover, dj_request, session_api::catalog};
 
 /// Tracks queued by "Añadir a la cola" on an album or playlist (one Web API call each).
 const CONTEXT_QUEUE_MAX: usize = 50;
 /// `sleep_minutes` value meaning "at the end of this song".
 pub const SLEEP_END_OF_TRACK: i32 = -1;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DjRequestState {
+    #[default]
+    Idle,
+    Searching,
+    Playing,
+    NoResults,
+    Error,
+}
+
+impl DjRequestState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Idle => "",
+            Self::Searching => "buscando",
+            Self::Playing => "sonando",
+            Self::NoResults => "sin_resultados",
+            Self::Error => "error",
+        }
+    }
+}
 
 pub enum ActionsUi {
     /// Answer to `inspect_saved`: `None` while Spotify has not answered (or failed).
@@ -44,6 +67,11 @@ pub enum ActionsUi {
     },
     /// Créditos parciales de la URI solicitada; JSON documentado en CONTRATO.
     Credits { uri: String, json: String },
+    DjRequest {
+        generation: u64,
+        state: DjRequestState,
+        label: String,
+    },
 }
 
 pub struct ActionsCtl {
@@ -55,6 +83,7 @@ pub struct ActionsCtl {
     inspection: Mutex<Inspection>,
     credits_generation: AtomicU64,
     dj_busy: AtomicBool,
+    dj_request: Mutex<DjRequestTask>,
 }
 
 /// `spotify:track:ID` → ("track", "ID").
@@ -83,6 +112,7 @@ impl ActionsCtl {
             inspection: Mutex::new(Inspection::default()),
             credits_generation: AtomicU64::new(0),
             dj_busy: AtomicBool::new(false),
+            dj_request: Mutex::new(DjRequestTask::default()),
         })
     }
 
@@ -163,6 +193,182 @@ impl ActionsCtl {
         });
     }
 
+    pub fn dj_request(self: &Arc<Self>, text: String) {
+        let mut request = self.dj_request.lock().unwrap_or_else(|e| e.into_inner());
+        let generation = request.begin();
+        self.ui.send(ActionsUi::DjRequest {
+            generation,
+            state: request.state,
+            label: String::new(),
+        });
+        let Some(query) = dj_request::validate(&text).map(str::to_owned) else {
+            self.finish_dj_request(
+                &mut request,
+                generation,
+                DjRequestState::Error,
+                String::new(),
+                Some("Escribe un pedido de 1 a 120 caracteres, sin caracteres de control.".into()),
+            );
+            return;
+        };
+        let playback = self.player.begin_playback();
+        let this = self.clone();
+        request.running = Some(
+            self.env
+                .rt
+                .spawn(async move { this.run_dj_request(query, generation, playback).await })
+                .abort_handle(),
+        );
+    }
+
+    pub fn dj_request_current(&self, generation: u64) -> bool {
+        self.dj_request
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .generation
+            == generation
+    }
+
+    async fn run_dj_request(&self, query: String, generation: u64, playback: u64) {
+        let result = self.prepare_dj_request(&query).await;
+        let (engine, first_uri, previous_occurrence, announcement) = {
+            let mut request = self.dj_request.lock().unwrap_or_else(|e| e.into_inner());
+            if request.generation != generation {
+                return;
+            }
+            let (engine, plan) = match result {
+                Ok(Some(prepared)) => prepared,
+                result => {
+                    let (state, message) = match result {
+                        Err(message) => (DjRequestState::Error, Some(message)),
+                        _ => (DjRequestState::NoResults, None),
+                    };
+                    self.finish_dj_request(&mut request, generation, state, String::new(), message);
+                    return;
+                }
+            };
+            if !self.dj_request_playback_current(&engine, playback) {
+                self.finish_dj_request(
+                    &mut request,
+                    generation,
+                    DjRequestState::Idle,
+                    String::new(),
+                    None,
+                );
+                return;
+            }
+            let first_uri = plan.uris[0].clone();
+            let previous_occurrence = engine.state().borrow().occurrence;
+            self.env.audio.set_chosen_device(None);
+            if let Err(error) = engine.load(LoadTarget::Tracks {
+                uris: plan.uris,
+                index: 0,
+                shuffle: false,
+            }) {
+                self.finish_dj_request(
+                    &mut request,
+                    generation,
+                    DjRequestState::Error,
+                    String::new(),
+                    Some(super::audio::audio_message(&error)),
+                );
+                return;
+            }
+            self.finish_dj_request(
+                &mut request,
+                generation,
+                DjRequestState::Playing,
+                plan.label,
+                None,
+            );
+            (engine, first_uri, previous_occurrence, plan.announcement)
+        };
+
+        let Some(phrase) = announcement else { return };
+        let Ok(Ok(clip)) = tokio::time::timeout(
+            Duration::from_secs(8),
+            velo_player::dj::fetch_phrase_voice(engine.session(), &phrase),
+        )
+        .await
+        else {
+            return;
+        };
+        let first_is_playing = |state: &velo_player::EngineState| {
+            state.occurrence != previous_occurrence
+                && state.active
+                && state.playing
+                && state.loading.is_none()
+                && state
+                    .track
+                    .as_ref()
+                    .is_some_and(|track| track.uri == first_uri)
+        };
+        let mut state = engine.state();
+        if !matches!(
+            tokio::time::timeout(Duration::from_secs(3), state.wait_for(first_is_playing)).await,
+            Ok(Ok(_))
+        ) {
+            return;
+        }
+        let request = self.dj_request.lock().unwrap_or_else(|e| e.into_inner());
+        if request.generation == generation
+            && self.dj_request_playback_current(&engine, playback)
+            && first_is_playing(&state.borrow())
+        {
+            engine.dj_announce(clip);
+        }
+    }
+
+    async fn prepare_dj_request(
+        &self,
+        query: &str,
+    ) -> std::result::Result<Option<(Arc<Engine>, DjRequestPlan)>, String> {
+        let account = self.env.account.snapshot();
+        if !account.signed_in {
+            return Err(super::user_message(&VeloError::NotAuthenticated));
+        }
+        if !account.is_premium {
+            return Err(super::user_message(&VeloError::PremiumRequired));
+        }
+        if !self.env.audio.ensure_ready().await {
+            return Err("Activa la reproducción en Velo para pedirle música al DJ.".into());
+        }
+        let engine = self.env.audio.engine().ok_or_else(|| {
+            "La sesión de audio cambió. Vuelve a pedirle música al DJ.".to_owned()
+        })?;
+        let result = plan_dj_request(&engine, query).await?;
+        Ok(result.map(|plan| (engine, plan)))
+    }
+
+    fn dj_request_playback_current(&self, engine: &Arc<Engine>, playback: u64) -> bool {
+        self.player.playback_current(playback)
+            && self
+                .env
+                .audio
+                .engine()
+                .is_some_and(|active| Arc::ptr_eq(&active, engine))
+    }
+
+    fn finish_dj_request(
+        &self,
+        request: &mut DjRequestTask,
+        generation: u64,
+        state: DjRequestState,
+        label: String,
+        error: Option<String>,
+    ) {
+        if request.finish(generation, state) {
+            self.ui.send(ActionsUi::DjRequest {
+                generation,
+                state,
+                label,
+            });
+            if let Some(message) = error {
+                let _ = self.env.errors.send(message);
+            }
+        }
+    }
+
     pub fn dj_next_segment(self: &Arc<Self>) {
         let this = self.clone();
         self.env.rt.spawn(async move {
@@ -200,7 +406,7 @@ impl ActionsCtl {
                         .any(|d| d.id.as_deref() == Some(&device_id) && d.is_active)
                 {
                     return Err(VeloError::Other(
-                        "Selecciona primero un dispositivo oficial activo para DJ Livi.".into(),
+                        "Selecciona primero un dispositivo oficial activo para el DJ.".into(),
                     ));
                 }
                 if !this
@@ -217,7 +423,7 @@ impl ActionsCtl {
                     .await
                     .map_err(|_| {
                         VeloError::Other(
-                            "Spotify no aceptó el arranque experimental de DJ Livi.".into(),
+                            "Spotify no aceptó el arranque experimental del DJ.".into(),
                         )
                     })
             }
@@ -560,6 +766,174 @@ fn sleep_identity(state: &SourceState) -> Option<(String, String, bool)> {
     });
     Some((uri, state.device_name.clone(), state.own_engine))
 }
+
+fn dj_request_seed<'a>(query: &str, results: &'a velo_domain::SearchResults) -> Option<&'a str> {
+    use super::tracklist::fold;
+
+    let query = fold(query);
+    results
+        .artists
+        .items
+        .iter()
+        .find(|artist| fold(&artist.name) == query)
+        .map(|artist| artist.uri.as_str())
+        .or_else(|| results.tracks.items.first().map(|track| track.uri.as_str()))
+}
+
+struct DjRequestPlan {
+    uris: Vec<String>,
+    label: String,
+    announcement: Option<String>,
+}
+
+async fn plan_dj_request(
+    engine: &Engine,
+    query: &str,
+) -> std::result::Result<Option<DjRequestPlan>, String> {
+    let results = catalog::search(engine.session(), query, 0, 10)
+        .await
+        .map_err(|_| "No se pudo buscar el pedido en Spotify.".to_owned())?;
+    let Some(seed) = dj_request_seed(query, &results) else {
+        return Ok(None);
+    };
+    let artist = results
+        .artists
+        .items
+        .iter()
+        .find(|artist| artist.uri == seed);
+    let track = if let Some(artist) = artist {
+        results.tracks.items.iter().find(|track| {
+            track
+                .artists
+                .iter()
+                .any(|credit| credit.id.as_deref() == Some(artist.id.as_str()))
+        })
+    } else {
+        results.tracks.items.first()
+    };
+    let station = match Discover::new(engine, &[]).radio(seed).await {
+        Ok(station) => station.tracks,
+        Err(velo_player::discover::DiscoverError::Empty) => Vec::new(),
+        Err(_) => return Err("Spotify no pudo preparar la radio para este pedido.".into()),
+    };
+    let uris = dj_request::track_list(track.map(|track| track.uri.as_str()), station);
+    let Some(first) = uris.first() else {
+        return Ok(None);
+    };
+    let details = match track {
+        Some(track) => Some((track.title.clone(), track.artist_line())),
+        None => dj_request::track_details(engine.session(), first).await,
+    };
+    let (label, announcement) = match details {
+        Some((title, artist)) => {
+            let phrase = dj_request::announcement(query, &title, &artist);
+            let label = if artist.is_empty() {
+                title
+            } else {
+                format!("{title} · {artist}")
+            };
+            (label, Some(phrase))
+        }
+        None => (
+            artist.map_or_else(|| query.to_owned(), |artist| artist.name.clone()),
+            None,
+        ),
+    };
+    Ok(Some(DjRequestPlan {
+        uris,
+        label,
+        announcement,
+    }))
+}
+
+#[derive(Default)]
+struct DjRequestTask {
+    generation: u64,
+    state: DjRequestState,
+    running: Option<AbortHandle>,
+}
+
+impl DjRequestTask {
+    fn begin(&mut self) -> u64 {
+        if let Some(task) = self.running.take() {
+            task.abort();
+        }
+        self.generation = self.generation.wrapping_add(1);
+        self.state = DjRequestState::Searching;
+        self.generation
+    }
+
+    fn finish(&mut self, generation: u64, state: DjRequestState) -> bool {
+        if self.generation != generation || self.state != DjRequestState::Searching {
+            return false;
+        }
+        self.state = state;
+        true
+    }
+}
+
+#[cfg(test)]
+mod dj_request_tests {
+    use super::*;
+    use velo_domain::{Artist, SearchResults};
+
+    #[test]
+    fn dj_request_prefers_an_exact_artist_and_otherwise_the_first_song() {
+        let track = |uri: &str| Track {
+            id: None,
+            uri: uri.into(),
+            title: "Tema".into(),
+            artists: vec![],
+            album: String::new(),
+            album_id: None,
+            duration_ms: 1000,
+            explicit: false,
+            images: vec![],
+            added_at: None,
+        };
+        let mut results = SearchResults::default();
+        results.tracks.items = vec![track("spotify:track:first"), track("spotify:track:second")];
+        results.artists.items.push(Artist {
+            id: "artist".into(),
+            uri: "spotify:artist:artist".into(),
+            name: "Beyoncé".into(),
+            images: vec![],
+            genres: vec![],
+            followers: None,
+        });
+        assert_eq!(
+            dj_request_seed("BEYONCE", &results),
+            Some("spotify:artist:artist")
+        );
+        assert_eq!(
+            dj_request_seed("Beyoncé en vivo", &results),
+            Some("spotify:track:first")
+        );
+        assert_eq!(dj_request_seed("otro", &SearchResults::default()), None);
+    }
+
+    #[test]
+    fn dj_request_only_finishes_the_latest_pending_request() {
+        let mut pending = DjRequestTask::default();
+        assert_eq!(pending.state.as_str(), "");
+        let first = pending.begin();
+        assert_eq!(pending.state.as_str(), "buscando");
+        let second = pending.begin();
+        assert_ne!(first, second);
+        assert!(!pending.finish(first, DjRequestState::Error));
+        assert_eq!(pending.state.as_str(), "buscando");
+        assert!(pending.finish(second, DjRequestState::Playing));
+        assert_eq!(pending.state.as_str(), "sonando");
+        assert!(!pending.finish(second, DjRequestState::Error));
+        let third = pending.begin();
+        assert!(pending.finish(third, DjRequestState::NoResults));
+        assert_eq!(pending.state.as_str(), "sin_resultados");
+        let fourth = pending.begin();
+        assert!(pending.finish(fourth, DjRequestState::Error));
+        assert_eq!(pending.state.as_str(), "error");
+    }
+}
+
 fn track_deadline(state: &SourceState, now: Instant) -> Option<Instant> {
     if !state.is_playing {
         return None;
@@ -662,7 +1036,7 @@ mod tests {
             actions.dj_next_segment();
             assert_eq!(
                 errors.recv().await.unwrap(),
-                "DJ Livi no está sonando en Velo."
+                "El DJ no está sonando en Velo."
             );
             env.account.view.send_modify(|v| {
                 v.signed_in = true;

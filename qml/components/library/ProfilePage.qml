@@ -1,4 +1,5 @@
 import QtQuick
+import "../motion"
 import QtQuick.Controls.Basic
 import Velo.Backend as Backend
 import "../../theme"
@@ -28,12 +29,17 @@ Item {
         function onError(message) { if (page.visible && page.status === "loading") page.failure = message }
     }
 
+    // P5b: the counts roll up once when the profile arrives (instant with motion off).
+    property real listsShown: ready ? Math.max(0, Backend.Library.profilePlaylistCount) : 0
+    property real followersShown: ready ? Math.max(0, Backend.Library.profileFollowers) : 0
+    Behavior on listsShown { enabled: Theme.p5b.move; NumberAnimation { duration: Theme.motion.slow * 2; easing.type: Easing.OutCubic } }
+    Behavior on followersShown { enabled: Theme.p5b.move; NumberAnimation { duration: Theme.motion.slow * 2; easing.type: Easing.OutCubic } }
     function summaryText() {
         const parts = []
-        const lists = Backend.Library.profilePlaylistCount
+        const lists = Backend.Library.profilePlaylistCount < 0 ? -1 : Math.round(page.listsShown)
         if (lists >= 0)
             parts.push(lists === 1 ? qsTr("1 playlist pública") : qsTr("%1 playlists públicas").arg(Number(lists).toLocaleString(Qt.locale(), "f", 0)))
-        const followers = Backend.Library.profileFollowers
+        const followers = Backend.Library.profileFollowers < 0 ? -1 : Math.round(page.followersShown)
         if (followers >= 0)
             parts.push(followers === 1 ? qsTr("1 seguidor") : qsTr("%1 seguidores").arg(Number(followers).toLocaleString(Qt.locale(), "f", 0)))
         return parts.join(qsTr(" · "))
@@ -100,11 +106,12 @@ Item {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.horizontal: LibraryScrollBar { height: Theme.space.sm; policy: shelf.contentWidth > shelf.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
-        WheelHandler { onWheel: event => { if (event.angleDelta.y !== 0) { viewport.scrollWheel(event.angleDelta.y); event.accepted = true } } }
+        SmoothWheel { parent: shelf; forwardTo: viewportWheel }
     }
 
     Flickable {
         id: viewport
+        SmoothWheel { id: viewportWheel; parent: viewport }
         objectName: "profileViewport"
         x: -Theme.library.cardBleed
         width: page.width + 2 * Theme.library.cardBleed
@@ -115,10 +122,6 @@ Item {
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         ScrollBar.vertical: LibraryScrollBar {}
-        function scrollWheel(delta) {
-            contentY = Math.max(originY, Math.min(contentY - delta / 120 * Theme.size.trackRow,
-                originY + Math.max(0, contentHeight - height)))
-        }
         function tabCard(list, event, fromIndex) {
             const backwards = event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))
             if (event.key !== Qt.Key_Tab && !backwards) return
@@ -150,8 +153,12 @@ Item {
             width: page.width - Theme.space.md
             spacing: Theme.space.xxl
 
-            // ---- header
+            // ---- header (P5b: accent ring around the avatar)
+            Item {
+                width: parent.width
+                height: profileHeader.height
             LibraryPageHeader {
+                id: profileHeader
                 width: parent.width
                 kindLabel: qsTr("Perfil")
                 title: Backend.Library.profileName
@@ -172,6 +179,20 @@ Item {
                         wrapMode: Text.Wrap
                     }
                 ]
+            }
+                Rectangle {
+                    objectName: "profileAccentRing"
+                    readonly property real gap: Theme.space.xs
+                    x: -gap
+                    y: -gap
+                    width: profileHeader.artSize + 2 * gap
+                    height: width
+                    radius: width / 2
+                    color: "transparent"
+                    border.width: Theme.stroke.focus
+                    border.color: Theme.accent
+                    Accessible.ignored: true
+                }
             }
             // «…» con Copiar enlace (Velo no sigue perfiles: Spotify no da esa API de seguir usuarios).
             IconButton {
@@ -246,6 +267,7 @@ Item {
                         albumWidth: page.albumWidth
                         addedWidth: 0
                         keyboardCount: Math.min(topList.count, Theme.profile.topTracksShown)
+                        Accessible.onPressAction: play()
                         sharedMenu: songMenu
                         onActiveFocusChanged: if (activeFocus) { topList.currentIndex = index; viewport.revealItem(this) }
                         playAction: i => Backend.Library.playTopTrack(i)

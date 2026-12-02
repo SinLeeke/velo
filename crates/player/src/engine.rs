@@ -36,10 +36,11 @@ use velo_spotify::TokenStore;
 
 use crate::{
     PlayerError,
+    analysis::TrackAnalysis,
     dj::{self, DjCommand, DjError, DjHost, DjState},
     eq::EqControl,
     login,
-    mix::{MixControl, MixStatus},
+    mix::{MixControl, MixStatus, PlaylistTransitions},
     pcm::{
         OutputControl, PcmPacket, PcmTap, PlaybackProgress, TapActivation, TappedSink,
         TrackEndTimerState, VoiceClip, VoiceProgress, VolumeOverride,
@@ -49,6 +50,7 @@ use crate::{
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
+type TransitionLoader = Box<dyn Fn(&str) -> PlaylistTransitions + Send + Sync>;
 
 pub use velo_domain::EngineOptions;
 
@@ -165,12 +167,14 @@ pub enum LoadTarget {
         index: Option<u32>,
         shuffle: bool,
     },
-    /// An explicit list of tracks (liked songs, search results), starting at `index`.
+    /// An explicit list of tracks, starting at `index`.
     Tracks {
         uris: Vec<String>,
         index: u32,
         shuffle: bool,
     },
+    /// An explicit list with no selected row. Spirc picks the starting track.
+    ShuffledTracks { uris: Vec<String> },
 }
 
 impl LoadTarget {
@@ -204,6 +208,11 @@ impl LoadTarget {
                     Ok(())
                 }
             }
+            LoadTarget::ShuffledTracks { uris } => {
+                (!uris.is_empty() && uris.iter().all(|uri| playable(uri)))
+                    .then_some(())
+                    .ok_or(PlayerError::InvalidUri)
+            }
         }
     }
 
@@ -212,6 +221,7 @@ impl LoadTarget {
         let (index, shuffle) = match self {
             LoadTarget::Context { index, shuffle, .. } => (*index, *shuffle),
             LoadTarget::Tracks { index, shuffle, .. } => (Some(*index), *shuffle),
+            LoadTarget::ShuffledTracks { .. } => (None, true),
         };
         LoadRequestOptions {
             start_playing: true,
@@ -231,7 +241,9 @@ impl LoadTarget {
         let options = self.options();
         Ok(match self {
             LoadTarget::Context { uri, .. } => LoadRequest::from_context_uri(uri, options),
-            LoadTarget::Tracks { uris, .. } => LoadRequest::from_tracks(uris, options),
+            LoadTarget::Tracks { uris, .. } | LoadTarget::ShuffledTracks { uris } => {
+                LoadRequest::from_tracks(uris, options)
+            }
         })
     }
 }
@@ -245,6 +257,7 @@ pub struct Engine {
     eq_control: EqControl,
     mix_control: MixControl,
     mix_status: watch::Receiver<MixStatus>,
+    transitions: Mutex<Option<TransitionLoader>>,
     /// Mixear exige gapless: sin él librespot para el sink en cada carga.
     gapless: bool,
     progress: broadcast::Sender<PlaybackProgress>,
@@ -475,6 +488,7 @@ impl Engine {
         let pause_player = Arc::downgrade(&player);
         let event_volume = volume_override.clone();
         let event_transport = transport_events.clone();
+        let event_output = output_control.clone();
         let forwarder = tokio::spawn(async move {
             // Mixear: la pista que librespot decodifica y el último inicio audible aplicado.
             let mut request = None;
@@ -505,7 +519,16 @@ impl Engine {
                     },
                     Ok(()) = event_mix.changed() => {
                         let status = *event_mix.borrow_and_update();
-                        state_tx.send_if_modified(|s| state::apply_mix(s, &status, request, &mut mix_started));
+                        let position = status.started
+                            .filter(|started| Some(started.0) == request && Some(*started) != mix_started)
+                            .and_then(|started| event_output.mix_start_position(started));
+                        state_tx.send_if_modified(|s| {
+                            let changed = state::apply_mix(s, &status, request, &mut mix_started);
+                            if let Some(position) = position {
+                                s.position_ms = position;
+                            }
+                            changed || position.is_some()
+                        });
                     },
                     Some(reply) = pause_rx.recv() => {
                         if let Some(player) = pause_player.upgrade() {
@@ -531,6 +554,7 @@ impl Engine {
             eq_control,
             mix_control,
             mix_status,
+            transitions: Mutex::new(None),
             gapless: options.gapless,
             progress,
             transport_events,
@@ -578,6 +602,26 @@ impl Engine {
     /// Mixear en caliente: fundido cruzado entre canciones consecutivas (sin gapless, nunca).
     pub fn set_mix(&self, config: MixConfig) {
         self.mix_control.set(effective_mix(config, self.gapless));
+    }
+    pub fn set_transition_loader(
+        &self,
+        load: impl Fn(&str) -> PlaylistTransitions + Send + Sync + 'static,
+    ) {
+        *self.transitions.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(load));
+    }
+    /// BPM y beats para el DSP de las recetas (BPM de A: eco; beats: bucle; BPM de A y B: beatSync).
+    pub fn set_analysis_lookup(
+        &self,
+        lookup: impl Fn(&str) -> Option<Arc<TrackAnalysis>> + Send + Sync + 'static,
+    ) {
+        self.output_control.set_analysis(Arc::new(lookup));
+    }
+    pub fn refresh_playlist_transitions(&self, playlist_id: &str) {
+        let load = self.transitions.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(load) = load.as_ref() {
+            self.output_control
+                .refresh_playlist(playlist_id, load(playlist_id));
+        }
     }
     /// Hay un fundido cruzado sonando ahora.
     pub fn mixing(&self) -> bool {
@@ -716,8 +760,25 @@ impl Engine {
     /// Loads a context or a track list and plays it here. Spirc ignores loads while the device
     /// is not the active one, so it is activated first (a no-op when it already is).
     pub fn load(&self, target: LoadTarget) -> Result<(), PlayerError> {
+        self.load_in_playlist(target, None)
+    }
+
+    /// El ID explícito conserva la playlist para listas de filas filtradas u ordenadas.
+    pub fn load_in_playlist(
+        &self,
+        target: LoadTarget,
+        playlist_id: Option<&str>,
+    ) -> Result<(), PlayerError> {
+        let playlist_id = playlist_id
+            .or_else(|| match &target {
+                LoadTarget::Context { uri, .. } => uri.strip_prefix("spotify:playlist:"),
+                _ => None,
+            })
+            .map(str::to_owned);
         let known = match &target {
-            LoadTarget::Tracks { uris, .. } => Some(uris.clone()),
+            LoadTarget::Tracks { uris, .. } | LoadTarget::ShuffledTracks { uris } => {
+                Some(uris.clone())
+            }
             LoadTarget::Context { .. } => None,
         };
         let index = match &target {
@@ -733,14 +794,47 @@ impl Engine {
         self.send(self.spirc.activate())?;
         self.output_control.cancel();
         self.remember(known, index);
+        let load = self.transitions.lock().unwrap_or_else(|e| e.into_inner());
+        let recipes = playlist_id
+            .as_deref()
+            .zip(load.as_ref())
+            .map_or_else(PlaylistTransitions::new, |(id, load)| load(id));
+        self.output_control.stage_playlist(playlist_id, recipes);
         self.send(self.spirc.load(request))?;
         Ok(())
+    }
+
+    pub async fn load_search_track(
+        &self,
+        uri: String,
+        shuffle: bool,
+        current: impl FnOnce() -> bool,
+    ) -> Result<(), PlayerError> {
+        let mut uris = Vec::new();
+        if self.session.autoplay() {
+            if let Ok(station) = crate::discover::Discover::new(self, &[]).radio(&uri).await {
+                uris = station.tracks;
+                uris.retain(|related| related != &uri);
+            }
+        }
+        if !current() {
+            return Ok(());
+        }
+        // Spirc conserva la cola manual delante del contexto de radio.
+        uris.insert(0, uri);
+        self.load(LoadTarget::Tracks {
+            uris,
+            index: 0,
+            shuffle,
+        })
     }
 
     /// Pulls the account's current playback (from the phone, the official app...) to Velo.
     pub fn transfer_here(&self) -> Result<(), PlayerError> {
         self.stop_dj();
         self.remember(None, None);
+        self.output_control
+            .stage_playlist(None, PlaylistTransitions::new());
         self.send(self.spirc.transfer(None))
     }
 
@@ -973,6 +1067,8 @@ impl Engine {
         self.send(self.spirc.activate())?;
         self.output_control.cancel();
         self.remember(Some(uris.clone()), Some(0));
+        self.output_control
+            .stage_playlist(None, PlaylistTransitions::new());
         self.send(self.spirc.load(LoadRequest::from_tracks(uris, options)))
     }
 
@@ -1309,6 +1405,16 @@ mod tests {
             Some(PlayingTrack::Index(1))
         ));
         assert!(tracks.request().is_ok());
+        let shuffled = LoadTarget::ShuffledTracks {
+            uris: vec!["spotify:track:a".into(), "spotify:track:b".into()],
+        }
+        .request()
+        .unwrap();
+        assert!(shuffled.playing_track.is_none());
+        assert!(matches!(
+            shuffled.context_options,
+            Some(LoadContextOptions::Options(Options { shuffle: true, .. }))
+        ));
     }
 
     #[test]
@@ -1427,5 +1533,12 @@ mod occurrence_tests {
         assert_eq!(queue.index, None);
         queue.track_changed("c", RepeatMode::Off);
         assert_eq!(queue.index, Some(3));
+    }
+}
+
+// P1: anuncio de pedidos
+impl Engine {
+    pub fn dj_announce(&self, clip: VoiceClip) {
+        let _ = self.output_control.play_voice(Arc::new(clip));
     }
 }

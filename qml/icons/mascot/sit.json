@@ -1,0 +1,14 @@
+{
+  "image": "sit.png",
+  "frames": 8,
+  "frameSize": [
+    48,
+    48
+  ],
+  "fps": 5,
+  "loop": true,
+  "pivot": [
+    24,
+    39
+  ]
+}

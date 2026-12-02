@@ -1,4 +1,5 @@
 import QtQuick
+import "../motion"
 import "../../theme"
 import "../motion/morph.js" as Morph
 
@@ -37,13 +38,17 @@ Item {
     property bool following: true
     readonly property bool onScreen: visible && Window.window !== null && Window.window.visible
                                      && Window.visibility !== Window.Minimized && Window.visibility !== Window.Hidden
+    readonly property bool interactionOn: onScreen && Theme.interactionAllowed && Theme.motion.scale > 0
+    readonly property bool ambientOn: onScreen && Theme.interactionAllowed && playing
+    onInteractionOnChanged: if (!interactionOn && scroll.running) scroll.complete()
+    onAmbientOnChanged: if (ambientOn) scheduleResume(); else resume.stop()
     function userScrolled() {
         following = false
         scroll.stop()
         resume.stop()
     }
     function scheduleResume() {
-        if (!following && playing && onScreen && !list.moving)
+        if (!following && ambientOn && !list.moving)
             resume.restart()
     }
     function follow(animated) {
@@ -56,16 +61,12 @@ Item {
         following = true
         seekRequested(timeMs)
     }
-    onPlayingChanged: {
-        if (playing) scheduleResume()
-        else { resume.stop(); scroll.stop() }
-    }
     onOnScreenChanged: if (!onScreen && !following) follow(false)
     Timer {
         id: resume
         objectName: "lyricsResume"
         interval: Theme.nowPlaying.lyricsResumeMs
-        onRunningChanged: if (running && (!root.playing || !root.onScreen)) stop()
+        onRunningChanged: if (running && (!root.ambientOn)) stop()
         onTriggered: root.follow(true)
     }
 
@@ -82,6 +83,7 @@ Item {
     // ------------------------------------------------------------ synced
     ListView {
         id: list
+        SmoothWheel { parent: list; onScrolled: { root.userScrolled(); root.scheduleResume() } }
         objectName: "lyricsList"
         anchors.fill: parent
         visible: root.status === "synced"
@@ -162,8 +164,26 @@ Item {
                 radius: Theme.radius.lg
                 color: Theme.cover.pill
                 Behavior on opacity {
-                    enabled: root.playing && root.onScreen
+                    enabled: root.interactionOn
                     OpacityAnimator { duration: Math.max(1, Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
+                }
+                Rectangle {
+                    objectName: "lyricActiveAccent"
+                    x: Theme.space.xs
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Theme.v5.lyricAccentWidth
+                    height: Math.max(Theme.space.md, parent.height - 2 * Theme.space.md)
+                    radius: width / 2
+                    color: Theme.coverVizColor
+                    transform: Scale {
+                        origin.x: Theme.v5.lyricAccentWidth / 2
+                        origin.y: (Math.max(Theme.space.md, line.height - 2 * Theme.space.md)) / 2
+                        yScale: line.active ? 1 : 0.4
+                        Behavior on yScale {
+                            enabled: root.interactionOn
+                            SpringAnimation { spring: Theme.v5.lyricSpring; damping: Theme.v5.lyricDamping; epsilon: 0.02 }
+                        }
+                    }
                 }
             }
             Rectangle {   // keyboard cursor
@@ -187,8 +207,23 @@ Item {
                 color: Theme.cover.ink
                 opacity: line.active || line.hot ? 1 : Theme.coverInkLyric.a
                 Behavior on opacity {
-                    enabled: root.playing && root.onScreen
+                    enabled: root.interactionOn
                     OpacityAnimator { duration: Math.max(1, Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
+                }
+                transform: Scale {
+                    origin.x: 0
+                    origin.y: label.height / 2
+                    readonly property real factor: line.active && root.interactionOn ? Theme.v5.lyricActiveScale : 1
+                    xScale: factor
+                    yScale: factor
+                    Behavior on xScale {
+                        enabled: root.interactionOn
+                        SpringAnimation { spring: Theme.v5.lyricSpring; damping: Theme.v5.lyricDamping; epsilon: 0.005 }
+                    }
+                    Behavior on yScale {
+                        enabled: root.interactionOn
+                        SpringAnimation { spring: Theme.v5.lyricSpring; damping: Theme.v5.lyricDamping; epsilon: 0.005 }
+                    }
                 }
                 font.family: Theme.family
                 font.pixelSize: root.lyricSize
@@ -228,22 +263,20 @@ Item {
             const near = force === true || parkedIndex >= 0 && root.activeIndex >= 0
                          && Math.abs(root.activeIndex - parkedIndex) <= Theme.feel.lyricJumpLines
             parkedIndex = root.activeIndex
-            const w = list.Window.window
-            const onScreen = list.visible && w !== null && w.visible && w.visibility !== Window.Minimized
-            if (animated === true && root.playing && near && onScreen && Theme.motion.slow > 0 && Math.abs(to - from) >= 1) {
+            if (animated === true && root.interactionOn && near && visible && Math.abs(to - from) >= 1) {
                 contentY = from
-                scroll.from = from
                 scroll.to = to
                 scroll.start()
             }
         }
-        NumberAnimation {
+        SpringAnimation {
             id: scroll
+            objectName: "lyricsSpringScroll"
             target: list
             property: "contentY"
-            duration: Theme.motion.slow
-            easing.type: Easing.Bezier
-            easing.bezierCurve: Theme.motion.easeInOut
+            spring: Theme.v5.lyricSpring
+            damping: Theme.v5.lyricDamping
+            epsilon: Theme.v5.lyricEpsilon
         }
         onMovementStarted: root.userScrolled()
         onMovementEnded: root.scheduleResume()
@@ -273,6 +306,7 @@ Item {
     // ------------------------------------------------------------ plain (unsynchronised)
     Flickable {
         id: plainFlick
+        SmoothWheel { parent: plainFlick }
         anchors.fill: parent
         visible: root.status === "plain"
         opacity: root.introBlock

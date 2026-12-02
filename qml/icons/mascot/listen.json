@@ -1,0 +1,14 @@
+{
+  "image": "listen.png",
+  "frames": 8,
+  "frameSize": [
+    48,
+    48
+  ],
+  "fps": 8,
+  "loop": true,
+  "pivot": [
+    24,
+    46
+  ]
+}

@@ -112,6 +112,12 @@ Window {
     Connections {
         target: Backend.Settings
         function onThemeChanged() { root.applyTheme() }
+        // F1: a colour preset swaps every token at once, so it fades under the same photo as light/dark.
+        function onColorThemeChanged() {
+            const next = Backend.Settings.colorTheme || "velo"
+            if (next !== Theme.palette)
+                snapshotFade.run(() => { Theme.palette = next }, Theme.motion.themeFade, Theme.motion.easeInOut, null)
+        }
     }
     Connections {
         target: Qt.styleHints
@@ -214,6 +220,7 @@ Window {
     onScreenChanged: reportDisplayRate()
     Component.onCompleted: {
         Theme.mode = Backend.Settings.theme   // before the first frame: no theme flash
+        Theme.palette = Backend.Settings.colorTheme || "velo"
         Theme.zoom = settingsZoom()           // and no zoom jump
         shownView = wantedView
         applyPalette()
@@ -228,7 +235,7 @@ Window {
         Loader {
             id: viewLoader
             anchors.fill: parent
-            asynchronous: false
+            asynchronous: true
             onLoaded: {
                 if (root.shownView === "login") {
                     item.reveal(!root.loginHasAppeared)
@@ -241,10 +248,10 @@ Window {
             source: root.shownView === "login" ? "views/Login.qml"
                   : root.shownView !== "" ? "views/Library.qml"
                   : ""
-            visible: root.shownView !== "nowplaying" || viewMorph.busy
+            visible: root.shownView !== "nowplaying" || viewMorph.busy || npLoader.status !== Loader.Ready
             // Kept enabled while the choreography runs: turning it off would flip its controls to
             // their disabled look in the first/last frame (a visible pop). morphShield takes input.
-            enabled: root.shownView !== "nowplaying" || viewMorph.busy
+            enabled: visible
             // B1: view changes go through syncView() → SnapshotFade (crossfade + 0.98 → 1 settle).
         }
         // S1-NP: while the choreography runs the library under it takes no input (Now Playing,
@@ -262,7 +269,8 @@ Window {
         Loader {
             id: npLoader
             anchors.fill: parent
-            asynchronous: false
+            asynchronous: true
+            visible: status === Loader.Ready
             active: root.shownView === "nowplaying"
             sourceComponent: NowPlaying { ownsCredits: false }   // the library's credits dialog serves both
         }

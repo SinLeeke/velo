@@ -50,7 +50,7 @@ TestCase {
         tryVerify(() => findChild(sidebar, "sidebarEntry0") !== null)
         const dj = findChild(sidebar, "sidebarEntry0")
         verify(dj.isDj)
-        compare(dj.shownName, qsTr("DJ Livi"))
+        compare(dj.shownName, qsTr("DJ"))
         verify(!findChild(sidebar, "sidebarEntry1").isDj)
         mouseClick(dj)
         verify(Backend.Player.djActive)

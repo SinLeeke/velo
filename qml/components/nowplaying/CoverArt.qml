@@ -72,16 +72,15 @@ Item {
         scale: Morph.mix(Theme.motion.npRingFrom, 1, root.ringReveal)
         // The square frame does not turn: the art it hugs never does.
         rotation: root.circular ? (1 - root.ringReveal) * Theme.motion.npRingTurn : 0
+        transform: Translate {
+            x: root.aimX * Theme.v5.parallaxRing
+            y: root.aimY * Theme.v5.parallaxRing
+        }
     }
 
     // ------------------------------------------------------------ tilt
-    // Off while minimized/hidden (and unfocused with "Pausar efectos en segundo plano"): an
-    // unseen tilt or crossfade jumps to its end, also when playback pauses.
-    readonly property bool effectsOn: playing && visible && root.Window.window !== null
-        && root.Window.window.visible && root.Window.visibility !== Window.Minimized
-        && root.Window.visibility !== Window.Hidden
-        && (!Theme.pauseEffectsInBackground || root.Window.active)
-    readonly property bool tiltOn: tiltEnabled && Theme.motion.scale > 0 && effectsOn
+    readonly property bool interactionOn: visible && root.Window.window !== null && Theme.interactionAllowed
+    readonly property bool tiltOn: tiltEnabled && Theme.motion.scale > 0 && interactionOn
     property real aimX: 0                // pointer, -1 (left) .. 1 (right), spring-smoothed
     property real aimY: 0                // pointer, -1 (top) .. 1 (bottom), spring-smoothed
     property real lift: 1                // 1 → Theme.motion.tiltLift while hovered
@@ -178,7 +177,7 @@ Item {
         incoming = null
         front.z = 2
         old.z = 1
-        if (effectsOn && Theme.motion.artFade > 0 && old.status === Image.Ready && front.status === Image.Ready) {
+        if (interactionOn && Theme.motion.artFade > 0 && old.status === Image.Ready && front.status === Image.Ready) {
             front.opacity = 0
             fade.target = front
             fade.duration = Theme.motion.artFade
@@ -204,7 +203,7 @@ Item {
     onSourceChanged: load()
     onRetainEmptyChanged: load()
     function finishEffects() {
-        if (effectsOn && Theme.motion.scale > 0)
+        if (interactionOn && Theme.motion.scale > 0)
             return
         // Animators retain their render-thread value until stopped/completed.
         if (settle.running) settle.complete()
@@ -214,7 +213,7 @@ Item {
         springLift.stop()
         aim()
     }
-    onEffectsOnChanged: finishEffects()
+    onInteractionOnChanged: finishEffects()
     Connections {
         target: Theme.motion
         function onScaleChanged() { root.finishEffects() }
@@ -281,8 +280,14 @@ Item {
         width: root.artSize
         height: root.artSize
         scale: root.lift
-        // Perspective tilt: the point under the pointer sinks back (transform only, no layer).
-        transform: Matrix4x4 { matrix: root.tiltMatrix }
+        // Perspective tilt + subtle pointer parallax: transform only, no offscreen layer.
+        transform: [
+            Matrix4x4 { matrix: root.tiltMatrix },
+            Translate {
+                x: root.aimX * Theme.v5.parallaxArt
+                y: root.aimY * Theme.v5.parallaxArt
+            }
+        ]
 
         // Rounded square, or a circle (radius = half the side) in circular mode.
         readonly property real cornerRadius: root.circular ? width / 2 : Theme.radius.xl
@@ -302,7 +307,7 @@ Item {
         Face { id: faceA }
         Face { id: faceB; opacity: 0 }
 
-        // Specular glare uses a fixed gradient: hover changes opacity, never its paint geometry.
+        // Specular glare shifts opposite the tilt so light glides across the sleeve on hover.
         Shape {
             anchors.fill: parent
             preferredRendererType: Shape.CurveRenderer
@@ -310,10 +315,11 @@ Item {
             opacity: root.hoverAmount
             z: 3
             ShapePath {
-                strokeWidth: -1
+                strokeColor: Qt.rgba(1, 1, 1, Theme.dark ? 0.16 : 0.28)
+                strokeWidth: Theme.stroke.hairline
                 fillGradient: RadialGradient {
-                    centerX: art.width / 2
-                    centerY: art.height / 2
+                    centerX: art.width / 2 - root.aimX * Theme.v5.parallaxGlare
+                    centerY: art.height / 2 - root.aimY * Theme.v5.parallaxGlare
                     centerRadius: art.width * Theme.motion.tiltGlareRadius
                     focalX: centerX
                     focalY: centerY
@@ -338,7 +344,13 @@ Item {
         width: root.artSize
         height: root.artSize
         scale: root.lift
-        transform: Matrix4x4 { matrix: root.tiltMatrix }
+        transform: [
+            Matrix4x4 { matrix: root.tiltMatrix },
+            Translate {
+                x: root.aimX * Theme.v5.parallaxArt
+                y: root.aimY * Theme.v5.parallaxArt
+            }
+        ]
         enabled: root.artEnabled
         focusPolicy: Qt.TabFocus
         // T8: the only pointer hint of the cover's click (the user asked for no visible chrome):

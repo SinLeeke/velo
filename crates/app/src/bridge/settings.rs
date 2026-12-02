@@ -46,6 +46,11 @@ pub mod ffi {
         #[qproperty(i32, output_buffer_ms)]
         #[qproperty(i32, mix_seconds)]
         #[qproperty(bool, mix_auto)]
+        #[qproperty(QString, dj_voice)]
+        #[qproperty(bool, mascot_enabled)]
+        #[qproperty(QString, color_theme)]
+        #[qproperty(QList_QString, dj_voice_ids, READ, CONSTANT)]
+        #[qproperty(QList_QString, dj_voice_names, READ, CONSTANT)]
         #[qproperty(bool, audio_cache_enabled)]
         #[qproperty(bool, sidebar_compact)]
         #[qproperty(bool, compact_tracks)]
@@ -139,6 +144,11 @@ pub struct SettingsRust {
     output_buffer_ms: i32,
     mix_seconds: i32,
     mix_auto: bool,
+    dj_voice: QString,
+    mascot_enabled: bool,
+    color_theme: QString,
+    dj_voice_ids: QList<QString>,
+    dj_voice_names: QList<QString>,
     audio_cache_enabled: bool,
     sidebar_compact: bool,
     compact_tracks: bool,
@@ -169,6 +179,9 @@ impl Default for SettingsRust {
     fn default() -> Self {
         let prefs = &core().env.prefs;
         let s = prefs.settings();
+        // The DJ remembers the last sets here (survives restarts) and obeys the chosen voice.
+        velo_player::dj::set_state_dir(prefs.config_dir());
+        apply_dj_voice(&s.playback.dj_voice);
         Self {
             theme: QString::from(s.appearance.theme.as_str()),
             language: QString::from(s.appearance.language.as_str()),
@@ -199,6 +212,17 @@ impl Default for SettingsRust {
             output_buffer_ms: s.playback.output_buffer_ms as i32,
             mix_seconds: s.playback.mix_seconds as i32,
             mix_auto: s.playback.mix_auto,
+            dj_voice: QString::from(s.playback.dj_voice.as_str()),
+            mascot_enabled: s.playback.mascot_enabled,
+            color_theme: QString::from(s.playback.color_theme.as_str()),
+            dj_voice_ids: std::iter::once("auto")
+                .chain(velo_domain::DJ_VOICES.iter().map(|(id, _)| *id))
+                .map(QString::from)
+                .collect(),
+            dj_voice_names: std::iter::once("Automática")
+                .chain(velo_domain::DJ_VOICES.iter().map(|(_, name)| *name))
+                .map(QString::from)
+                .collect(),
             audio_cache_enabled: s.cache.audio_enabled,
             sidebar_compact: s.appearance.sidebar_compact,
             compact_tracks: s.appearance.compact_tracks,
@@ -233,6 +257,11 @@ impl Default for SettingsRust {
 /// Bytes → whole MB, rounded up so a non-empty cache never reads 0.
 pub fn bytes_to_mb(bytes: u64) -> i32 {
     i32::try_from(bytes.div_ceil(1024 * 1024)).unwrap_or(i32::MAX)
+}
+
+/// «auto» (o un id desconocido) deja la voz que manda Spotify.
+fn apply_dj_voice(voice: &str) {
+    velo_player::dj::set_voice_override(voice.parse().ok());
 }
 
 /// Pushes every QML-visible value to the preferences (they ignore unchanged values).
@@ -271,6 +300,9 @@ fn persist(q: &ffi::Settings) {
             velo_domain::MixConfig::MAX_SECONDS as i32,
         ) as u32;
         s.playback.mix_auto = *q.mix_auto();
+        s.playback.dj_voice = q.dj_voice().to_string();
+        s.playback.mascot_enabled = *q.mascot_enabled();
+        s.playback.color_theme = q.color_theme().to_string();
         s.cache.audio_enabled = *q.audio_cache_enabled();
         s.appearance.sidebar_compact = *q.sidebar_compact();
         s.appearance.compact_tracks = *q.compact_tracks();
@@ -302,6 +334,7 @@ fn persist_and_sync(mut q: Pin<&mut ffi::Settings>) {
         return;
     }
     persist(&q);
+    apply_dj_voice(&core().env.prefs.settings().playback.dj_voice);
     q.as_mut().sync_preferences(&core().env.prefs.settings());
     core()
         .env
@@ -339,6 +372,15 @@ impl cxx_qt::Initialize for ffi::Settings {
             .release();
         self.as_mut()
             .on_mix_auto_changed(persist_and_sync)
+            .release();
+        self.as_mut()
+            .on_dj_voice_changed(persist_and_sync)
+            .release();
+        self.as_mut()
+            .on_mascot_enabled_changed(persist_and_sync)
+            .release();
+        self.as_mut()
+            .on_color_theme_changed(persist_and_sync)
             .release();
         self.as_mut()
             .on_audio_cache_enabled_changed(persist_and_sync)
@@ -467,6 +509,11 @@ impl ffi::Settings {
             .set_output_buffer_ms(s.playback.output_buffer_ms as i32);
         self.as_mut().set_mix_seconds(s.playback.mix_seconds as i32);
         self.as_mut().set_mix_auto(s.playback.mix_auto);
+        self.as_mut()
+            .set_dj_voice(QString::from(s.playback.dj_voice.as_str()));
+        self.as_mut().set_mascot_enabled(s.playback.mascot_enabled);
+        self.as_mut()
+            .set_color_theme(QString::from(s.playback.color_theme.as_str()));
         self.as_mut().set_audio_cache_enabled(s.cache.audio_enabled);
         self.as_mut()
             .set_audio_cache_limit_mb(s.cache.audio_limit_mb as i32);

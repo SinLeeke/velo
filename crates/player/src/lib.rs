@@ -11,12 +11,15 @@
 //! Optional bounded librespot cache contains encrypted compressed audio only. Credentials
 //! stay in the OS keyring; volume is never persisted by librespot.
 
+pub mod analysis;
 pub mod artist;
 pub mod collection;
 mod connect_devices;
 pub mod descriptors;
 pub mod discover;
 pub mod dj;
+pub mod dj_request;
+mod dsp;
 mod engine;
 pub mod eq;
 pub mod extras;
@@ -74,9 +77,9 @@ pub enum PlayerError {
     /// The song changed (or Velo stopped being the active device) while editing the queue.
     #[error("The current track changed while editing the queue")]
     QueueChanged,
-    #[error("Spotify no entregó la sesión de DJ Livi; vuelve a intentarlo")]
+    #[error("Spotify no entregó la sesión del DJ; vuelve a intentarlo")]
     DjUnavailable,
-    #[error("DJ Livi no está sonando en Velo")]
+    #[error("El DJ no está sonando en Velo")]
     DjInactive,
     #[error("No se pudo resolver el contexto completo de la cola")]
     QueueContext,

@@ -292,6 +292,96 @@ mod tests {
         }
     }
     #[tokio::test]
+    async fn dj_voice_defaults_to_auto_persists_and_rejects_unknown_voices() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        tokio::fs::write(&path, "[playback]
+gapless = true
+").await.unwrap();
+        let store = TomlSettingsStore::with_path(&path).await.unwrap();
+        assert_eq!(store.load().playback.dj_voice, "auto");
+        let mut settings = store.load();
+        settings.playback.dj_voice = "35".into();
+        store.save(&settings);
+        tokio::task::spawn_blocking(move || drop(store)).await.unwrap();
+        let store = TomlSettingsStore::with_path(&path).await.unwrap();
+        assert_eq!(store.load().playback.dj_voice, "35");
+        tokio::task::spawn_blocking(move || drop(store)).await.unwrap();
+        tokio::fs::write(&path, "[playback]
+dj_voice = 'VOICE99'
+").await.unwrap();
+        let store = TomlSettingsStore::with_path(&path).await.unwrap();
+        assert_eq!(store.load().playback.dj_voice, "auto");
+        tokio::task::spawn_blocking(move || drop(store)).await.unwrap();
+    }
+    #[tokio::test]
+    async fn mascot_defaults_to_disabled_and_persists() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        tokio::fs::write(&path, "[playback]\ngapless = true\n")
+            .await
+            .unwrap();
+        let store = TomlSettingsStore::with_path(&path).await.unwrap();
+        let mut settings = store.load();
+        assert!(!settings.playback.mascot_enabled);
+
+        settings.playback.mascot_enabled = true;
+        store.save(&settings);
+        tokio::task::spawn_blocking(move || drop(store))
+            .await
+            .unwrap();
+
+        let store = TomlSettingsStore::with_path(&path).await.unwrap();
+        assert!(store.load().playback.mascot_enabled);
+        tokio::task::spawn_blocking(move || drop(store))
+            .await
+            .unwrap();
+    }
+    #[tokio::test]
+    async fn color_theme_defaults_to_velo_persists_and_validates_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.toml");
+        tokio::fs::write(&path, "[playback]\ngapless = false\n")
+            .await
+            .unwrap();
+        let store = TomlSettingsStore::with_path(&path).await.unwrap();
+        let mut settings = store.load();
+        assert_eq!(settings.playback.color_theme, "velo");
+
+        let theme = format!("custom-{}", "1".repeat(25));
+        settings.playback.color_theme = theme.clone();
+        store.save(&settings);
+        tokio::task::spawn_blocking(move || drop(store))
+            .await
+            .unwrap();
+
+        let store = TomlSettingsStore::with_path(&path).await.unwrap();
+        assert_eq!(store.load().playback.color_theme, theme);
+        tokio::task::spawn_blocking(move || drop(store))
+            .await
+            .unwrap();
+
+        let too_long = "a".repeat(33);
+        for id in ["a", "", "Velo", "azul_mar", " azul", "azúl", &too_long] {
+            tokio::fs::write(
+                &path,
+                format!("[playback]\ngapless = false\ncolor_theme = '{id}'\n"),
+            )
+            .await
+            .unwrap();
+            let store = TomlSettingsStore::with_path(&path).await.unwrap();
+            let settings = store.load();
+            assert_eq!(
+                settings.playback.color_theme,
+                if id == "a" { id } else { "velo" }
+            );
+            assert!(!settings.playback.gapless);
+            tokio::task::spawn_blocking(move || drop(store))
+                .await
+                .unwrap();
+        }
+    }
+    #[tokio::test]
     async fn s9_old_toml_migrates_audio_and_pins_once() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.toml");

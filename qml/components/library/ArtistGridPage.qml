@@ -1,4 +1,6 @@
 import QtQuick
+import "../motion"
+import "../skeleton"
 import QtQuick.Controls.Basic
 import Velo.Backend as Backend
 import "../../theme"
@@ -37,6 +39,7 @@ Item {
     LibraryLabel { id: heading; width: parent.width; text: qsTr("Artistas que sigues"); font.pixelSize: Theme.type.display; font.letterSpacing: Theme.type.tracking(Theme.type.display); font.weight: Theme.type.bold; Accessible.role: Accessible.Heading; Accessible.name: text }
     GridView {
         id: grid
+        SmoothWheel { parent: grid }
         objectName: "artistGrid"
         anchors.top: heading.bottom
         anchors.topMargin: Theme.space.xl
@@ -84,10 +87,28 @@ Item {
             Keys.onPressed: event => grid.tabCard(event, index)
             onClicked: page.artistRequested(artistId)
         }
+        // P5b: the visible cards cascade in once (fade only; nothing with motion off).
+        populate: Transition {
+            id: cascade
+            SequentialAnimation {
+                PauseAnimation { duration: Theme.p5b.move ? Math.min(cascade.ViewTransition.targetIndexes.indexOf(cascade.ViewTransition.index), 12) * Theme.motion.instant / 2 : 0 }
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.p5b.fade; easing.type: Easing.OutCubic }
+            }
+        }
+        add: populate
         footer: Column {
             x: Theme.space.sm
             width: grid.width - 2 * Theme.space.sm
             spacing: Theme.space.md
+            // P5b: card-shaped placeholders while the first page loads.
+            Row {
+                objectName: "artistGridSkeletons"
+                spacing: grid.cellWidth - grid.cardWidth
+                Repeater {
+                    model: Backend.Library.loading && grid.count === 0 ? Math.max(1, Math.floor(grid.width / grid.cellWidth)) : 0
+                    SkeletonCard { width: grid.cardWidth; round: true }
+                }
+            }
             LibraryLabel {
                 objectName: "artistGridStatus"
                 width: parent.width

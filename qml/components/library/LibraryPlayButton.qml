@@ -3,26 +3,34 @@ import QtQuick.Controls.Basic
 import QtQuick.Templates as T
 import QtQuick.Controls.impl
 import "../../theme"
+import "../skeleton"
 
 // Round accent play/pause disc of the library player bar.
 // Disabled: neutral disc, no hover, whole control at Theme.library.disabledOpacity.
 // Keyboard focus (visualFocus only): ring inset by Theme.stroke.focus in
 // Theme.library.focusOnAccent, so accent surrounds it on both sides (>= 3:1 in both modes).
 // `text` is the accessible name and must be a qsTr() string.
+// F1: `size` "sm" (player bar, default, as it was) | "md" | "lg" (big play of page headers),
+// Theme.button.play; `busy` swaps the glyph for three dots and ignores presses.
 T.AbstractButton {
     id: control
     property url iconSource
-    property int iconSize: Theme.icon.md
+    property string size: "sm"
+    property bool busy: false
+    property int iconSize: Theme.button.playIcon[size] || Theme.icon.md
+    readonly property bool dimmed: !enabled && !busy
     readonly property bool live: enabled && (hovered || pressed)
-    implicitWidth: Theme.size.iconButton
-    implicitHeight: Theme.size.iconButton
+    enabled: !busy
+    implicitWidth: Theme.button.play[size] || Theme.size.iconButton
+    implicitHeight: implicitWidth
     hoverEnabled: true
     focusPolicy: Qt.TabFocus
     padding: 0
-    opacity: enabled ? 1 : Theme.library.disabledOpacity
+    opacity: dimmed ? Theme.library.disabledOpacity : 1
     Behavior on opacity { OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
     Accessible.name: text
     Accessible.role: Accessible.Button
+    Accessible.description: busy ? qsTr("Cargando") : ""
     // Space activates the focused disc; the window's Space shortcut must not take it first (P1-3).
     Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
     Keys.onReturnPressed: clicked()
@@ -37,15 +45,21 @@ T.AbstractButton {
         background: SortMenu.PopoverBackground {}
         contentItem: LibraryLabel { text: control.text }
     }
-    // Press: the disc settles (scale, instant down / fast back). Hover: the lighter fill fades in
-    // over the accent (opacity: instant in, fast out). Transform and opacity only.
-    scale: pressed ? Theme.feel.pressScale : 1
-    Behavior on scale {
-        ScaleAnimator { duration: Math.max(1, control.pressed ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+    // Press: the disc settles at once (scale) and springs back on release (Theme.button). Hover:
+    // the lighter fill fades in over the accent (opacity: instant in, fast out). Transform and
+    // opacity only.
+    // Consumers may bind `scale` themselves (Inicio's quick tiles); the press then stays theirs.
+    property real pressFactor: 1
+    scale: pressFactor
+    onDownChanged: {
+        release.stop()
+        if (down || !Theme.button.springs) pressFactor = down ? Theme.feel.pressScale : 1
+        else release.start()
     }
+    SpringAnimation { id: release; target: control; property: "pressFactor"; to: 1; spring: Theme.button.spring; damping: Theme.button.damping; epsilon: Theme.button.epsilon }
     background: Rectangle {
         radius: height / 2
-        color: !control.enabled ? Theme.surface3 : Theme.accent
+        color: control.dimmed ? Theme.surface3 : Theme.accent
         Rectangle {
             anchors.fill: parent
             radius: height / 2
@@ -70,7 +84,13 @@ T.AbstractButton {
             anchors.centerIn: parent
             source: control.iconSource
             sourceSize: Qt.size(control.iconSize, control.iconSize)
-            color: control.enabled ? Theme.accentInk : Theme.textSecondary
+            color: control.dimmed ? Theme.textSecondary : Theme.accentInk
+            opacity: control.busy ? 0 : 1
+        }
+        Loader {
+            anchors.centerIn: parent
+            active: control.busy
+            sourceComponent: BusyDots { color: Theme.accentInk }
         }
     }
 }

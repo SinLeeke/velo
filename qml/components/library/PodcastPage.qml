@@ -1,4 +1,5 @@
 import QtQuick
+import "../motion"
 import QtQuick.Controls.Basic
 import QtQuick.Controls.impl
 import Velo.Backend as Backend
@@ -53,6 +54,7 @@ Item {
     }
     ListView {
         id: episodes
+        SmoothWheel { parent: episodes }
         objectName: "podcastEpisodes"
         anchors.fill: parent
         clip: true
@@ -124,6 +126,7 @@ Item {
             rightPadding: Theme.size.iconButton + Theme.space.sm
             text: title
             Accessible.name: qsTr("%1, %2").arg(title).arg(addedLabel)
+            Accessible.onPressAction: play()
             function play() { page.playAction(index) }
             function openMenu(x, y) { episodeMenu.uri = episode.uri; episodeMenu.popup(episode, x, y) }
             TapHandler {

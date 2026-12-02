@@ -8,6 +8,7 @@
 //! Sources, in priority order: Velo's own engine (Connect device "Velo"), the official app on
 //! this PC, another Connect device. New playback goes to Velo by default (`play_route`).
 
+use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -16,8 +17,11 @@ use serde_json::json;
 use tokio::sync::{mpsc, watch};
 use tokio::task::AbortHandle;
 use velo_domain::{MusicProvider, Palette, RepeatMode, Track, VeloError};
+use velo_player::analysis::{AnalysisCache, TrackAnalysis};
+use velo_player::mix::{PlaylistTransitions, TransitionRecipe};
 use velo_player::queue::{self, QueueEdit, edit_queue};
 use velo_player::{Engine, EngineState, PlayerError, TrackFailure};
+use velo_services::transitions::Transition;
 
 #[path = "history.rs"]
 pub mod history;
@@ -96,6 +100,7 @@ const LIVI_ART: &[u8] = include_bytes!("../assets/livi.png");
 #[derive(Debug)]
 pub enum PlayerUi {
     Queue(ModelOp),
+    AnalysisReady(String),
     /// Completion is independent of model changes and the global toast policy.
     DevicesFinished {
         rows: Option<ModelOp>,
@@ -136,6 +141,8 @@ struct Inner {
 
 pub struct PlayerCtl {
     env: Arc<Env>,
+    pub(super) analysis: Arc<AnalysisCache>,
+    pending_analysis: Mutex<HashSet<String>>,
     sources: Vec<Arc<dyn PlaybackSource>>,
     pub view: watch::Sender<PlayerView>,
     pub history: Arc<history::HistoryCtl>,
@@ -199,6 +206,10 @@ const ONLY_VELO: &str = "Solo con Velo como dispositivo.";
 fn advance_rows(live: bool, uri: Option<&str>, anchor: Option<&str>, rows: &[Track]) -> Vec<Track> {
     if !live {
         return Vec::new();
+    }
+    // El siguiente elemento de la cola ya confirmada puede tener duplicados detrás.
+    if uri != anchor && rows.first().is_some_and(|row| Some(row.uri.as_str()) == uri) {
+        return rows[1..].to_vec();
     }
     uri.and_then(|uri| queue::align_upcoming(uri, anchor, rows.to_vec()))
         .unwrap_or_default()
@@ -481,6 +492,8 @@ impl PlayerCtl {
     fn new(env: &Arc<Env>, sources: Vec<Arc<dyn PlaybackSource>>) -> Arc<Self> {
         let this = Arc::new(Self {
             env: env.clone(),
+            analysis: Arc::default(),
+            pending_analysis: Mutex::default(),
             sources,
             view: watch::channel(PlayerView {
                 queue_status: "unavailable".into(),
@@ -1979,6 +1992,113 @@ impl PlayerCtl {
         }
     }
 
+    pub fn analysis_json(self: &Arc<Self>, uri: String) -> String {
+        if let Some(analysis) = self.analysis.cached(&uri) {
+            return analysis.to_json();
+        }
+        if let Some(session) = self
+            .env
+            .audio
+            .engine()
+            .filter(|_| self.env.audio.is_ready())
+            .map(|engine| engine.session().clone())
+            && velo_player::parse_track_uri(&uri).is_ok()
+            && self
+                .pending_analysis
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(uri.clone())
+        {
+            let this = self.clone();
+            self.env.rt.spawn(async move {
+                this.analysis
+                    .fetch(&session, std::slice::from_ref(&uri))
+                    .await;
+                this.pending_analysis
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .remove(&uri);
+                this.ui.send(PlayerUi::AnalysisReady(uri));
+            });
+        }
+        TrackAnalysis::default().to_json()
+    }
+
+    pub fn transition_json(&self, playlist_id: &str, uri_a: &str, uri_b: &str) -> String {
+        self.env
+            .audio
+            .transitions
+            .as_ref()
+            .as_ref()
+            .ok()
+            .and_then(|store| store.get(playlist_id, uri_a, uri_b).ok())
+            .unwrap_or_default()
+            .to_json()
+    }
+
+    pub fn save_transition(
+        &self,
+        playlist_id: &str,
+        uri_a: &str,
+        uri_b: &str,
+        transition: velo_domain::Result<Transition>,
+    ) -> bool {
+        let store = match self.env.audio.transitions.as_ref() {
+            Ok(store) => store,
+            Err(e) => {
+                self.env.report(e);
+                return false;
+            }
+        };
+        let changed = transition
+            .and_then(|t| store.set(playlist_id, uri_a, uri_b, t))
+            .unwrap_or_else(|e| {
+                self.env.report(&e);
+                false
+            });
+        if changed && let Some(engine) = self.env.audio.engine() {
+            self.install_transition_loader(&engine);
+            engine.refresh_playlist_transitions(playlist_id);
+        }
+        changed
+    }
+
+    pub(super) fn install_transition_loader(&self, engine: &Engine) {
+        let analysis = self.analysis.clone();
+        engine.set_analysis_lookup(move |uri| analysis.cached(uri));
+        let store = self.env.audio.transitions.clone();
+        engine.set_transition_loader(move |playlist_id| {
+            let mut recipes = PlaylistTransitions::new();
+            if let Ok(store) = store.as_ref()
+                && let Ok(entries) = store.recipes(playlist_id)
+            {
+                for (a, b, recipe) in entries {
+                    recipes.insert_recipe(
+                        a,
+                        b,
+                        TransitionRecipe {
+                            mode: recipe.mode.id(),
+                            preset: recipe.preset.id(),
+                            duration_ms: recipe.duration_ms,
+                            start_b_ms: recipe.start_b_ms,
+                            volume: recipe.volume.id(),
+                            eq: recipe.eq.id(),
+                            filter: recipe.filter.id(),
+                            effect: recipe.effect.id(),
+                            loop_beats: recipe.loop_beats,
+                            beat_sync: recipe.beat_sync,
+                            curve: match recipe.curve {
+                                velo_services::transitions::Curve::Lineal => "lineal",
+                                velo_services::transitions::Curve::Graves => "graves",
+                            },
+                        },
+                    );
+                }
+            }
+            recipes
+        });
+    }
+
     pub fn begin_playback(&self) -> u64 {
         // Toda lista/canción pedida por el usuario invalida también un DJ que aún resuelve.
         if let Some(engine) = self.env.audio.engine() {
@@ -1990,6 +2110,25 @@ impl PlayerCtl {
     pub fn playback_current(&self, generation: u64) -> bool {
         self.play_generation.load(Ordering::SeqCst) == generation
             && self.env.account.snapshot().signed_in
+    }
+
+    pub(super) async fn load_search_track(
+        &self,
+        engine: &Arc<Engine>,
+        uri: String,
+        shuffle: bool,
+        generation: u64,
+    ) -> Result<(), PlayerError> {
+        engine
+            .load_search_track(uri, shuffle, || {
+                self.playback_current(generation)
+                    && self
+                        .env
+                        .audio
+                        .engine()
+                        .is_some_and(|active| Arc::ptr_eq(&active, engine))
+            })
+            .await
     }
 
     /// E2b: before new playback, with Velo's audio not enabled yet and no other device in
@@ -2498,9 +2637,20 @@ mod tests {
                 let lagging = server.next().await;
                 assert_eq!(lagging.path, "/me/player/queue");
                 lagging.respond(200, queue_json("a", &["b", "b", "c"]));
+                player
+                    .view
+                    .subscribe()
+                    .wait_for(|v| v.queue_status == "unavailable")
+                    .await
+                    .unwrap();
                 assert_eq!(
-                    next_queue_rows(&mut ui).await,
-                    ["spotify:track:b", "spotify:track:c"]
+                    player
+                        .queue_snapshot()
+                        .tracks
+                        .iter()
+                        .map(|t| t.uri.as_str())
+                        .collect::<Vec<_>>(),
+                    ["spotify:track:b", "spotify:track:c"],
                 );
 
                 // Una respuesta actual conserva el duplicado pendiente de la canción que suena.
@@ -2774,7 +2924,7 @@ mod tests {
         engine.dj.active = true;
         engine.dj.speech = Some(velo_player::DjSpeech {
             title: "Tu nueva onda".into(),
-            artist: "DJ Livi".into(),
+            artist: "DJ".into(),
             album: "DJ".into(),
             image_url: None,
             line: "Vamos con música".into(),
@@ -2794,7 +2944,7 @@ mod tests {
                     view.artist.as_str(),
                     view.dj_line.as_str()
                 ),
-                ("Tu nueva onda", "DJ Livi", "Vamos con música")
+                ("Tu nueva onda", "DJ", "Vamos con música")
             );
             assert_eq!(view.cover_url, LIVI_ART_URL);
             assert!(view.uri.is_empty() && !view.liked && !view.queue_editable);
