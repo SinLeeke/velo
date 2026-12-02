@@ -211,7 +211,9 @@ impl ffi::Actions {
     }
 
     pub fn start_dj_for_playlist(&self, playlist_id: &QString) {
-        core().actions.start_dj_for_playlist(playlist_id.to_string());
+        core()
+            .actions
+            .start_dj_for_playlist(playlist_id.to_string());
     }
 
     pub fn dj_next_segment(&self) {

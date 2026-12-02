@@ -219,10 +219,7 @@ mod tests {
         let voice = state_of(&state, "Velo");
         assert!(voice.is_playing && voice.controllable);
         let track = voice.track.unwrap();
-        assert_eq!(
-            (track.title.as_str(), track.artist.as_str()),
-            ("DJ", "DJ")
-        );
+        assert_eq!((track.title.as_str(), track.artist.as_str()), ("DJ", "DJ"));
         assert!(track.uri.is_none() && track.thumbnail.is_some());
         assert_eq!(
             track.cover_url.as_deref(),

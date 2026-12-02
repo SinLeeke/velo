@@ -13,10 +13,10 @@ async fn main() -> Result<()> {
     let mode = args.first().map(String::as_str).unwrap_or("");
     if !matches!(
         mode,
-        "resolve" | "lexicon" | "voice" | "play" | "start" | "change-wave"
+        "resolve" | "lexicon" | "chain" | "shape" | "voice" | "play" | "start" | "change-wave"
     ) {
         bail!(
-            "Uso: dj_probe -- resolve | lexicon | voice | play <segundos> | start <ID dispositivo> | change-wave"
+            "Uso: dj_probe -- resolve | lexicon | chain | voice | play <segundos> | start <ID dispositivo> | change-wave"
         );
     }
     if mode == "change-wave" {
@@ -81,6 +81,83 @@ async fn probe(engine: &Arc<Engine>, mode: &str, args: &[String], seconds: u64) 
                 block.tracks.iter().filter(|t| t.outro.is_some()).count(),
                 block.next_page_url.is_some()
             );
+            Ok(())
+        }
+        // Two fresh sessions and their page chains: which opening songs Spotify offers.
+        // Prints only track URIs and whether a next page exists (never URLs or SSML).
+        "chain" => {
+            for round in 1..=2 {
+                let mut block = fetch_block(engine.session(), None).await?;
+                for hop in 0..6 {
+                    let opener = block.tracks.first().map(|t| t.uri.as_str()).unwrap_or("-");
+                    println!(
+                        "sesión {round} · set {hop}: abre con {opener}, {} canciones, siguiente: {}",
+                        block.tracks.len(),
+                        block.next_page_url.is_some()
+                    );
+                    let Some(url) = block.next_page_url.clone() else {
+                        break;
+                    };
+                    match fetch_block(engine.session(), Some(&url)).await {
+                        Ok(next) => block = next,
+                        Err(error) => {
+                            println!("  la página siguiente falló: {error}");
+                            break;
+                        }
+                    }
+                }
+            }
+            Ok(())
+        }
+        // Shape of the next page body: keys, types and array lengths only (no values).
+        "shape" => {
+            fn shape(v: &serde_json::Value, depth: usize, out: &mut String) {
+                use serde_json::Value::*;
+                let pad = "  ".repeat(depth);
+                match v {
+                    Object(m) => {
+                        for (k, v) in m {
+                            match v {
+                                Object(_) | Array(_) => {
+                                    out.push_str(&format!("{pad}{k}:\n"));
+                                    shape(v, depth + 1, out)
+                                }
+                                _ => out.push_str(&format!("{pad}{k}: {}\n", kind(v))),
+                            }
+                        }
+                    }
+                    Array(a) => {
+                        out.push_str(&format!("{pad}[{} elementos], el primero:\n", a.len()));
+                        if let Some(first) = a.first() {
+                            shape(first, depth + 1, out)
+                        }
+                    }
+                    _ => out.push_str(&format!("{pad}{}\n", kind(v))),
+                }
+            }
+            fn kind(v: &serde_json::Value) -> &'static str {
+                match v {
+                    serde_json::Value::String(_) => "texto",
+                    serde_json::Value::Number(_) => "número",
+                    serde_json::Value::Bool(_) => "bool",
+                    serde_json::Value::Null => "null",
+                    _ => "?",
+                }
+            }
+            let first = fetch_block(engine.session(), None).await?;
+            let url = first
+                .next_page_url
+                .ok_or_else(|| anyhow::anyhow!("sin página siguiente"))?;
+            let body = engine
+                .session()
+                .spclient()
+                .get_next_page(&url)
+                .await
+                .map_err(|e| anyhow::anyhow!("{:?}", e.kind))?;
+            let value: serde_json::Value = serde_json::from_slice(&body)?;
+            let mut out = String::new();
+            shape(&value, 0, &mut out);
+            print!("{out}");
             Ok(())
         }
         "voice" => {

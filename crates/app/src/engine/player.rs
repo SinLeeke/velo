@@ -1498,8 +1498,17 @@ impl PlayerCtl {
                         .api_ticket()
                         .ok_or(VeloError::NotAuthenticated)?;
                     let current = before.track.as_ref().and_then(|t| t.uri.as_deref());
-                    if current == Some(snapshot.current.as_str())
-                        && before.shuffle == snapshot.shuffle
+                    // The cluster's order is what will play: a different shuffle flag or a
+                    // current song still changing is no reason to show nothing; refresh_queue
+                    // aligns the rows to the playing song (and gives up only if it cannot).
+                    if current != Some(snapshot.current.as_str())
+                        || before.shuffle != snapshot.shuffle
+                    {
+                        tracing::debug!(
+                            ?current, server = %snapshot.current, shuffle = before.shuffle,
+                            server_shuffle = snapshot.shuffle, "queue: cluster differs from the player view"
+                        );
+                    }
                     {
                         let tracks = velo_player::queue::connect_snapshot::describe(
                             engine.session(),
@@ -1519,7 +1528,6 @@ impl PlayerCtl {
                             queue_tracks(tracks, origins),
                         ));
                     }
-                    return Err(VeloError::NotFound);
                 }
             }
         }
@@ -2835,7 +2843,10 @@ mod tests {
                 ui.try_recv().is_err(),
                 "el ticket de sesión invalida la respuesta"
             );
-            assert_eq!(player.queue_snapshot().tracks[0].uri(), "spotify:track:nueva");
+            assert_eq!(
+                player.queue_snapshot().tracks[0].uri(),
+                "spotify:track:nueva"
+            );
         });
     }
 

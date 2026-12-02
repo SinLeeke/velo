@@ -211,11 +211,10 @@ impl LoadTarget {
                     Ok(())
                 }
             }
-            LoadTarget::ShuffledTracks { uris } => {
-                (!uris.is_empty() && uris.iter().all(|uri| playable(uri)))
-                    .then_some(())
-                    .ok_or(PlayerError::InvalidUri)
-            }
+            LoadTarget::ShuffledTracks { uris } => (!uris.is_empty()
+                && uris.iter().all(|uri| playable(uri)))
+            .then_some(())
+            .ok_or(PlayerError::InvalidUri),
         }
     }
 
@@ -913,7 +912,10 @@ impl Engine {
             return Vec::new();
         };
         let origins = observer.updates.borrow();
-        let Some(rows) = origins.as_ref().and_then(|origins| origins.rows_for(snapshot)) else {
+        let Some(rows) = origins
+            .as_ref()
+            .and_then(|origins| origins.rows_for(snapshot))
+        else {
             return Vec::new();
         };
         let known = self.known.lock().unwrap_or_else(|e| e.into_inner());

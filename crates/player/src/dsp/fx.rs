@@ -30,7 +30,11 @@ struct Comb {
 
 impl Comb {
     fn new(len: usize) -> Self {
-        Self { buf: vec![0.0; len], pos: 0, store: 0.0 }
+        Self {
+            buf: vec![0.0; len],
+            pos: 0,
+            store: 0.0,
+        }
     }
     fn step(&mut self, x: f32) -> f32 {
         let out = self.buf[self.pos];
@@ -49,7 +53,10 @@ struct Allpass {
 
 impl Allpass {
     fn new(len: usize) -> Self {
-        Self { buf: vec![0.0; len], pos: 0 }
+        Self {
+            buf: vec![0.0; len],
+            pos: 0,
+        }
     }
     fn step(&mut self, x: f32) -> f32 {
         let held = self.buf[self.pos];
@@ -106,7 +113,12 @@ struct Echo {
 
 impl Echo {
     fn new() -> Self {
-        Self { buf: vec![0.0; MAX_DELAY * 2], pos: 0, delay: 1, feedback: 0.0 }
+        Self {
+            buf: vec![0.0; MAX_DELAY * 2],
+            pos: 0,
+            delay: 1,
+            feedback: 0.0,
+        }
     }
     fn step(&mut self, x: [f32; 2]) -> [f32; 2] {
         let read = (self.pos + MAX_DELAY - self.delay) % MAX_DELAY;

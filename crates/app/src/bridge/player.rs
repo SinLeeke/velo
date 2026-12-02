@@ -671,7 +671,12 @@ impl ffi::Player {
         QString::from(core().player.analysis_json(uri.to_string()))
     }
 
-    pub fn transition_json(&self, playlist_id: &QString, uri_a: &QString, uri_b: &QString) -> QString {
+    pub fn transition_json(
+        &self,
+        playlist_id: &QString,
+        uri_a: &QString,
+        uri_b: &QString,
+    ) -> QString {
         let json = core().player.transition_json(
             &playlist_id.to_string(),
             &uri_a.to_string(),
@@ -718,7 +723,8 @@ impl ffi::Player {
         uri_b: &QString,
         recipe_json: &QString,
     ) {
-        let transition = velo_services::transitions::Transition::from_json(&recipe_json.to_string());
+        let transition =
+            velo_services::transitions::Transition::from_json(&recipe_json.to_string());
         if core().player.save_transition(
             &playlist_id.to_string(),
             &uri_a.to_string(),
@@ -762,7 +768,9 @@ impl ffi::Player {
         uri_b: &QString,
     ) {
         if core().player.save_transition(
-            &playlist_id.to_string(), &uri_a.to_string(), &uri_b.to_string(),
+            &playlist_id.to_string(),
+            &uri_a.to_string(),
+            &uri_b.to_string(),
             Ok(velo_services::transitions::Transition::Auto),
         ) {
             self.transitions_changed(playlist_id);

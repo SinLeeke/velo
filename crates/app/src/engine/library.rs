@@ -368,12 +368,10 @@ fn play_plan(source: &Source, store: &TrackStore, row: Option<usize>) -> Option<
             let entry = store.entry_of(row.unwrap_or(0))?;
             Some(PlayPlan::SearchTrack(store.entries[entry].uri.clone()))
         }
-        Source::Playlist { .. } | Source::Album { .. } | Source::Liked => {
-            Some(PlayPlan::List {
-                uris: store.shown_uris(),
-                index: row.unwrap_or(0),
-            })
-        }
+        Source::Playlist { .. } | Source::Album { .. } | Source::Liked => Some(PlayPlan::List {
+            uris: store.shown_uris(),
+            index: row.unwrap_or(0),
+        }),
         Source::Artist { .. } | Source::SavedAlbums | Source::None => None,
         Source::Show { .. } => Some(PlayPlan::List {
             uris: store.shown_uris(),
@@ -1098,7 +1096,12 @@ impl LibraryCtl {
     }
 
     /// A page of a foreign playlist, through the audio session (F4).
-    async fn fetch_foreign_page(self: &Arc<Self>, uri: &str, offset: u32, gen_id: u64) -> Result<()> {
+    async fn fetch_foreign_page(
+        self: &Arc<Self>,
+        uri: &str,
+        offset: u32,
+        gen_id: u64,
+    ) -> Result<()> {
         let engine = self
             .env
             .audio
@@ -1278,10 +1281,8 @@ impl LibraryCtl {
                         }
                         entry.row[field] = value.clone();
                         if let Some(row) = row {
-                            this.ui.send((
-                                LibModel::Tracks,
-                                ModelOp::SetField { row, field, value },
-                            ));
+                            this.ui
+                                .send((LibModel::Tracks, ModelOp::SetField { row, field, value }));
                         }
                     }
                 }
@@ -1573,9 +1574,11 @@ impl LibraryCtl {
         velo_player::discover::validate_seed(&uri).map_err(|_| VeloError::NotFound)?;
         let api = env.account.api().ok_or(VeloError::NotAuthenticated)?;
         let playlist = api.playlist(id).await?;
-        let items = velo_player::playlist::playlist_items(engine, &uri).await.map_err(|_| {
-            VeloError::Other("No se pudieron leer las canciones de esta playlist.".into())
-        })?;
+        let items = velo_player::playlist::playlist_items(engine, &uri)
+            .await
+            .map_err(|_| {
+                VeloError::Other("No se pudieron leer las canciones de esta playlist.".into())
+            })?;
         Ok((
             playlist.name,
             items.into_iter().map(|item| item.uri).collect(),
@@ -1623,7 +1626,12 @@ impl LibraryCtl {
                 Some(&playlist.images),
             );
             this.sidebar.request_image(playlist.uri.clone());
-            let mixed = this.env.prefs.extras().mixed_playlists.contains(&playlist.id);
+            let mixed = this
+                .env
+                .prefs
+                .extras()
+                .mixed_playlists
+                .contains(&playlist.id);
             this.set_meta(|m| {
                 m.track_count = playlist.track_count;
                 m.owner_id.clone_from(&playlist.owner_id);
@@ -2183,10 +2191,11 @@ impl LibraryCtl {
                         this.player.install_transition_loader(&engine);
                     }
                     let result = match &plan {
-                        PlayPlan::SearchTrack(uri) => this
-                            .player
-                            .load_search_track(&engine, uri.clone(), shuffle, generation)
-                            .await,
+                        PlayPlan::SearchTrack(uri) => {
+                            this.player
+                                .load_search_track(&engine, uri.clone(), shuffle, generation)
+                                .await
+                        }
                         _ => engine.load_in_playlist(target, playlist_id.as_deref()),
                     };
                     match result {
@@ -2202,7 +2211,11 @@ impl LibraryCtl {
                 let env = &this.env;
                 match &plan {
                     PlayPlan::SearchTrack(uri) => {
-                        with_device!(env, &api, api.play_uris(std::slice::from_ref(uri), None).await)
+                        with_device!(
+                            env,
+                            &api,
+                            api.play_uris(std::slice::from_ref(uri), None).await
+                        )
                     }
                     PlayPlan::Context { uri, index } => {
                         let offset = index.map(|i| i as u32);
@@ -3490,7 +3503,10 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-        assert_eq!(play_plan(&Source::Search("x".into()), &empty, Some(0)), None);
+        assert_eq!(
+            play_plan(&Source::Search("x".into()), &empty, Some(0)),
+            None
+        );
         assert_eq!(
             play_plan(&Source::SavedAlbums, &store_of(&uris), None),
             None

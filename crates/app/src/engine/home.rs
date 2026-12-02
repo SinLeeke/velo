@@ -932,7 +932,9 @@ mod tests {
 
 #[cfg(test)]
 mod d1_tests {
-    use super::super::{library::LibraryCtl, player::PlayerCtl, r4b_test_support::Server, test_env};
+    use super::super::{
+        library::LibraryCtl, player::PlayerCtl, r4b_test_support::Server, test_env,
+    };
     use serde_json::{Value, json};
     use std::time::Duration;
 

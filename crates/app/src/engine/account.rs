@@ -268,7 +268,8 @@ impl Account {
                     .as_ref()
                     .map(|t| t.uri.clone());
                 if snapshot.shuffle != shuffle || current.as_deref() != Some(&snapshot.current) {
-                    return Err(VeloError::NotFound);
+                    // Same rule as Player::read_queue: show the order that will play.
+                    tracing::debug!(?current, server = %snapshot.current, "queue: session differs from the player view");
                 }
                 let tracks =
                     velo_player::queue::connect_snapshot::describe(engine.session(), &snapshot)

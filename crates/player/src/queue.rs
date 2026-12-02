@@ -1093,7 +1093,9 @@ pub(crate) fn observe_connect_origins(
     let (tx, rx) = tokio::sync::watch::channel::<Option<ConnectQueueOrigins>>(None);
     let task = tokio::spawn(async move {
         while let Some(update) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
-            let Some(next) = update.ok().and_then(|update| ConnectQueueOrigins::decode(&update))
+            let Some(next) = update
+                .ok()
+                .and_then(|update| ConnectQueueOrigins::decode(&update))
             else {
                 continue;
             };

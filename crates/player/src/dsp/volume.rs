@@ -94,11 +94,20 @@ mod tests {
         for volume in ALL {
             let (a0, b0) = gains(volume, 0.0, RAMP);
             let (a1, b1) = gains(volume, 1.0, RAMP);
-            assert!((a0 - 1.0).abs() < 1e-6 && b0.abs() < 1e-6, "{volume:?} inicio");
-            assert!(a1.abs() < 1e-6 && (b1 - 1.0).abs() < 1e-6, "{volume:?} final");
+            assert!(
+                (a0 - 1.0).abs() < 1e-6 && b0.abs() < 1e-6,
+                "{volume:?} inicio"
+            );
+            assert!(
+                a1.abs() < 1e-6 && (b1 - 1.0).abs() < 1e-6,
+                "{volume:?} final"
+            );
             for step in 0..=1000 {
                 let (a, b) = gains(volume, step as f32 / 1000.0, RAMP);
-                assert!((-1e-6..=1.0).contains(&a) && (-1e-6..=1.0).contains(&b), "{volume:?}");
+                assert!(
+                    (-1e-6..=1.0).contains(&a) && (-1e-6..=1.0).contains(&b),
+                    "{volume:?}"
+                );
             }
         }
     }

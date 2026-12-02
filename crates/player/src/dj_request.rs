@@ -32,9 +32,13 @@ pub async fn playlist_radio(engine: &crate::Engine, seeds: &[String]) -> Vec<Str
         requests.spawn(async move {
             let bytes = tokio::time::timeout(
                 Duration::from_secs(8),
-                session
-                    .spclient()
-                    .get_apollo_station("tracks", &uri, Some(MAX_TRACKS), vec![], false),
+                session.spclient().get_apollo_station(
+                    "tracks",
+                    &uri,
+                    Some(MAX_TRACKS),
+                    vec![],
+                    false,
+                ),
             )
             .await
             .ok()?

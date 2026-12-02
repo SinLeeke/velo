@@ -27,7 +27,8 @@ struct Coef {
 
 impl Coef {
     fn new(kind: Kind, hz: f32) -> Self {
-        let w = std::f64::consts::TAU * f64::from(hz.clamp(10.0, 0.45 * FS)) / f64::from(SAMPLE_RATE);
+        let w =
+            std::f64::consts::TAU * f64::from(hz.clamp(10.0, 0.45 * FS)) / f64::from(SAMPLE_RATE);
         let (sin, cos) = w.sin_cos();
         let alpha = sin / (2.0 * Q);
         let a0 = 1.0 + alpha;
@@ -119,8 +120,22 @@ pub struct FilterPlan {
 }
 
 pub fn filter_plan(id: &str) -> FilterPlan {
-    let low = |from, to| Some(Sweep { kind: Kind::Low, from, to, start: 0.0 });
-    let high = |from, to| Some(Sweep { kind: Kind::High, from, to, start: 0.0 });
+    let low = |from, to| {
+        Some(Sweep {
+            kind: Kind::Low,
+            from,
+            to,
+            start: 0.0,
+        })
+    };
+    let high = |from, to| {
+        Some(Sweep {
+            kind: Kind::High,
+            from,
+            to,
+            start: 0.0,
+        })
+    };
     let (low_out, low_in) = (low(20_000.0, 300.0), low(300.0, 20_000.0));
     let (high_out, high_in) = (high(20.0, 1500.0), high(1500.0, 20.0));
     let plan = |a, b| FilterPlan { a, b, riser: false };
@@ -133,10 +148,7 @@ pub fn filter_plan(id: &str) -> FilterPlan {
         "highpass_in" => plan(None, high_in),
         "highpass_in_highpass_out" => plan(high_out, high_in),
         "highpass_in_lowpass_out" => plan(low_out, high_in),
-        "highpass_mid_out" => plan(
-            high(20.0, 1500.0).map(|s| Sweep { start: 0.5, ..s }),
-            None,
-        ),
+        "highpass_mid_out" => plan(high(20.0, 1500.0).map(|s| Sweep { start: 0.5, ..s }), None),
         "noise_riser_out" => FilterPlan {
             riser: true,
             ..FilterPlan::default()
@@ -188,7 +200,10 @@ impl Eq {
     fn gains(self, t: f32, ramp: f32) -> [BandGain; 3] {
         let swap = |at: f32, width: f32| {
             let up = super::volume::edge(t, at, width);
-            BandGain { a: Some(1.0 - up), b: Some(up) }
+            BandGain {
+                a: Some(1.0 - up),
+                b: Some(up),
+            }
         };
         let none = BandGain::default();
         match self {
@@ -197,13 +212,30 @@ impl Eq {
             Self::ThreeBand => [swap(0.7, ramp), swap(0.5, 0.1), swap(0.3, 0.2)],
             Self::BassCut(at) => {
                 let cut = super::volume::edge(t, at, ramp);
-                [BandGain { a: Some(1.0 - cut), b: None }, none, none]
+                [
+                    BandGain {
+                        a: Some(1.0 - cut),
+                        b: None,
+                    },
+                    none,
+                    none,
+                ]
             }
             Self::FadeOutStart => {
-                let out = BandGain { a: Some(1.0 - smooth(t / 0.25)), b: None };
+                let out = BandGain {
+                    a: Some(1.0 - smooth(t / 0.25)),
+                    b: None,
+                };
                 [out; 3]
             }
-            Self::BassFadeOut => [BandGain { a: Some(1.0 - smooth(t)), b: None }, none, none],
+            Self::BassFadeOut => [
+                BandGain {
+                    a: Some(1.0 - smooth(t)),
+                    b: None,
+                },
+                none,
+                none,
+            ],
         }
     }
 }
@@ -267,9 +299,13 @@ impl EqState {
         let [lo, mid, hi] = eq.gains(t, ramp);
         let mids = eq.needs_mids().then_some(self.mid_coef);
         std::array::from_fn(|ch| {
-            let mut sum = self.a.band(ch, a[ch], ga, [lo.a, mid.a, hi.a], mids.as_ref());
+            let mut sum = self
+                .a
+                .band(ch, a[ch], ga, [lo.a, mid.a, hi.a], mids.as_ref());
             if let Some(b) = b {
-                sum += self.b.band(ch, b[ch], gb, [lo.b, mid.b, hi.b], mids.as_ref());
+                sum += self
+                    .b
+                    .band(ch, b[ch], gb, [lo.b, mid.b, hi.b], mids.as_ref());
             }
             sum
         })

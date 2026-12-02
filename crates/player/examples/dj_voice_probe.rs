@@ -52,11 +52,17 @@ async fn probe(engine: &Engine) -> Result<()> {
             .split('/')
             .map(|s| if s.len() > 20 { "<id>" } else { s })
             .collect();
-        let keys: Vec<_> = query.split('&').filter_map(|kv| kv.split('=').next()).collect();
+        let keys: Vec<_> = query
+            .split('&')
+            .filter_map(|kv| kv.split('=').next())
+            .collect();
         format!("{} ? {keys:?}", path.join("/"))
     };
     println!("lexicon_context_url: {}", shape(url));
-    println!("claves del contexto: {:?}", context.metadata.keys().collect::<Vec<_>>());
+    println!(
+        "claves del contexto: {:?}",
+        context.metadata.keys().collect::<Vec<_>>()
+    );
 
     if std::env::args().any(|a| a == "--variants") {
         // ¿Qué parámetro de la sesión cambia el set? (solo contexto; sin TTS)
@@ -65,22 +71,48 @@ async fn probe(engine: &Engine) -> Result<()> {
         let query = next.split_once('?').map_or("", |(_, q)| q);
         for kv in query.split('&') {
             let (k, v) = kv.split_once('=').unwrap_or((kv, ""));
-            let class = |c: char| if c.is_ascii_digit() { 'd' } else if c.is_ascii_hexdigit() { 'h' } else { '?' };
-            println!("next.{k}: len {} forma {}", v.len(), v.chars().map(class).collect::<String>());
+            let class = |c: char| {
+                if c.is_ascii_digit() {
+                    'd'
+                } else if c.is_ascii_hexdigit() {
+                    'h'
+                } else {
+                    '?'
+                }
+            };
+            println!(
+                "next.{k}: len {} forma {}",
+                v.len(),
+                v.chars().map(class).collect::<String>()
+            );
         }
         let first = |b: &velo_player::dj::DjBlock| b.tracks.first().map(|t| t.uri.clone());
         println!("base primera: {:?}", first(&base));
         let sep = if url.contains('?') { '&' } else { '?' };
-        let request_id: String = (0..32u64).map(|i| char::from_digit((i * 7 + std::process::id() as u64 % 13) as u32 % 16, 16).unwrap()).collect();
+        let request_id: String = (0..32u64)
+            .map(|i| {
+                char::from_digit((i * 7 + std::process::id() as u64 % 13) as u32 % 16, 16).unwrap()
+            })
+            .collect();
         for (name, extra) in [
             ("requestId", format!("requestId={request_id}")),
-            ("previousSegmentId", format!("previousSegmentId={request_id}")),
-            ("ambos", format!("requestId={request_id}&previousSegmentId={request_id}")),
+            (
+                "previousSegmentId",
+                format!("previousSegmentId={request_id}"),
+            ),
+            (
+                "ambos",
+                format!("requestId={request_id}&previousSegmentId={request_id}"),
+            ),
         ] {
             let page = format!("{url}{sep}{extra}");
             match spclient.get_next_page(&page).await {
                 Ok(body) => match parse_block(&body) {
-                    Ok(b) => println!("variante {name}: primera {:?} igual_base={}", first(&b), first(&b) == first(&base)),
+                    Ok(b) => println!(
+                        "variante {name}: primera {:?} igual_base={}",
+                        first(&b),
+                        first(&b) == first(&base)
+                    ),
                     Err(e) => println!("variante {name}: {e}"),
                 },
                 Err(e) => println!("variante {name}: error {e}"),
@@ -108,7 +140,9 @@ async fn probe(engine: &Engine) -> Result<()> {
             .collect();
         println!("sesion {round}: primeras pistas {firsts:?}");
         for meta in narration_meta(&body)? {
-            let Some(map) = meta.as_object() else { continue };
+            let Some(map) = meta.as_object() else {
+                continue;
+            };
             for (key, value) in map {
                 if key.starts_with("narration.") {
                     keys.insert(key.clone());

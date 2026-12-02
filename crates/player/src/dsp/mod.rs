@@ -125,7 +125,8 @@ impl TransitionDsp {
             let b = b.unwrap_or([0.0; 2]);
             [a[0] * ga + b[0] * gb, a[1] * ga + b[1] * gb]
         } else {
-            self.eq_state.blend(self.eq, a, b, (ga, gb), t, self.bass_ramp)
+            self.eq_state
+                .blend(self.eq, a, b, (ga, gb), t, self.bass_ramp)
         };
         let wet = self.fx.process(a, t, self.cut_ramp);
         out[0] += wet[0];
@@ -191,7 +192,10 @@ mod tests {
     }
     /// Amplitud de `hz` en el canal `ch`, entre las fracciones `from` y `to` de la salida.
     fn amp(out: &[[f32; 2]], from: f32, to: f32, ch: usize, hz: f64) -> f64 {
-        let (start, end) = ((out.len() as f32 * from) as usize, (out.len() as f32 * to) as usize);
+        let (start, end) = (
+            (out.len() as f32 * from) as usize,
+            (out.len() as f32 * to) as usize,
+        );
         let (mut re, mut im) = (0.0, 0.0);
         for (i, frame) in out[start..end].iter().enumerate() {
             let phase = std::f64::consts::TAU * hz * (start + i) as f64 / SECOND as f64;
@@ -206,8 +210,14 @@ mod tests {
             .fold(0.0, f32::max)
     }
     fn rms(out: &[[f32; 2]], from: f32, to: f32) -> f32 {
-        let (start, end) = ((out.len() as f32 * from) as usize, (out.len() as f32 * to) as usize);
-        let sum: f32 = out[start..end].iter().map(|f| f[0] * f[0] + f[1] * f[1]).sum();
+        let (start, end) = (
+            (out.len() as f32 * from) as usize,
+            (out.len() as f32 * to) as usize,
+        );
+        let sum: f32 = out[start..end]
+            .iter()
+            .map(|f| f[0] * f[0] + f[1] * f[1])
+            .sum();
         (sum / (2 * (end - start)) as f32).sqrt()
     }
     /// A en el canal izquierdo, B en el derecho, cada uno con `hz` a 0,2 de amplitud.
@@ -229,7 +239,11 @@ mod tests {
         for (n, got) in out.iter().enumerate() {
             let (ga, gb) = mix::gains((n as f32 + 0.5) / frames as f32);
             let (a, b) = (a(n), b(n));
-            assert_eq!(*got, [a[0] * ga + b[0] * gb, a[1] * ga + b[1] * gb], "frame {n}");
+            assert_eq!(
+                *got,
+                [a[0] * ga + b[0] * gb, a[1] * ga + b[1] * gb],
+                "frame {n}"
+            );
         }
     }
 
@@ -244,7 +258,10 @@ mod tests {
         assert!(rel(&center, 0.75, 0.9, 0, 60.0) < 0.15 && rel(&center, 0.75, 0.9, 1, 60.0) > 0.9);
         for hz in [1000.0, 6000.0] {
             for (from, to) in [(0.1, 0.25), (0.75, 0.9)] {
-                assert!((rel(&center, from, to, 0, hz) - 1.0).abs() < 0.1, "agudos de A {hz}");
+                assert!(
+                    (rel(&center, from, to, 0, hz) - 1.0).abs() < 0.1,
+                    "agudos de A {hz}"
+                );
             }
         }
         // custom = bass_swap_center.
@@ -259,7 +276,11 @@ mod tests {
         // agudos primero (0,3), medios (0,5) y graves (0,7).
         let band = |from, to, hz| rel(&three, from, to, 0, hz);
         // Los 6 kHz se cuelan un 15 % por la banda de medios (paso bajo de 2,5 kHz de segundo orden).
-        assert!(band(0.42, 0.46, 6000.0) < 0.2 && band(0.42, 0.46, 1000.0) > 0.8 && band(0.42, 0.46, 60.0) > 0.9);
+        assert!(
+            band(0.42, 0.46, 6000.0) < 0.2
+                && band(0.42, 0.46, 1000.0) > 0.8
+                && band(0.42, 0.46, 60.0) > 0.9
+        );
         // La banda de graves de M1 es el complemento de un paso alto: a 1 kHz deja pasar ≈ 28 %.
         assert!(band(0.58, 0.62, 1000.0) < 0.35 && band(0.58, 0.62, 60.0) > 0.9);
         assert!(band(0.8, 0.9, 60.0) < 0.15 && rel(&three, 0.8, 0.9, 1, 60.0) > 0.9);
@@ -287,8 +308,15 @@ mod tests {
         let (a, b) = tones(&[60.0, 1000.0]);
         // El paso natural de 60 Hz + 1 kHz a 0,2 de amplitud es ≈ 0,03.
         for eq in [
-            "bass_swap_center", "bass_swap_end", "bass_swap_start", "three_band_fade",
-            "bass_cut_fast", "bass_cut_long", "fade_out_start", "bass_fade_out", "none",
+            "bass_swap_center",
+            "bass_swap_end",
+            "bass_swap_start",
+            "three_band_fade",
+            "bass_cut_fast",
+            "bass_cut_long",
+            "fade_out_start",
+            "bass_fade_out",
+            "none",
         ] {
             let out = render(TransitionRecipe { eq, ..BASE }, SECOND, &a, &b);
             assert!(max_jump(&out) < 0.06, "{eq}: salto {}", max_jump(&out));
@@ -319,13 +347,25 @@ mod tests {
 
         // `X_in_Y_out`: X es el filtro de B y Y el de A.
         let combo = run("lowpass_in_highpass_out");
-        assert!(rel(&combo, early.0, early.1, 1, 8000.0) < 0.3 && rel(&combo, late.0, late.1, 0, 200.0) < 0.15);
+        assert!(
+            rel(&combo, early.0, early.1, 1, 8000.0) < 0.3
+                && rel(&combo, late.0, late.1, 0, 200.0) < 0.15
+        );
         let combo = run("highpass_in_lowpass_out");
-        assert!(rel(&combo, early.0, early.1, 1, 200.0) < 0.1 && rel(&combo, late.0, late.1, 0, 8000.0) < 0.15);
+        assert!(
+            rel(&combo, early.0, early.1, 1, 200.0) < 0.1
+                && rel(&combo, late.0, late.1, 0, 8000.0) < 0.15
+        );
         let combo = run("lowpass_in_lowpass_out");
-        assert!(rel(&combo, early.0, early.1, 1, 8000.0) < 0.3 && rel(&combo, late.0, late.1, 0, 8000.0) < 0.15);
+        assert!(
+            rel(&combo, early.0, early.1, 1, 8000.0) < 0.3
+                && rel(&combo, late.0, late.1, 0, 8000.0) < 0.15
+        );
         let combo = run("highpass_in_highpass_out");
-        assert!(rel(&combo, early.0, early.1, 1, 200.0) < 0.1 && rel(&combo, late.0, late.1, 0, 200.0) < 0.15);
+        assert!(
+            rel(&combo, early.0, early.1, 1, 200.0) < 0.1
+                && rel(&combo, late.0, late.1, 0, 200.0) < 0.15
+        );
 
         let mid = run("highpass_mid_out");
         assert!(rel(&mid, 0.3, 0.45, 0, 200.0) > 0.9 && rel(&mid, late.0, late.1, 0, 200.0) < 0.25);
@@ -333,8 +373,14 @@ mod tests {
 
         let slow = |n| [sine(n, 440.0, 0.3), sine(n, 440.0, 0.3)];
         for filter in [
-            "lowpass_out", "lowpass_in", "lowpass_in_lowpass_out", "lowpass_in_highpass_out",
-            "highpass_out", "highpass_in", "highpass_in_highpass_out", "highpass_in_lowpass_out",
+            "lowpass_out",
+            "lowpass_in",
+            "lowpass_in_lowpass_out",
+            "lowpass_in_highpass_out",
+            "highpass_out",
+            "highpass_in",
+            "highpass_in_highpass_out",
+            "highpass_in_lowpass_out",
             "highpass_mid_out",
         ] {
             let out = render(TransitionRecipe { filter, ..BASE }, SECOND, slow, slow);
@@ -346,9 +392,16 @@ mod tests {
     #[test]
     fn noise_riser_rises_stays_low_and_ends_silent() {
         let silent = |_| [0.0; 2];
-        let recipe = TransitionRecipe { filter: "noise_riser_out", ..BASE };
+        let recipe = TransitionRecipe {
+            filter: "noise_riser_out",
+            ..BASE
+        };
         let out = render(recipe, SECOND * 2, silent, silent);
-        let (low, mid, high) = (rms(&out, 0.1, 0.2), rms(&out, 0.4, 0.5), rms(&out, 0.7, 0.8));
+        let (low, mid, high) = (
+            rms(&out, 0.1, 0.2),
+            rms(&out, 0.4, 0.5),
+            rms(&out, 0.7, 0.8),
+        );
         assert!(low < mid && mid < high, "{low} {mid} {high}");
         assert!(out.iter().flatten().all(|x| x.abs() <= 0.2));
         assert!(rms(&out, 0.99, 1.0) < 0.01 && out[0] == [0.0; 2]);
@@ -372,16 +425,33 @@ mod tests {
         ] {
             let n0 = (frames as f32 * at) as usize;
             let recipe = TransitionRecipe { effect: id, ..BASE };
-            let with = render_with(&plan(recipe, bpm, vec![], frames), frames, impulse_at(n0), silent);
+            let with = render_with(
+                &plan(recipe, bpm, vec![], frames),
+                frames,
+                impulse_at(n0),
+                silent,
+            );
             let without = render(BASE, frames, impulse_at(n0), silent);
             let wet = |n: usize| with[n][0] - without[n][0];
-            assert!(wet(n0 - 1).abs() < 1e-6 && wet(n0).abs() < 1e-6, "{id}: nada antes del eco");
+            assert!(
+                wet(n0 - 1).abs() < 1e-6 && wet(n0).abs() < 1e-6,
+                "{id}: nada antes del eco"
+            );
             let first = wet(n0 + delay);
-            assert!((first - 0.5 * 0.8).abs() < 0.01, "{id}: eco a {delay}: {first}");
-            assert!(wet(n0 + delay - 1).abs() < 1e-6 && wet(n0 + delay + 1).abs() < 1e-6, "{id}");
+            assert!(
+                (first - 0.5 * 0.8).abs() < 0.01,
+                "{id}: eco a {delay}: {first}"
+            );
+            assert!(
+                wet(n0 + delay - 1).abs() < 1e-6 && wet(n0 + delay + 1).abs() < 1e-6,
+                "{id}"
+            );
             if n0 + 2 * delay < frames * 9 / 10 {
                 let second = wet(n0 + 2 * delay);
-                assert!((second - first * feedback).abs() < 0.01, "{id}: realimentación {second}");
+                assert!(
+                    (second - first * feedback).abs() < 0.01,
+                    "{id}: realimentación {second}"
+                );
             }
         }
     }
@@ -391,19 +461,42 @@ mod tests {
         let frames = SECOND * 3;
         let a = |n| [sine(n, 440.0, 0.3), sine(n, 440.0, 0.3)];
         let silent = |_| [0.0; 2];
-        for (id, from) in [("reverb_end_cut", 0.62), ("reverb_end_out", 0.65), ("reverb_center_out", 0.45)] {
+        for (id, from) in [
+            ("reverb_end_cut", 0.62),
+            ("reverb_end_out", 0.65),
+            ("reverb_center_out", 0.45),
+        ] {
             let with = render(TransitionRecipe { effect: id, ..BASE }, frames, a, silent);
             let without = render(BASE, frames, a, silent);
-            let wet: Vec<_> = with.iter().zip(&without).map(|(w, d)| [w[0] - d[0], w[1] - d[1]]).collect();
-            assert!(rms(&wet[..(frames as f32 * from) as usize], 0.0, 1.0) < 1e-6, "{id}: solo desde su envío");
+            let wet: Vec<_> = with
+                .iter()
+                .zip(&without)
+                .map(|(w, d)| [w[0] - d[0], w[1] - d[1]])
+                .collect();
+            assert!(
+                rms(&wet[..(frames as f32 * from) as usize], 0.0, 1.0) < 1e-6,
+                "{id}: solo desde su envío"
+            );
             assert!(rms(&wet, 0.8, 0.85) > 0.01, "{id}: hay reverberación");
             assert!(*wet.last().unwrap() == [0.0; 2] || rms(&wet, 0.995, 1.0) < 0.01);
             assert!(max_jump(&with) < 0.15, "{id}: salto {}", max_jump(&with));
         }
         // El corte deja una cola que decae; la variante de salida sigue alimentada.
-        let cut = render(TransitionRecipe { effect: "reverb_end_cut", ..BASE }, frames, a, silent);
+        let cut = render(
+            TransitionRecipe {
+                effect: "reverb_end_cut",
+                ..BASE
+            },
+            frames,
+            a,
+            silent,
+        );
         let plain = render(BASE, frames, a, silent);
-        let tail: Vec<_> = cut.iter().zip(&plain).map(|(w, d)| [w[0] - d[0], 0.0]).collect();
+        let tail: Vec<_> = cut
+            .iter()
+            .zip(&plain)
+            .map(|(w, d)| [w[0] - d[0], 0.0])
+            .collect();
         assert!(rms(&tail, 0.86, 0.89) > 0.0);
         let dry = |out: &[[f32; 2]]| rms(out, 0.85, 0.89);
         assert!(dry(&cut) < dry(&plain) + 0.5, "sanity");
@@ -425,7 +518,12 @@ mod tests {
         let frames = SECOND * 4;
         let beats: Vec<u32> = (0..8).map(|k| k * 500).collect();
         // Ruido determinista sin periodicidad propia.
-        let noise = |n: usize| [(((n * 2_654_435_761) >> 7) & 1023) as f32 / 1024.0 - 0.5, 0.0];
+        let noise = |n: usize| {
+            [
+                (((n * 2_654_435_761) >> 7) & 1023) as f32 / 1024.0 - 0.5,
+                0.0,
+            ]
+        };
         let silent = |_| [0.0; 2];
         let looped = |loop_beats, beats: Vec<u32>, a_duration: usize| {
             let recipe = TransitionRecipe { loop_beats, ..BASE };
@@ -436,7 +534,10 @@ mod tests {
         for (beats_n, length) in [(1, 22_050), (2, 44_100), (4, 88_200)] {
             let out = looped(beats_n, beats.clone(), 4000);
             let engage = length;
-            assert!((0..engage).all(|n| out[n] == noise(n)), "{beats_n}: antes del bucle suena A");
+            assert!(
+                (0..engage).all(|n| out[n] == noise(n)),
+                "{beats_n}: antes del bucle suena A"
+            );
             // Tras el micro-fundido de enganche, cada vuelta es idéntica y copia el tramo capturado.
             for n in engage + 200..frames - length - 1500 {
                 assert_eq!(out[n], out[n + length], "{beats_n} beats: {n}");
@@ -448,11 +549,17 @@ mod tests {
                 assert!(out[engage + length + 5000] != noise(engage + length + 5000));
             }
             let sine_out = {
-                let recipe = TransitionRecipe { loop_beats: beats_n, ..BASE };
+                let recipe = TransitionRecipe {
+                    loop_beats: beats_n,
+                    ..BASE
+                };
                 let sine = |n| [sine(n, 100.0, 0.5), 0.0];
                 render_with(&plan_for(recipe, &beats, frames), frames, sine, silent)
             };
-            assert!(max_jump(&sine_out) < 0.05, "{beats_n}: los bordes del bucle no hacen clic");
+            assert!(
+                max_jump(&sine_out) < 0.05,
+                "{beats_n}: los bordes del bucle no hacen clic"
+            );
         }
         // El primer beat tras el inicio del cruce (300 ms de A ya sonaron): el bucle empieza en 500 ms.
         let late = looped(2, beats.clone(), 4300);
@@ -473,8 +580,19 @@ mod tests {
     fn beat_sync_speeds_b_up_to_a_and_lands_on_a_whole_frame() {
         let frames = SECOND * 2;
         let b_plan = |bpm_a, bpm_b, sync| {
-            let mut plan = plan(TransitionRecipe { beat_sync: sync, ..BASE }, bpm_a, vec![], frames);
-            plan.b = Some(Arc::new(TrackAnalysis { bpm: bpm_b, ..Default::default() }));
+            let mut plan = plan(
+                TransitionRecipe {
+                    beat_sync: sync,
+                    ..BASE
+                },
+                bpm_a,
+                vec![],
+                frames,
+            );
+            plan.b = Some(Arc::new(TrackAnalysis {
+                bpm: bpm_b,
+                ..Default::default()
+            }));
             let mut dsp = TransitionDsp::new();
             dsp.begin(&plan, frames);
             dsp
@@ -499,19 +617,31 @@ mod tests {
             let t = (n as f32 + 0.5) / frames as f32;
             let rate = dsp.b_rate(t, frames - 1 - n, rs.phase());
             if n == frames / 4 {
-                assert!((rate - dsp.sync).abs() < 1e-6, "velocidad plena a mitad del cruce");
+                assert!(
+                    (rate - dsp.sync).abs() < 1e-6,
+                    "velocidad plena a mitad del cruce"
+                );
             }
             out.push(rs.output(rate));
         }
         let crossings = |range: std::ops::Range<usize>| {
-            out[range].windows(2).filter(|w| w[0][0] <= 0.0 && w[1][0] > 0.0).count()
+            out[range]
+                .windows(2)
+                .filter(|w| w[0][0] <= 0.0 && w[1][0] > 0.0)
+                .count()
         };
         // 441 Hz: 100 frames por periodo en B; con rapidez 1,0811 el periodo medido es 92,5.
         let fast = crossings(SECOND / 4..SECOND * 3 / 4);
         let expected = (SECOND / 2) as f32 * dsp.sync / 100.0;
-        assert!((fast as f32 - expected).abs() <= 2.0, "{fast} vs {expected}");
+        assert!(
+            (fast as f32 - expected).abs() <= 2.0,
+            "{fast} vs {expected}"
+        );
         let slow = crossings(frames - SECOND / 5..frames);
-        assert!((slow as f32 - (SECOND / 5) as f32 / 100.0).abs() <= 2.0, "vuelve a 1,0: {slow}");
+        assert!(
+            (slow as f32 - (SECOND / 5) as f32 / 100.0).abs() <= 2.0,
+            "vuelve a 1,0: {slow}"
+        );
         // B termina en un frame entero: lo siguiente que lee pcm.rs es la muestra que continúa.
         let end = rs.phase();
         assert!((end - end.round()).abs() < 1e-3, "fase final {end}");
@@ -534,7 +664,10 @@ mod tests {
             ..BASE
         };
         let mut plan = plan(recipe, 120, beats, frames);
-        plan.b = Some(Arc::new(TrackAnalysis { bpm: 126, ..Default::default() }));
+        plan.b = Some(Arc::new(TrackAnalysis {
+            bpm: 126,
+            ..Default::default()
+        }));
         let mut dsp = TransitionDsp::new();
         let start = std::time::Instant::now();
         let mut acc = 0.0;
@@ -556,7 +689,14 @@ mod tests {
         }
         let elapsed = start.elapsed().as_secs_f64();
         let ratio = elapsed / 60.0;
-        println!("dsp_cost: {elapsed:.3} s para 60 s de audio ({:.3} % del tiempo real) {acc}", ratio * 100.0);
-        assert!(ratio < 0.02, "el DSP cuesta {:.2} % del tiempo real", ratio * 100.0);
+        println!(
+            "dsp_cost: {elapsed:.3} s para 60 s de audio ({:.3} % del tiempo real) {acc}",
+            ratio * 100.0
+        );
+        assert!(
+            ratio < 0.02,
+            "el DSP cuesta {:.2} % del tiempo real",
+            ratio * 100.0
+        );
     }
 }

@@ -829,7 +829,8 @@ impl Playback {
         if plan.is_some() {
             self.mix_plan = plan;
             self.bass_curve = false;
-            self.dsp.get_or_insert_with(|| Box::new(TransitionDsp::new()));
+            self.dsp
+                .get_or_insert_with(|| Box::new(TransitionDsp::new()));
         }
     }
     fn stop_dsp(&mut self) {
@@ -1440,7 +1441,11 @@ impl OutputControl {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).analysis = Some(lookup);
     }
     pub fn preview_analysis(&self) -> Option<AnalysisLookup> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).analysis.clone()
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .analysis
+            .clone()
     }
     pub fn play_preview(
         &self,
@@ -3158,7 +3163,10 @@ mod tests {
         for _ in 0..SECOND * 2 {
             assert_eq!(recipe.deck_frame(), auto.deck_frame());
         }
-        assert!(!recipe.dsp_on && recipe.resampler.is_none(), "el DSP se apaga al promover B");
+        assert!(
+            !recipe.dsp_on && recipe.resampler.is_none(),
+            "el DSP se apaga al promover B"
+        );
     }
 
     #[test]
@@ -3176,19 +3184,27 @@ mod tests {
         let a: Vec<_> = (0..SECOND).flat_map(|f| [mix_sine(f, 220.0); 2]).collect();
         state.push_decoded(&a);
         natural_next(&mut state, &tx, album_item(MIX_B, "Mapa", 1));
-        let b: Vec<_> = (0..SECOND * 2).flat_map(|f| [mix_sine(f, 330.0); 2]).collect();
+        let b: Vec<_> = (0..SECOND * 2)
+            .flat_map(|f| [mix_sine(f, 330.0); 2])
+            .collect();
         state.push_decoded(&b);
         let mut out = Vec::new();
         let mut started = false;
         for _ in 0..SECOND * 3 / 2 {
             started |= state.dsp_on;
-            let Some(frame) = state.deck_frame() else { break };
+            let Some(frame) = state.deck_frame() else {
+                break;
+            };
             out.push(frame);
         }
         assert!(started, "la receta activó el DSP");
         assert!(!state.dsp_on && state.resampler.is_none() && state.mix_plan.is_none());
         assert_eq!(out.len(), SECOND * 3 / 2, "B sigue sonando tras el cruce");
-        assert!(out.iter().flatten().all(|x| x.is_finite() && x.abs() <= 1.0));
+        assert!(
+            out.iter()
+                .flatten()
+                .all(|x| x.is_finite() && x.abs() <= 1.0)
+        );
         let jump = out
             .windows(2)
             .map(|w| (w[1][0] - w[0][0]).abs().max((w[1][1] - w[0][1]).abs()))
@@ -3196,7 +3212,9 @@ mod tests {
         assert!(jump < 0.12, "salto de {jump} (incluye el relevo de B)");
         // Tras el relevo B suena sola, sin cambios de ganancia: amplitud 0,3.
         let tail = &out[out.len() - SECOND / 4..];
-        assert!(tail.iter().all(|f| f[0].abs() <= 0.3 + 1e-3) && tail.iter().any(|f| f[0].abs() > 0.29));
+        assert!(
+            tail.iter().all(|f| f[0].abs() <= 0.3 + 1e-3) && tail.iter().any(|f| f[0].abs() > 0.29)
+        );
     }
 
     #[test]
