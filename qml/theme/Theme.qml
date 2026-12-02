@@ -1312,4 +1312,16 @@ QtObject {
         readonly property int djHaloInset: theme.px(2)
         readonly property real djHaloScale: 1.09
     }
+
+    // T1
+    readonly property QtObject pageTransition: QtObject {
+        readonly property int exitMs: 72
+        readonly property int enterMs: 192
+        readonly property int travel: theme.px(28)
+        readonly property real exitScale: 0.987
+        readonly property real overshoot: 0.65
+        readonly property int cascadeStep: 12
+        readonly property int cascadeLimit: 6
+        readonly property int cascadeRise: theme.px(6)
+    }
 }

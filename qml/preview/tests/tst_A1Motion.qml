@@ -51,14 +51,16 @@ TestCase {
 
     function test_cache_evicts_after_last_entrance() {
         const lib = createTemporaryObject(libraryComponent, test)
-        for (const kind of ["search", "artist", "albums", "artists", "profile", "liked", "settings"])
+        for (const kind of ["search", "artist", "albums", "artists", "profile", "liked", "settings"]) {
             lib.navigate(kind, "", "")
+            tryCompare(lib, "pageKind", kind)
+        }
         verify(lib.pageCache.search)
         tryVerify(() => !("search" in lib.pageCache))   // oldest family goes after the entrance
         verify(lib.pageCache.home)                        // Home is the root of history: never evicted
         compare(Object.keys(lib.pageCache).length, 7)
         lib.goBack()
-        compare(lib.currentPageItem, lib.pageCache.tracks)
+        tryCompare(lib, "currentPageItem", lib.pageCache.tracks)
     }
 
     function test_halo_stops_in_performance_mode_and_background() {

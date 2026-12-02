@@ -4,6 +4,7 @@ import Velo.Backend as Backend
 import "../theme"
 import "../components"
 import "../components/glass"
+import "../components/motion"
 import "../components/library"
 import "../components/flight"
 
@@ -86,6 +87,8 @@ Item {
     property var pageCache: ({})
     property var recentPageFamilies: []
     property string loadedRouteKey: ""
+    property var pendingEntry: null
+    property bool freshEntry: false
     function pageFamily(kind) {
         return ["home", "search", "artist", "albums", "artists", "profile", "settings", "show"].indexOf(kind) >= 0 ? kind : "tracks"
     }
@@ -98,16 +101,24 @@ Item {
 
     function navigate(kind, id, owner) {
         const entry = { kind: kind, id: id || "", owner: owner || "", query: kind === "search" ? searchQuery : "", scrollY: 0 }
-        if (historyIndex >= 0 && pageKind === kind && itemId === entry.id) return
+        const selectedKind = pendingEntry ? pendingEntry.kind : pageKind
+        const selectedId = pendingEntry ? pendingEntry.id : itemId
+        if (historyIndex >= 0 && selectedKind === kind && selectedId === entry.id) return
         rememberScroll()
         const next = history.slice(0, historyIndex + 1)
         next.push(entry)
         history = next
         historyIndex = next.length - 1
-        activate(entry, true)
+        requestPage(entry, 1, true)
     }
-    // `rise`: a new route enters rising 8 px; Atrás/Adelante only fade (C1).
-    function activate(entry, rise) {
+    function requestPage(entry, direction, fresh) {
+        pendingEntry = entry
+        freshEntry = fresh
+        pageLoader.begin(direction)
+    }
+    function activate() {
+        const entry = pendingEntry
+        pendingEntry = null
         pendingScroll = -1
         restoreTarget = null
         if (pageLoader.item) { pageLoader.item.visible = false; pageLoader.item.enabled = false }
@@ -160,10 +171,14 @@ Item {
         pageLoader.item = page
         page.enabled = true; page.visible = true
         Qt.callLater(syncActiveScroller)
-        enterPage(rise === true)
         // Atrás / Adelante: back to where the page was scrolled (P2-5), once its rows are there.
-        pendingScroll = rise && entry.kind === "settings" && entry.id !== "" ? -1 : entry.scrollY || 0
+        pendingScroll = freshEntry && entry.kind === "settings" && entry.id !== "" ? -1 : entry.scrollY || 0
         Qt.callLater(restoreScroll)
+        // Newly constructed pages already choreograph their own shelves/rows.
+        if (reused) Qt.callLater(revealCachedPage)
+    }
+    function revealCachedPage() {
+        if (pageLoader.entering) pageLoader.revealVisible(activeScroller)
     }
     // Scroll position per history entry. The page's main scroller is its tallest Flickable
     // (ListView / GridView / Flickable); found on demand, nothing runs while scrolling.
@@ -180,7 +195,7 @@ Item {
         return best
     }
     function rememberScroll() {
-        if (historyIndex < 0 || historyIndex >= history.length) return
+        if (pendingEntry || historyIndex < 0 || historyIndex >= history.length) return
         const flick = mainFlickable(pageLoader.item)
         history[historyIndex].scrollY = flick ? flick.contentY - flick.originY : 0
         const state = {}
@@ -223,7 +238,8 @@ Item {
     function showSearchResults(query) {
         const q = query.trim()
         if (q === "") return
-        if (pageKind === "search" && pageLoader.item) { pageLoader.item.submit(q); return }
+        if (pendingEntry && pendingEntry.kind === "search") { pendingEntry.query = q; return }
+        if (!pendingEntry && pageKind === "search" && pageLoader.item) { pageLoader.item.submit(q); return }
         searchQuery = q
         navigate("search", "", "")
     }
@@ -233,28 +249,6 @@ Item {
             pageCache[family].destroy()
             delete pageCache[family]
         }
-    }
-    // The incoming page is live from the first frame. An interruption keeps the reached opacity.
-    function enterPage(rise) {
-        const midway = pageIn.running
-        pageIn.restarting = true
-        pageIn.stop()                       // writes the reached opacity back and emits finished
-        pageIn.restarting = false
-        if (Theme.motion.fast <= 0) {
-            pageLoader.opacity = 1; pageLoader.y = 0
-            evictPages()
-            return
-        }
-        pageFade.from = midway ? pageLoader.opacity : 0
-        pageRise.from = midway ? pageLoader.y : rise ? Theme.entrance.pageShift : 0
-        pageIn.start()
-    }
-    ParallelAnimation {
-        id: pageIn
-        property bool restarting: false
-        onFinished: if (!restarting) root.evictPages()
-        OpacityAnimator { id: pageFade; target: pageLoader; to: 1; duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-        YAnimator { id: pageRise; target: pageLoader; to: 0; duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
     }
     // M1b: the open playlist was deleted / removed from the library (any menu): back to Inicio,
     // and its entries leave the history so Atrás never reopens it.
@@ -267,7 +261,8 @@ Item {
         }
         history = kept
         historyIndex = Math.min(Math.max(index, -1), kept.length - 1)
-        if (pageKind === "playlist" && itemId === id) navigate("home", "", "")
+        if (pendingEntry ? pendingEntry.kind === "playlist" && pendingEntry.id === id
+                         : pageKind === "playlist" && itemId === id) navigate("home", "", "")
     }
     Connections {
         target: Backend.Actions
@@ -275,8 +270,8 @@ Item {
             if (!saved && uri.startsWith("spotify:playlist:")) root.forgetPlaylist(uri.slice("spotify:playlist:".length))
         }
     }
-    function goBack() { if (historyIndex > 0) { rememberScroll(); activate(history[--historyIndex], false) } }
-    function goForward() { if (historyIndex + 1 < history.length) { rememberScroll(); activate(history[++historyIndex], false) } }
+    function goBack() { if (historyIndex > 0) { rememberScroll(); requestPage(history[--historyIndex], -1, false) } }
+    function goForward() { if (historyIndex + 1 < history.length) { rememberScroll(); requestPage(history[++historyIndex], 1, false) } }
     function rememberQuery(query) {
         searchQuery = query
         if (searchBox.text !== query) searchBox.text = query
@@ -445,9 +440,7 @@ Item {
         }
     }
     NumberAnimation { id: noticeRise; target: noticeShift; property: "y"; to: 0; duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-    // The page area. The Loader sits inside unanchored so its y can rise on entry (YAnimator)
-    // without fighting anchors. The page edge follows the docked queue at once: easing it would
-    // animate a width (relayout), so the queue panel moves instead.
+    // The notice moves the whole page host independently of horizontal navigation.
     Item {
         id: pageArea
         anchors.left: parent.left
@@ -458,9 +451,11 @@ Item {
         anchors.topMargin: root.titleInset + Theme.space.sm + (root.noticeOn ? audioNotice.height + Theme.space.xl : 0)
         anchors.bottom: player.top
         anchors.bottomMargin: Theme.space.xl
-        Item {
+        clip: pageLoader.moving
+        PageTransition {
             id: pageLoader
-            property Item item: null
+            onSwapRequested: root.activate()
+            onSettled: root.evictPages()
             transform: Translate { id: noticeShift }
             width: parent.width
             height: parent.height

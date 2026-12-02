@@ -7,10 +7,11 @@ Máximo ~60 líneas. Solo lo que NO se deduce leyendo el código.
   DJ/Mixear, Livi (rediseño + pedidos), tema Glass, animaciones y accesibilidad.
 - Rama de trabajo: velo-premium. Glass parcial guardado en rama glass-wip (2 commits de agy-ui-G1), se retoma al final.
 - 02-12 00:30: ola 2 verificada SIN commit (Rust verde; QML 302/302): M0 mix, B1 cola/shuffle/búsqueda→radio, L1 sets+voz, H1 Home+Ajustes.
-- 02-12 04:40: verde total sin commit (Rust workspace OK; QML 364/364; contraste 6 presets). Hechos: olas 1-4, F1 base visual,
-  F2 colorTheme, S1 buscador+SmoothWheel, P5a Ajustes/Inicio/Login/EmptyState, logo 02 aplicado, voces 1/33/35/40.
-  En curso (agy): V5 vuelo+Reproduciendo, M3a-2 datos editor, P5b-2 pantallas. Codex agotado hasta 08:50.
-  Pendiente: Glass, M3b, M3c, transiciones de página (ver tareas/jefe-traspaso.md).
+- 02-12 05:55: COMMIT c0a19e0 en rama local `test` (verde: Rust workspace, QML 378/378, contraste 6/6). Hechos además:
+  M3a datos, M3b DSP (sin preview), V5 vuelo+Reproduciendo (cuelgue arreglado), P5b pantallas.
+- 02-12 17:40: ÉPICA CERRADA en `test` (c66c4c2 M3c, 36897d3 Glass+P5c, 21174b0 M3d preescucha+Q1 autoplay/DJ playlist, T1 transiciones).
+  Verde: Rust workspace, QML 407/407, contraste 6/6. Falta el usuario: probar la app, rendimiento, analysis_probe real, merge.
+  Frágil: ListView populate/add transitions bloquean crear filas y rompen Tab (PodcastPage usa entrada por delegado).
 - Síntomas del usuario (01-12): Livi pone siempre la misma música y el mismo diálogo; Spotify ya no usa solo
   la voz Livi (hay más voces); al reproducir un tema de la búsqueda, la cola = resto de resultados en el mismo
   orden (ni shuffle real ni relacionadas). Ver search.rs:618 (play carga 1 pista) y dj.rs:288-372 (nonce/huella).

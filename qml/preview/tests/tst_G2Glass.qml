@@ -309,6 +309,7 @@ TestCase {
         const host = createTemporaryObject(libraryHostComponent, test)
         verify(host)
         host.library.navigate("liked", "", "")
+        tryCompare(host.library, "pageKind", "liked")
         tryCompare(Backend.Library, "loading", false, 2000)
         wait(80)
         host.library.syncActiveScroller()

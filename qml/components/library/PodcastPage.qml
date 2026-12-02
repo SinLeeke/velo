@@ -66,23 +66,11 @@ Item {
         ScrollBar.vertical: LibraryScrollBar {}
         keyNavigationEnabled: true
         onContentYChanged: page.fetchNearEnd()
-        onCountChanged: Qt.callLater(page.fetchNearEnd)
-        // P5c: visible episodes cascade in once with shrinking organic steps (fade only under
-        // reduceMotion; instant in performanceMode / background).
-        populate: Transition {
-            id: episodeCascade
-            SequentialAnimation {
-                PauseAnimation {
-                    duration: {
-                        if (!Theme.p5b.move) return 0
-                        const idx = Math.max(0, Math.min(episodeCascade.ViewTransition.targetIndexes.indexOf(episodeCascade.ViewTransition.index), 8))
-                        return Math.round(Math.pow(idx / 8, 0.78) * Theme.p5c.cascadeSpanMs)
-                    }
-                }
-                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Theme.p5b.fade; easing.type: Easing.OutCubic }
-            }
-        }
-        add: populate
+        onCountChanged: { Qt.callLater(page.fetchNearEnd); if (count > 0 && !cascaded) cascadeDone.restart() }
+        // P5c: the first visible episodes cascade in once. Done per delegate, not with a ListView
+        // populate transition: that one blocks creating rows while it runs and breaks Tab paging.
+        property bool cascaded: false
+        Timer { id: cascadeDone; interval: Theme.p5c.cascadeSpanMs + Theme.p5b.fade; onTriggered: episodes.cascaded = true }
         header: Column {
             readonly property real pinAt: showHero.height
             width: episodes.width - Theme.space.sm
@@ -195,6 +183,13 @@ Item {
             Accessible.name: qsTr("%1, %2").arg(title).arg(addedLabel)
             Accessible.onPressAction: play()
             ListView.onReused: opacity = 1
+            Component.onCompleted: if (!episodes.cascaded && Theme.p5b.fade > 0 && index < 9) entrance.start()
+            SequentialAnimation {
+                id: entrance
+                PropertyAction { target: episode; property: "opacity"; value: 0 }
+                PauseAnimation { duration: Theme.p5b.move ? Math.round(Math.pow(Math.min(episode.index, 8) / 8, 0.78) * Theme.p5c.cascadeSpanMs) : 0 }
+                NumberAnimation { target: episode; property: "opacity"; to: 1; duration: Theme.p5b.fade; easing.type: Easing.OutCubic }
+            }
             function play() { page.playAction(index) }
             function openMenu(x, y) { episodeMenu.uri = episode.uri; episodeMenu.popup(episode, x, y) }
             TapHandler {
