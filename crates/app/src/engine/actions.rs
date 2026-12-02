@@ -14,7 +14,7 @@ use super::{Bus, Env};
 use crate::bridge::source::SourceState;
 use crate::bridge::source::{activate_device, retry_device_action};
 use tokio::task::AbortHandle;
-use velo_player::{Engine, LoadTarget, discover::Discover, dj_request, session_api::catalog};
+use velo_player::{Engine, discover::Discover, dj_request, session_api::catalog};
 
 /// Tracks queued by "Añadir a la cola" on an album or playlist (one Web API call each).
 const CONTEXT_QUEUE_MAX: usize = 50;
@@ -194,6 +194,17 @@ impl ActionsCtl {
     }
 
     pub fn dj_request(self: &Arc<Self>, text: String) {
+        let input = dj_request::validate(&text)
+            .map(|query| DjRequestInput::Text(query.to_owned()))
+            .ok_or("Escribe un pedido de 1 a 120 caracteres, sin caracteres de control.");
+        self.begin_dj_request(input);
+    }
+
+    pub fn start_dj_for_playlist(self: &Arc<Self>, playlist_id: String) {
+        self.begin_dj_request(Ok(DjRequestInput::Playlist(playlist_id)));
+    }
+
+    fn begin_dj_request(self: &Arc<Self>, input: std::result::Result<DjRequestInput, &str>) {
         let mut request = self.dj_request.lock().unwrap_or_else(|e| e.into_inner());
         let generation = request.begin();
         self.ui.send(ActionsUi::DjRequest {
@@ -201,22 +212,25 @@ impl ActionsCtl {
             state: request.state,
             label: String::new(),
         });
-        let Some(query) = dj_request::validate(&text).map(str::to_owned) else {
-            self.finish_dj_request(
-                &mut request,
-                generation,
-                DjRequestState::Error,
-                String::new(),
-                Some("Escribe un pedido de 1 a 120 caracteres, sin caracteres de control.".into()),
-            );
-            return;
+        let input = match input {
+            Ok(input) => input,
+            Err(message) => {
+                self.finish_dj_request(
+                    &mut request,
+                    generation,
+                    DjRequestState::Error,
+                    String::new(),
+                    Some(message.into()),
+                );
+                return;
+            }
         };
         let playback = self.player.begin_playback();
         let this = self.clone();
         request.running = Some(
             self.env
                 .rt
-                .spawn(async move { this.run_dj_request(query, generation, playback).await })
+                .spawn(async move { this.run_dj_request(input, generation, playback).await })
                 .abort_handle(),
         );
     }
@@ -229,8 +243,8 @@ impl ActionsCtl {
             == generation
     }
 
-    async fn run_dj_request(&self, query: String, generation: u64, playback: u64) {
-        let result = self.prepare_dj_request(&query).await;
+    async fn run_dj_request(&self, input: DjRequestInput, generation: u64, playback: u64) {
+        let result = self.prepare_dj_request(input).await;
         let (engine, first_uri, previous_occurrence, announcement) = {
             let mut request = self.dj_request.lock().unwrap_or_else(|e| e.into_inner());
             if request.generation != generation {
@@ -260,11 +274,7 @@ impl ActionsCtl {
             let first_uri = plan.uris[0].clone();
             let previous_occurrence = engine.state().borrow().occurrence;
             self.env.audio.set_chosen_device(None);
-            if let Err(error) = engine.load(LoadTarget::Tracks {
-                uris: plan.uris,
-                index: 0,
-                shuffle: false,
-            }) {
+            if let Err(error) = engine.load_radio(plan.uris, plan.radio_start, false) {
                 self.finish_dj_request(
                     &mut request,
                     generation,
@@ -321,7 +331,7 @@ impl ActionsCtl {
 
     async fn prepare_dj_request(
         &self,
-        query: &str,
+        input: DjRequestInput,
     ) -> std::result::Result<Option<(Arc<Engine>, DjRequestPlan)>, String> {
         let account = self.env.account.snapshot();
         if !account.signed_in {
@@ -336,8 +346,43 @@ impl ActionsCtl {
         let engine = self.env.audio.engine().ok_or_else(|| {
             "La sesión de audio cambió. Vuelve a pedirle música al DJ.".to_owned()
         })?;
-        let result = plan_dj_request(&engine, query).await?;
+        let result = match input {
+            DjRequestInput::Text(query) => plan_dj_request(&engine, &query).await?,
+            DjRequestInput::Playlist(id) => Some(self.plan_playlist_dj(&engine, &id).await?),
+        };
         Ok(result.map(|plan| (engine, plan)))
+    }
+
+    async fn plan_playlist_dj(
+        &self,
+        engine: &Engine,
+        id: &str,
+    ) -> std::result::Result<DjRequestPlan, String> {
+        use super::sidebar::HistoryReader;
+
+        let (name, tracks) = super::library::LibraryCtl::dj_playlist_tracks(&self.env, engine, id)
+            .await
+            .map_err(|e| super::user_message(&e))?;
+        let history = super::player::history::LocalHistoryReader(self.player.history.clone());
+        let most_played: Vec<_> = history
+            .top(usize::MAX)
+            .into_iter()
+            .map(|track| track.uri)
+            .collect();
+        let seeds = dj_request::playlist_seeds(tracks, &most_played);
+        let Some(first) = seeds.first() else {
+            return Err("Esta playlist no tiene canciones para el DJ.".into());
+        };
+        let station = dj_request::playlist_radio(engine, &seeds).await;
+        if station.is_empty() {
+            return Err("Spotify no pudo preparar la radio para esta playlist.".into());
+        }
+        Ok(DjRequestPlan {
+            uris: dj_request::track_list(Some(first), station),
+            announcement: Some(format!("Arranco con algo de {name}.")),
+            label: name,
+            radio_start: 1,
+        })
     }
 
     fn dj_request_playback_current(&self, engine: &Arc<Engine>, playback: u64) -> bool {
@@ -780,10 +825,16 @@ fn dj_request_seed<'a>(query: &str, results: &'a velo_domain::SearchResults) -> 
         .or_else(|| results.tracks.items.first().map(|track| track.uri.as_str()))
 }
 
+enum DjRequestInput {
+    Text(String),
+    Playlist(String),
+}
+
 struct DjRequestPlan {
     uris: Vec<String>,
     label: String,
     announcement: Option<String>,
+    radio_start: usize,
 }
 
 async fn plan_dj_request(
@@ -843,6 +894,7 @@ async fn plan_dj_request(
         uris,
         label,
         announcement,
+        radio_start: usize::from(track.is_some()),
     }))
 }
 

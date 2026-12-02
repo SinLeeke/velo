@@ -294,12 +294,21 @@ pub fn playable(uri: &str) -> bool {
 pub fn align_upcoming(
     current: &str,
     server_current: Option<&str>,
-    mut tracks: Vec<Track>,
+    tracks: Vec<Track>,
 ) -> Option<Vec<Track>> {
+    align_upcoming_by(current, server_current, tracks, |track| &track.uri)
+}
+
+pub fn align_upcoming_by<T>(
+    current: &str,
+    server_current: Option<&str>,
+    mut tracks: Vec<T>,
+    uri: impl Fn(&T) -> &str,
+) -> Option<Vec<T>> {
     if server_current == Some(current) {
         return Some(tracks);
     }
-    let mut anchors = tracks.iter().enumerate().filter(|(_, t)| t.uri == current);
+    let mut anchors = tracks.iter().enumerate().filter(|(_, t)| uri(t) == current);
     let (anchor, _) = anchors.next()?;
     if anchors.next().is_some() {
         return None;
@@ -1022,6 +1031,133 @@ mod tests {
 }
 #[path = "connect_snapshot.rs"]
 pub mod connect_snapshot;
+
+#[derive(Clone, Debug)]
+pub struct ConnectQueueOrigins {
+    snapshot: connect_snapshot::Snapshot,
+    rows: Vec<(bool, Option<usize>)>,
+}
+
+impl ConnectQueueOrigins {
+    fn decode(update: &librespot_protocol::connect::ClusterUpdate) -> Option<Self> {
+        let cluster = update.cluster.as_ref()?;
+        let snapshot = connect_snapshot::decode(update, &cluster.active_device_id)?;
+        let state = cluster.player_state.as_ref()?;
+        let rows = state
+            .next_tracks
+            .iter()
+            .zip(&snapshot.tracks)
+            .map(|(track, occurrence)| {
+                let autoplay = !occurrence.queued && track.provider == "autoplay";
+                let index = (track.provider == "context" && !occurrence.queued)
+                    .then(|| track.metadata.get("context_index")?.parse().ok())
+                    .flatten();
+                (autoplay, index)
+            })
+            .collect();
+        Some(Self { snapshot, rows })
+    }
+
+    pub(crate) fn rows_for(
+        &self,
+        snapshot: &connect_snapshot::Snapshot,
+    ) -> Option<&[(bool, Option<usize>)]> {
+        self.snapshot.same_queue(snapshot).then_some(&self.rows)
+    }
+}
+
+pub(crate) struct ConnectOriginObserver {
+    pub(crate) updates: tokio::sync::watch::Receiver<Option<ConnectQueueOrigins>>,
+    task: tokio::task::AbortHandle,
+}
+
+impl Drop for ConnectOriginObserver {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+// El observador de dispositivos descarta el provider de cada fila al crear su instantánea.
+pub(crate) fn observe_connect_origins(
+    session: &librespot_core::Session,
+) -> Option<ConnectOriginObserver> {
+    use librespot_core::dealer::protocol::Message;
+    use librespot_protocol::connect::ClusterUpdate;
+    let mut stream = session
+        .dealer()
+        .listen_for(
+            "hm://connect-state/v1/cluster",
+            Message::from_raw::<ClusterUpdate>,
+        )
+        .ok()?;
+    let (tx, rx) = tokio::sync::watch::channel::<Option<ConnectQueueOrigins>>(None);
+    let task = tokio::spawn(async move {
+        while let Some(update) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+            let Some(next) = update.ok().and_then(|update| ConnectQueueOrigins::decode(&update))
+            else {
+                continue;
+            };
+            tx.send_if_modified(|old| {
+                if let Some(previous) = old.as_mut() {
+                    if previous.snapshot.timestamp > next.snapshot.timestamp {
+                        return false;
+                    }
+                    if previous.snapshot.same_queue(&next.snapshot) && previous.rows == next.rows {
+                        previous.snapshot.timestamp = next.snapshot.timestamp;
+                        return false;
+                    }
+                }
+                *old = Some(next);
+                true
+            });
+        }
+        tx.send_replace(None);
+    });
+    Some(ConnectOriginObserver {
+        updates: rx,
+        task: task.abort_handle(),
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn q1_connect_queue_origin_distinguishes_duplicate_occurrences() {
+    use librespot_protocol::{
+        connect::{Cluster, ClusterUpdate},
+        player::{ContextPlayerOptions, PlayerState, ProvidedTrack},
+    };
+    let uri = "spotify:track:4uLU6hMCjMI75M1A2tKUQC";
+    let track = |provider: &str| ProvidedTrack {
+        uri: uri.into(),
+        provider: provider.into(),
+        ..Default::default()
+    };
+    let mut context = track("context");
+    context.metadata.insert("context_index".into(), "3".into());
+    let mut queued = track("autoplay");
+    queued.metadata.insert("is_queued".into(), "true".into());
+    let state = PlayerState {
+        track: Some(track("context")).into(),
+        playback_id: "playback-1".into(),
+        options: Some(ContextPlayerOptions::new()).into(),
+        next_tracks: vec![track("queue"), track("autoplay"), context, queued],
+        ..Default::default()
+    };
+    let cluster = Cluster {
+        active_device_id: "device".into(),
+        player_state: Some(state).into(),
+        ..Default::default()
+    };
+    let update = ClusterUpdate {
+        cluster: Some(cluster).into(),
+        ..Default::default()
+    };
+    let origins = ConnectQueueOrigins::decode(&update).unwrap();
+    assert_eq!(
+        origins.rows,
+        [(false, None), (true, None), (false, Some(3)), (false, None)]
+    );
+}
 
 #[cfg(test)]
 mod d1_tests {

@@ -1,8 +1,55 @@
+use std::collections::HashSet;
 use std::hash::{BuildHasher, RandomState};
 use std::time::Duration;
 
 use librespot_core::Session;
 use librespot_metadata::{Metadata, Track};
+
+pub fn playlist_seeds(mut uris: Vec<String>, most_played: &[String]) -> Vec<String> {
+    let mut available = HashSet::new();
+    uris.retain(|uri| crate::parse_track_uri(uri).is_ok() && available.insert(uri.clone()));
+    crate::queue::shuffle_in_place(&mut uris, RandomState::new().hash_one(()));
+    let mut seeds: Vec<_> = most_played
+        .iter()
+        .filter(|uri| available.remove(*uri))
+        .take(3)
+        .cloned()
+        .collect();
+    seeds.extend(
+        uris.into_iter()
+            .filter(|uri| available.contains(uri))
+            .take(5 - seeds.len()),
+    );
+    seeds
+}
+
+/// Apollo takes one seed per request. Merge its answers so no single seed owns the radio.
+pub async fn playlist_radio(engine: &crate::Engine, seeds: &[String]) -> Vec<String> {
+    use crate::discover::{MAX_TRACKS, merge_recommended, parse_station_json};
+    let mut requests = tokio::task::JoinSet::new();
+    for (index, uri) in seeds.iter().cloned().enumerate() {
+        let session = engine.session().clone();
+        requests.spawn(async move {
+            let bytes = tokio::time::timeout(
+                Duration::from_secs(8),
+                session
+                    .spclient()
+                    .get_apollo_station("tracks", &uri, Some(MAX_TRACKS), vec![], false),
+            )
+            .await
+            .ok()?
+            .ok()?;
+            Some((index, parse_station_json(&bytes).ok()?.tracks))
+        });
+    }
+    let mut lists = vec![Vec::new(); seeds.len()];
+    while let Some(result) = requests.join_next().await {
+        if let Ok(Some((index, tracks))) = result {
+            lists[index] = tracks;
+        }
+    }
+    merge_recommended(lists, &seeds.iter().cloned().collect(), MAX_TRACKS)
+}
 
 pub fn validate(text: &str) -> Option<&str> {
     let trimmed = text.trim();
@@ -69,5 +116,21 @@ mod tests {
             ["seed", "related", "another"]
         );
         assert_eq!(track_list(None, vec!["first".into()]), ["first"]);
+    }
+
+    #[test]
+    fn q1_playlist_seeds_prefer_history_and_ignore_duplicate_or_unplayable_rows() {
+        let uris: Vec<_> = (1..=8).map(|i| format!("spotify:track:{i:022}")).collect();
+        let mut rows = uris.clone();
+        rows.push(uris[0].clone());
+        rows.push("spotify:local:a:b:c:1".into());
+        let most_played = [uris[6].clone(), uris[5].clone()];
+        let seeds = playlist_seeds(rows, &most_played);
+        assert_eq!(seeds.len(), 5);
+        assert_eq!(&seeds[..2], &most_played);
+        assert!(seeds.iter().all(|seed| uris.contains(seed)));
+        assert_eq!(seeds.iter().collect::<HashSet<_>>().len(), 5);
+        assert_eq!(playlist_seeds(vec![uris[0].clone()], &[]), uris[..1]);
+        assert!(playlist_seeds(vec!["spotify:local:a:b:c:1".into()], &[]).is_empty());
     }
 }

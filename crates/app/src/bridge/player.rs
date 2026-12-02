@@ -40,6 +40,7 @@ pub mod ffi {
         #[qproperty(QString, dj_line, READ, NOTIFY)]
         #[qproperty(bool, mixing, READ, NOTIFY)]
         #[qproperty(bool, mix_available, READ, NOTIFY)]
+        #[qproperty(bool, transition_previewing, READ, NOTIFY)]
         #[qproperty(QString, context_uri, READ, NOTIFY)]
         #[qproperty(QString, context_title, READ, NOTIFY)]
         #[qproperty(QUrl, blur_url, READ, NOTIFY)]
@@ -131,6 +132,16 @@ pub mod ffi {
             uri_a: &QString,
             uri_b: &QString,
         );
+        #[qinvokable]
+        fn preview_transition(
+            self: Pin<&mut Player>,
+            playlist_id: &QString,
+            uri_a: &QString,
+            uri_b: &QString,
+            recipe_json: &QString,
+        ) -> bool;
+        #[qinvokable]
+        fn stop_preview(self: Pin<&mut Player>);
 
         #[qinvokable]
         fn play_pause(self: &Player);
@@ -209,6 +220,7 @@ pub struct PlayerRust {
     dj_line: QString,
     mixing: bool,
     mix_available: bool,
+    transition_previewing: bool,
     context_uri: QString,
     context_title: QString,
     blur_url: QUrl,
@@ -274,6 +286,7 @@ impl Default for PlayerRust {
             dj_line: QString::from(v.dj_line.as_str()),
             mixing: v.mixing,
             mix_available: v.mix_available,
+            transition_previewing: c.player.transition_previewing(),
             context_uri: QString::from(v.context_uri.as_str()),
             context_title: QString::from(v.context_title.as_str()),
             blur_url: QUrl::from(v.blur_url.as_str()),
@@ -633,6 +646,7 @@ impl ffi::Player {
         match op {
             PlayerUi::RefreshPlaylists => core().library.refresh_playlists(),
             PlayerUi::AnalysisReady(uri) => self.analysis_ready(&QString::from(uri)),
+            PlayerUi::TransitionPreviewChanged => self.sync_preview(),
             PlayerUi::QueueSaved { playlist_id, name } => {
                 self.queue_saved(
                     &QString::from(playlist_id.as_str()),
@@ -664,6 +678,37 @@ impl ffi::Player {
             &uri_b.to_string(),
         );
         QString::from(json.as_str())
+    }
+
+    fn sync_preview(mut self: Pin<&mut Self>) {
+        set_ro!(
+            self,
+            transition_previewing,
+            transition_previewing_changed,
+            core().player.transition_previewing()
+        );
+    }
+
+    pub fn preview_transition(
+        self: Pin<&mut Self>,
+        playlist_id: &QString,
+        uri_a: &QString,
+        uri_b: &QString,
+        recipe_json: &QString,
+    ) -> bool {
+        let started = core().player.preview_transition(
+            &playlist_id.to_string(),
+            &uri_a.to_string(),
+            &uri_b.to_string(),
+            &recipe_json.to_string(),
+        );
+        self.sync_preview();
+        started
+    }
+
+    pub fn stop_preview(self: Pin<&mut Self>) {
+        core().player.stop_preview();
+        self.sync_preview();
     }
 
     pub fn set_transition_json(

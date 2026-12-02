@@ -20,7 +20,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use tokio::sync::{broadcast, mpsc, watch};
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
 const TAP_SAMPLES: usize = 2048;
 /// Duraciones a 44,1 kHz: volumen 5 ms, pausa 120 ms, reanudación 150 ms,
@@ -273,6 +273,14 @@ struct Voice {
     ramp: Ramp,
     progress: watch::Sender<VoiceProgress>,
 }
+
+struct PreviewPcm {
+    clip: VoiceClip,
+    eq: Equalizer,
+    frame: usize,
+    drain_frames: usize,
+    done: Option<oneshot::Sender<()>>,
+}
 impl Voice {
     fn position_ms(&self) -> u64 {
         self.frame as u64 * 1000 / u64::from(SAMPLE_RATE)
@@ -383,6 +391,7 @@ struct Playback {
     progress_tx: Option<broadcast::Sender<PlaybackProgress>>,
     volume: Ramp,
     transport: Ramp,
+    preview: Option<PreviewPcm>,
     micro: Ramp,
     playing: bool,
     pause_generation: u64,
@@ -473,6 +482,7 @@ impl Playback {
             progress_tx: None,
             volume: Ramp::new(gain),
             transport: Ramp::new(0.0),
+            preview: None,
             micro: Ramp::new(1.0),
             playing: false,
             pause_generation: 0,
@@ -1171,11 +1181,40 @@ impl Playback {
             }
             self.volume.to(target, VOLUME_FRAMES);
             let volume = self.volume.step();
-            if !self.voice_frame(volume, output) && !self.song_frame(volume, output) {
+            if !self.preview_frame(volume)
+                && !self.voice_frame(volume, output)
+                && !self.song_frame(volume, output)
+            {
                 return 0.0; // No consumir PCM en pausa; el worker suelta el dispositivo.
             }
         }
         self.emit()
+    }
+    fn preview_frame(&mut self, volume: f32) -> bool {
+        if self.playing || self.transport.value != 0.0 {
+            return false;
+        }
+        let Some(preview) = self.preview.as_mut() else {
+            return false;
+        };
+        if preview.frame < preview.clip.frames() {
+            self.raw_frame = preview.clip.frame(preview.frame);
+            self.frame = preview
+                .eq
+                .process(self.raw_frame, SAMPLE_RATE)
+                .map(|s| s * volume);
+            preview.frame += 1;
+        } else {
+            self.raw_frame = [0.0; 2];
+            self.frame = [0.0; 2];
+            preview.drain_frames = preview.drain_frames.saturating_sub(1);
+        }
+        if preview.frame == preview.clip.frames() && preview.drain_frames == 0 {
+            if let Some(done) = preview.done.take() {
+                let _ = done.send(());
+            }
+        }
+        true
     }
     /// El frame de la canción; false en pausa total (sin consumir PCM).
     fn song_frame(&mut self, volume: f32, output: &std_mpsc::Sender<OutputCommand>) -> bool {
@@ -1400,6 +1439,38 @@ impl OutputControl {
     pub fn set_analysis(&self, lookup: AnalysisLookup) {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).analysis = Some(lookup);
     }
+    pub fn preview_analysis(&self) -> Option<AnalysisLookup> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).analysis.clone()
+    }
+    pub fn play_preview(
+        &self,
+        clip: VoiceClip,
+        eq: EqControl,
+        buffer_ms: u32,
+    ) -> Option<impl Future<Output = bool> + use<>> {
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let worker = state.worker.clone()?;
+        let (done, finished) = oneshot::channel();
+        let (open, opened) = oneshot::channel();
+        state.preview = Some(PreviewPcm {
+            clip,
+            eq: Equalizer::new(eq, SAMPLE_RATE),
+            frame: 0,
+            drain_frames: mix::frames_from_ms(u64::from(buffer_ms)),
+            done: Some(done),
+        });
+        if worker.send(OutputCommand::OpenPreview(open)).is_err() {
+            state.preview = None;
+            return None;
+        }
+        Some(async move { opened.await.unwrap_or(false) && finished.await.is_ok() })
+    }
+    pub fn stop_preview(&self) {
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if state.preview.take().is_some() {
+            state.notified = false;
+        }
+    }
     pub fn stage_playlist(
         &self,
         playlist_id: Option<String>,
@@ -1616,6 +1687,7 @@ enum OutputCommand {
     Start(bool, std_mpsc::Sender<SinkResult<()>>),
     /// E5b: abrir el dispositivo para la voz, sin reanudar la canción.
     Open,
+    OpenPreview(oneshot::Sender<bool>),
     Faded(u64),
     Close,
     Quit,
@@ -1670,6 +1742,11 @@ impl TappedSink {
                         })
                 };
                 match command {
+                    OutputCommand::OpenPreview(reply) => {
+                        if !reply.is_closed() {
+                            let _ = reply.send(open(&mut stream).is_ok());
+                        }
+                    }
                     OutputCommand::Open => {
                         if open(&mut stream).is_err() {
                             let _ = output_faults.send(());
@@ -1701,7 +1778,8 @@ impl TappedSink {
                         state.publish_progress(true);
                         let close = !state.playing
                             && state.pause_generation == generation
-                            && state.voice.as_ref().is_none_or(|v| v.idle);
+                            && state.voice.as_ref().is_none_or(|v| v.idle)
+                            && state.preview.is_none();
                         drop(state);
                         if close {
                             stream = None;
@@ -1864,6 +1942,34 @@ impl Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn transition_preview_uses_the_paused_output_without_consuming_the_song() {
+        let (mut state, _, output) = playback(false);
+        settled(&mut state);
+        state.volume = Ramp::new(1.0);
+        observed_pcm(&mut state, 1, PAUSE_FRAMES * 2);
+        state.transport(false);
+        let (done, mut finished) = tokio::sync::oneshot::channel();
+        state.preview = Some(PreviewPcm {
+            clip: VoiceClip::new(vec![0.5; 8], 2).unwrap(),
+            eq: Equalizer::new(EqControl::default(), SAMPLE_RATE),
+            frame: 0,
+            drain_frames: 0,
+            done: Some(done),
+        });
+        frames(&mut state, &output, PAUSE_FRAMES);
+        let paused = heard(&state, 1);
+        let remaining = state.queue.clone();
+        assert_eq!(frames(&mut state, &output, 4)[0], 0.5);
+        assert!(finished.try_recv().is_ok());
+        assert_eq!(heard(&state, 1), paused);
+        assert_eq!(state.queue, remaining);
+        state.preview = None;
+        state.transport(true);
+        frames(&mut state, &output, 1);
+        assert_eq!(heard(&state, 1), paused + 1);
+    }
+
     #[test]
     fn volume_request_reaches_pcm_without_spirc_or_decoder_and_old_acks_do_not_win() {
         let (mut state, _, output) = playback(false);

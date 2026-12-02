@@ -42,6 +42,8 @@ pub mod ffi {
         #[qinvokable]
         fn dj_request(self: &Actions, text: &QString);
         #[qinvokable]
+        fn start_dj_for_playlist(self: &Actions, playlist_id: &QString);
+        #[qinvokable]
         fn dj_next_segment(self: &Actions);
         #[qsignal]
         fn credits_ready(self: Pin<&mut Actions>, uri: QString, json: QString);
@@ -206,6 +208,10 @@ impl ffi::Actions {
 
     pub fn dj_request(&self, text: &QString) {
         core().actions.dj_request(text.to_string());
+    }
+
+    pub fn start_dj_for_playlist(&self, playlist_id: &QString) {
+        core().actions.start_dj_for_playlist(playlist_id.to_string());
     }
 
     pub fn dj_next_segment(&self) {

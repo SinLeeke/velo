@@ -1564,6 +1564,24 @@ impl LibraryCtl {
 
     // ------------------------------------------------------------------ navigation
 
+    pub(super) async fn dj_playlist_tracks(
+        env: &Env,
+        engine: &velo_player::Engine,
+        id: &str,
+    ) -> Result<(String, Vec<String>)> {
+        let uri = format!("spotify:playlist:{id}");
+        velo_player::discover::validate_seed(&uri).map_err(|_| VeloError::NotFound)?;
+        let api = env.account.api().ok_or(VeloError::NotAuthenticated)?;
+        let playlist = api.playlist(id).await?;
+        let items = velo_player::playlist::playlist_items(engine, &uri).await.map_err(|_| {
+            VeloError::Other("No se pudieron leer las canciones de esta playlist.".into())
+        })?;
+        Ok((
+            playlist.name,
+            items.into_iter().map(|item| item.uri).collect(),
+        ))
+    }
+
     pub fn open_playlist(self: &Arc<Self>, id: String) {
         let request = self.requests.bump();
         let this = self.clone();

@@ -101,6 +101,7 @@ const LIVI_ART: &[u8] = include_bytes!("../assets/livi.png");
 pub enum PlayerUi {
     Queue(ModelOp),
     AnalysisReady(String),
+    TransitionPreviewChanged,
     /// Completion is independent of model changes and the global toast policy.
     DevicesFinished {
         rows: Option<ModelOp>,
@@ -174,7 +175,30 @@ struct QueueSnapshot {
     current: Option<String>,
     /// Pista autoritativa de cualquier dispositivo a la que siguen las filas visibles.
     anchor: Option<String>,
-    tracks: Vec<Track>,
+    tracks: Vec<QueueTrack>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct QueueTrack {
+    track: Track,
+    from_autoplay: bool,
+}
+
+impl QueueTrack {
+    fn uri(&self) -> &str {
+        &self.track.uri
+    }
+}
+
+fn queue_tracks(tracks: Vec<Track>, origins: Vec<bool>) -> Vec<QueueTrack> {
+    tracks
+        .into_iter()
+        .enumerate()
+        .map(|(index, track)| QueueTrack {
+            track,
+            from_autoplay: origins.get(index).copied().unwrap_or(false),
+        })
+        .collect()
 }
 
 /// Ancla del vaciado pendiente: el avance normal, volumen, seek o pausa no cambian
@@ -198,20 +222,25 @@ impl ClearGuard {
 
 /// Role names of `Player.queue`: the track roles plus ids for "Ir al artista/álbum".
 pub const QUEUE_ROLES: &str =
-    "trackId,uri,title,artist,album,durationMs,imageUrl,liked,artistId,albumId";
+    "trackId,uri,title,artist,album,durationMs,imageUrl,liked,artistId,albumId,fromAutoplay";
 
 const ONLY_VELO: &str = "Solo con Velo como dispositivo.";
 
 /// Filas pendientes tras un cambio de pista, sin red: las anteriores sin la que ya suena.
-fn advance_rows(live: bool, uri: Option<&str>, anchor: Option<&str>, rows: &[Track]) -> Vec<Track> {
+fn advance_rows(
+    live: bool,
+    uri: Option<&str>,
+    anchor: Option<&str>,
+    rows: &[QueueTrack],
+) -> Vec<QueueTrack> {
     if !live {
         return Vec::new();
     }
     // El siguiente elemento de la cola ya confirmada puede tener duplicados detrás.
-    if uri != anchor && rows.first().is_some_and(|row| Some(row.uri.as_str()) == uri) {
+    if uri != anchor && rows.first().is_some_and(|row| Some(row.uri()) == uri) {
         return rows[1..].to_vec();
     }
-    uri.and_then(|uri| queue::align_upcoming(uri, anchor, rows.to_vec()))
+    uri.and_then(|uri| queue::align_upcoming_by(uri, anchor, rows.to_vec(), QueueTrack::uri))
         .unwrap_or_default()
 }
 
@@ -220,7 +249,8 @@ fn skip_anchor(snapshot: &mut QueueSnapshot, target: &str) {
     snapshot.anchor = Some(target.to_owned());
 }
 
-fn queue_row(t: &Track) -> serde_json::Value {
+fn queue_row(entry: &QueueTrack) -> serde_json::Value {
+    let t = &entry.track;
     let mut row = track_row(t, false);
     row["artistId"] = json!(
         t.artists
@@ -229,6 +259,7 @@ fn queue_row(t: &Track) -> serde_json::Value {
             .unwrap_or_default()
     );
     row["albumId"] = json!(t.album_id.clone().unwrap_or_default());
+    row["fromAutoplay"] = json!(entry.from_autoplay);
     row
 }
 
@@ -394,6 +425,7 @@ impl PlayerCtl {
             loop {
                 let engine = env.audio.engine();
                 let mut cluster = engine.as_ref().and_then(|e| velo_player::queue::connect_snapshot::cluster_updates(e.session()));
+                let mut origins = engine.as_ref().and_then(|e| e.queue_origin_updates());
                 let mut previous_queue = None;
                 let mut previous_devices = None;
                 loop {
@@ -429,6 +461,13 @@ impl PlayerCtl {
                         }
                         changed = async { match cluster.as_mut() { Some(rx) => rx.changed().await, None => std::future::pending().await } } => {
                             if changed.is_err() { break; }
+                        }
+                        changed = async { match origins.as_mut() { Some(rx) => rx.changed().await, None => std::future::pending().await } } => {
+                            if changed.is_err() {
+                                origins = None;
+                            } else if let Some(player) = weak.upgrade() {
+                                player.refresh_queue();
+                            }
                         }
                         changed = audio.changed() => {
                             if changed.is_err() { return; }
@@ -664,6 +703,11 @@ impl PlayerCtl {
             active_source_index(&self.sources)
         };
         let state = self.sources[idx].state().borrow().clone();
+        if (remote_cluster || (state.active && !state.own_engine))
+            && let Some(engine) = self.env.audio.engine()
+        {
+            engine.discard_preview();
+        }
         self.apply(idx, state);
     }
 
@@ -1191,7 +1235,12 @@ impl PlayerCtl {
         if !self.can_control() && !(account.signed_in && account.is_premium) {
             return;
         }
-        let play = !self.view.borrow().is_playing;
+        let was_playing = self
+            .env
+            .audio
+            .engine()
+            .and_then(|engine| engine.discard_preview());
+        let play = !was_playing.unwrap_or_else(|| self.view.borrow().is_playing);
         self.view.send_modify(|v| v.is_playing = play);
         let has_session = self.view.borrow().has_session;
         self.lock().clock.set_playing(play, Instant::now());
@@ -1215,6 +1264,7 @@ impl PlayerCtl {
     }
 
     pub fn next(self: &Arc<Self>) {
+        self.stop_preview();
         if self.can_control() {
             self.dispatch(SourceAction::Next);
         }
@@ -1380,7 +1430,7 @@ impl PlayerCtl {
                 .await
                 .unwrap_or(Err(VeloError::Network("queue timeout".into())));
             match result {
-                Ok((ticket, snapshot)) => {
+                Ok((ticket, server_current, tracks)) => {
                     let committed = this.env.account.commit_if_current(ticket, || {
                         let _state_guard = this.lock();
                         if this.queue_refresh_generation.load(Ordering::SeqCst) != generation {
@@ -1392,12 +1442,13 @@ impl PlayerCtl {
                             .filter(|_| before.active)
                             .and_then(|t| t.uri.as_deref());
                         let tracks = match current {
-                            Some(uri) => queue::align_upcoming(
+                            Some(uri) => queue::align_upcoming_by(
                                 uri,
-                                snapshot.current.as_deref(),
-                                snapshot.tracks,
+                                server_current.as_deref(),
+                                tracks,
+                                QueueTrack::uri,
                             ),
-                            None if before.active => Some(snapshot.tracks),
+                            None if before.active => Some(tracks),
                             None => Some(Vec::new()),
                         };
                         let Some(tracks) = tracks else {
@@ -1435,7 +1486,7 @@ impl PlayerCtl {
     async fn read_queue(
         &self,
         before: &SourceState,
-    ) -> velo_domain::Result<(u64, velo_spotify::QueueSnapshot)> {
+    ) -> velo_domain::Result<(u64, Option<String>, Vec<QueueTrack>)> {
         if let Some(engine) = self.env.audio.engine() {
             if let Some(cluster) =
                 velo_player::queue::connect_snapshot::cluster_state(engine.session())
@@ -1461,22 +1512,27 @@ impl PlayerCtl {
                         {
                             return Err(VeloError::NotFound);
                         }
+                        let origins = engine.queue_autoplay(&snapshot, before.own_engine);
                         return Ok((
                             ticket,
-                            velo_spotify::QueueSnapshot {
-                                current: Some(snapshot.current),
-                                tracks,
-                            },
+                            Some(snapshot.current),
+                            queue_tracks(tracks, origins),
                         ));
                     }
                     return Err(VeloError::NotFound);
                 }
             }
         }
-        self.env
+        let (ticket, snapshot) = self
+            .env
             .account
             .queue_snapshot(before.own_engine, before.shuffle)
-            .await
+            .await?;
+        Ok((
+            ticket,
+            snapshot.current,
+            queue_tracks(snapshot.tracks, Vec::new()),
+        ))
     }
 
     /// Avance inmediato por evento, incluso si la Web API todavía describe la pista anterior.
@@ -1530,18 +1586,18 @@ impl PlayerCtl {
             .map(|t| t.uri.clone())
     }
 
-    fn publish_queue(&self, tracks: &[Track]) {
+    fn publish_queue(&self, tracks: &[QueueTrack]) {
         let rows = tracks.iter().map(queue_row).collect();
         let gen_id = self.queue_gen.bump();
         self.ui.send(PlayerUi::Queue(ModelOp::Replace(rows)));
         self.fill_queue_thumbs(gen_id, tracks);
     }
 
-    fn fill_queue_thumbs(&self, gen_id: u64, tracks: &[Track]) {
+    fn fill_queue_thumbs(&self, gen_id: u64, tracks: &[QueueTrack]) {
         let items = tracks
             .iter()
             .enumerate()
-            .filter_map(|(i, t)| image_of(&t.images).map(|u| (i, u)))
+            .filter_map(|(i, t)| image_of(&t.track.images).map(|u| (i, u)))
             .collect();
         let sender = self.ui.sender();
         self.thumbs.fill(
@@ -1632,7 +1688,7 @@ impl PlayerCtl {
             .queue_snapshot()
             .tracks
             .iter()
-            .map(|t| t.uri.clone())
+            .map(|t| t.uri().to_owned())
             .collect::<Vec<_>>();
         let user = self.env.account.snapshot().user_id;
         let this = self.clone();
@@ -1732,8 +1788,8 @@ impl PlayerCtl {
             let gen_id = this.queue_gen.bump();
             this.fill_queue_thumbs(gen_id, &edited);
 
-            let visible: Vec<String> = before.iter().map(|t| t.uri.clone()).collect();
-            let upcoming: Vec<String> = edited.iter().map(|t| t.uri.clone()).collect();
+            let visible: Vec<String> = before.iter().map(|t| t.uri().to_owned()).collect();
+            let upcoming: Vec<String> = edited.iter().map(|t| t.uri().to_owned()).collect();
             let tail = this
                 .context_tail(&engine, api.as_deref(), &current, &visible)
                 .await;
@@ -1748,8 +1804,8 @@ impl PlayerCtl {
                 QueueEdit::SkipTo(row) => {
                     // The target becomes the anchor before the track change arrives, so
                     // `advance_queue` does not consume it (or rows up to a duplicate) again.
-                    skip_anchor(&mut this.queue_snapshot(), &before[row].uri);
-                    engine.skip_to_queue(&current, &before[row].uri, &upcoming, &tail)
+                    skip_anchor(&mut this.queue_snapshot(), before[row].uri());
+                    engine.skip_to_queue(&current, before[row].uri(), &upcoming, &tail)
                 }
                 _ => engine.replace_queue(&current, &upcoming, &tail),
             });
@@ -1826,7 +1882,7 @@ impl PlayerCtl {
             .queue_snapshot()
             .tracks
             .get(index)
-            .map(|t| t.uri.clone())
+            .map(|t| t.uri().to_owned())
         else {
             return;
         };
@@ -2036,6 +2092,67 @@ impl PlayerCtl {
             .to_json()
     }
 
+    pub fn transition_previewing(&self) -> bool {
+        self.env
+            .audio
+            .engine()
+            .is_some_and(|engine| engine.transition_previewing())
+    }
+
+    pub fn preview_transition(
+        self: &Arc<Self>,
+        playlist_id: &str,
+        uri_a: &str,
+        uri_b: &str,
+        recipe_json: &str,
+    ) -> bool {
+        let start = || {
+            let engine = self
+                .env
+                .audio
+                .engine()
+                .filter(|_| self.env.audio.is_ready() && self.env.account.snapshot().signed_in)
+                .ok_or("Activa el audio de Velo para escuchar la transición.")?;
+            let source = self.active_source().state();
+            if self.view.borrow().remote || {
+                let state = source.borrow();
+                state.active && !state.own_engine
+            } {
+                return Err("Escucha la transición desde Velo. Hay otro dispositivo activo.");
+            }
+            if playlist_id.trim().is_empty() {
+                return Err("Abre una playlist para escuchar la transición.");
+            }
+            let recipe = Transition::from_json(recipe_json)
+                .map_err(|_| "La receta de transición no es válida.")?
+                .recipe();
+            engine.preview_transition(uri_a, uri_b, engine_recipe(recipe))
+        };
+        let mut status = match start() {
+            Ok(status) => status,
+            Err(message) => {
+                let _ = self.env.errors.send(message.into());
+                return false;
+            }
+        };
+        let this = self.clone();
+        self.env.rt.spawn(async move {
+            if let Ok(status) = status.wait_for(Option::is_some).await
+                && let Some(Err(message)) = *status
+            {
+                let _ = this.env.errors.send(message.into());
+            }
+            this.ui.send(PlayerUi::TransitionPreviewChanged);
+        });
+        true
+    }
+
+    pub fn stop_preview(&self) {
+        if let Some(engine) = self.env.audio.engine() {
+            engine.stop_preview();
+        }
+    }
+
     pub fn save_transition(
         &self,
         playlist_id: &str,
@@ -2073,26 +2190,7 @@ impl PlayerCtl {
                 && let Ok(entries) = store.recipes(playlist_id)
             {
                 for (a, b, recipe) in entries {
-                    recipes.insert_recipe(
-                        a,
-                        b,
-                        TransitionRecipe {
-                            mode: recipe.mode.id(),
-                            preset: recipe.preset.id(),
-                            duration_ms: recipe.duration_ms,
-                            start_b_ms: recipe.start_b_ms,
-                            volume: recipe.volume.id(),
-                            eq: recipe.eq.id(),
-                            filter: recipe.filter.id(),
-                            effect: recipe.effect.id(),
-                            loop_beats: recipe.loop_beats,
-                            beat_sync: recipe.beat_sync,
-                            curve: match recipe.curve {
-                                velo_services::transitions::Curve::Lineal => "lineal",
-                                velo_services::transitions::Curve::Graves => "graves",
-                            },
-                        },
-                    );
+                    recipes.insert_recipe(a, b, engine_recipe(recipe));
                 }
             }
             recipes
@@ -2102,6 +2200,7 @@ impl PlayerCtl {
     pub fn begin_playback(&self) -> u64 {
         // Toda lista/canción pedida por el usuario invalida también un DJ que aún resuelve.
         if let Some(engine) = self.env.audio.engine() {
+            engine.stop_preview();
             engine.stop_dj();
         }
         self.play_generation.fetch_add(1, Ordering::SeqCst) + 1
@@ -2303,6 +2402,25 @@ impl PlayerCtl {
 
 /// Role names of `Player.devices` (re-exported for the bridge).
 pub const DEVICES_ROLES: &str = DEVICE_ROLES;
+
+fn engine_recipe(recipe: velo_services::transitions::Recipe) -> TransitionRecipe {
+    TransitionRecipe {
+        mode: recipe.mode.id(),
+        preset: recipe.preset.id(),
+        duration_ms: recipe.duration_ms,
+        start_b_ms: recipe.start_b_ms,
+        volume: recipe.volume.id(),
+        eq: recipe.eq.id(),
+        filter: recipe.filter.id(),
+        effect: recipe.effect.id(),
+        loop_beats: recipe.loop_beats,
+        beat_sync: recipe.beat_sync,
+        curve: match recipe.curve {
+            velo_services::transitions::Curve::Lineal => "lineal",
+            velo_services::transitions::Curve::Graves => "graves",
+        },
+    }
+}
 
 fn device_icon(kind: &str) -> &'static str {
     match kind.to_ascii_lowercase().as_str() {
@@ -2593,14 +2711,14 @@ mod tests {
             images: vec![],
             added_at: None,
         };
-        let rows = ["b", "c", "d"].map(row).to_vec();
+        let rows = queue_tracks(["b", "c", "d"].map(row).to_vec(), vec![false, true, false]);
         let next = advance_rows(
             true,
             Some("spotify:track:b"),
             Some("spotify:track:a"),
             &rows,
         );
-        assert_eq!(next, ["c", "d"].map(row).to_vec());
+        assert_eq!(next, rows[1..]);
         assert!(advance_rows(false, Some("spotify:track:b"), None, &rows).is_empty());
     }
 
@@ -2648,7 +2766,7 @@ mod tests {
                         .queue_snapshot()
                         .tracks
                         .iter()
-                        .map(|t| t.uri.as_str())
+                        .map(QueueTrack::uri)
                         .collect::<Vec<_>>(),
                     ["spotify:track:b", "spotify:track:c"],
                 );
@@ -2709,7 +2827,7 @@ mod tests {
                 ui.try_recv().is_err(),
                 "el ticket de sesión invalida la respuesta"
             );
-            assert_eq!(player.queue_snapshot().tracks[0].uri, "spotify:track:nueva");
+            assert_eq!(player.queue_snapshot().tracks[0].uri(), "spotify:track:nueva");
         });
     }
 
@@ -2868,7 +2986,7 @@ mod tests {
         let mut snapshot = QueueSnapshot {
             current: Some("cur".into()),
             anchor: Some("cur".into()),
-            tracks: vec![row("c"), row("b")],
+            tracks: queue_tracks(vec![row("c"), row("b")], Vec::new()),
         };
         // Old anchor: the new song is not found and the rows would be emptied.
         assert!(
@@ -2888,7 +3006,7 @@ mod tests {
             &snapshot.tracks,
         );
         assert_eq!(
-            rows.iter().map(|t| t.uri.as_str()).collect::<Vec<_>>(),
+            rows.iter().map(QueueTrack::uri).collect::<Vec<_>>(),
             ["c", "b"]
         );
     }
@@ -3543,10 +3661,17 @@ mod tests {
             images: vec![],
             added_at: None,
         };
-        let row = queue_row(&track);
+        let mut entry = QueueTrack {
+            track,
+            from_autoplay: false,
+        };
+        let row = queue_row(&entry);
         assert_eq!(row["artistId"], "ar");
         assert_eq!(row["albumId"], "al");
         assert_eq!(row["liked"], false);
+        assert_eq!(row["fromAutoplay"], false);
+        entry.from_autoplay = true;
+        assert_eq!(queue_row(&entry)["fromAutoplay"], true);
         for role in QUEUE_ROLES.split(',') {
             assert!(row.get(role).is_some(), "{role}");
         }

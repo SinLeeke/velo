@@ -48,6 +48,9 @@ use crate::{
     state::{self, EngineState},
 };
 
+#[path = "preview.rs"]
+mod preview;
+
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(3);
 type TransitionLoader = Box<dyn Fn(&str) -> PlaylistTransitions + Send + Sync>;
@@ -258,6 +261,8 @@ pub struct Engine {
     mix_control: MixControl,
     mix_status: watch::Receiver<MixStatus>,
     transitions: Mutex<Option<TransitionLoader>>,
+    preview: Mutex<Option<preview::Run>>,
+    preview_config: PlayerConfig,
     /// Mixear exige gapless: sin él librespot para el sink en cada carga.
     gapless: bool,
     progress: broadcast::Sender<PlaybackProgress>,
@@ -267,6 +272,7 @@ pub struct Engine {
     spirc: Spirc,
     session: Session,
     connect_devices: Option<crate::connect_devices::ConnectDevices>,
+    queue_origins: Option<crate::queue::ConnectOriginObserver>,
     player: Option<Arc<Player>>,
     device_id: String,
     state: watch::Receiver<EngineState>,
@@ -449,6 +455,7 @@ impl Engine {
             ..ConnectConfig::default()
         };
         let connect_devices = crate::connect_devices::ConnectDevices::observe(&session);
+        let queue_origins = crate::queue::observe_connect_origins(&session);
         let started = tokio::time::timeout(
             CONNECT_TIMEOUT,
             Spirc::new(
@@ -555,6 +562,8 @@ impl Engine {
             mix_control,
             mix_status,
             transitions: Mutex::new(None),
+            preview: Mutex::new(None),
+            preview_config: player_config(&options),
             gapless: options.gapless,
             progress,
             transport_events,
@@ -563,6 +572,7 @@ impl Engine {
             spirc,
             session,
             connect_devices,
+            queue_origins,
             player: Some(player),
             device_id: config.device_id,
             state,
@@ -657,6 +667,7 @@ impl Engine {
 
     /// Reanuda; mientras habla Livi, reanuda su voz.
     pub fn play(&self) -> Result<(), PlayerError> {
+        self.discard_preview();
         if self.output_control.voice_active() {
             self.output_control.pause_voice(false);
             return Ok(());
@@ -669,6 +680,7 @@ impl Engine {
     }
     /// Pausa; mientras habla Livi, pausa su voz (la canción ya espera en pausa).
     pub fn pause(&self) -> Result<(), PlayerError> {
+        self.discard_preview();
         if self.output_control.voice_active() {
             self.output_control.pause_voice(true);
             return Ok(());
@@ -678,6 +690,7 @@ impl Engine {
     /// Siguiente; con DJ pasa por el controlador (bloque nuevo al final). El diálogo de Livi
     /// siempre suena: mientras habla, «siguiente» no lo corta.
     pub fn next(&self) -> Result<(), PlayerError> {
+        self.stop_preview();
         if self.dj_active() && self.output_control.voice_active() {
             return Ok(());
         }
@@ -700,6 +713,7 @@ impl Engine {
     }
     /// Restarts the track after 3 s, else goes to the previous one (Spotify's behaviour).
     pub fn previous(&self) -> Result<(), PlayerError> {
+        self.stop_preview();
         if self.output_control.voice_active() {
             self.output_control.seek_voice(0);
             return Ok(());
@@ -714,6 +728,7 @@ impl Engine {
         Ok(())
     }
     pub fn seek(&self, position_ms: u64) -> Result<(), PlayerError> {
+        self.stop_preview();
         if self.output_control.voice_active() {
             self.output_control.seek_voice(position_ms);
             return Ok(());
@@ -769,6 +784,32 @@ impl Engine {
         target: LoadTarget,
         playlist_id: Option<&str>,
     ) -> Result<(), PlayerError> {
+        self.load_with_origin(target, playlist_id, None)
+    }
+
+    pub fn load_radio(
+        &self,
+        uris: Vec<String>,
+        radio_start: usize,
+        shuffle: bool,
+    ) -> Result<(), PlayerError> {
+        self.load_with_origin(
+            LoadTarget::Tracks {
+                uris,
+                index: 0,
+                shuffle,
+            },
+            None,
+            Some(radio_start),
+        )
+    }
+
+    fn load_with_origin(
+        &self,
+        target: LoadTarget,
+        playlist_id: Option<&str>,
+        radio_start: Option<usize>,
+    ) -> Result<(), PlayerError> {
         let playlist_id = playlist_id
             .or_else(|| match &target {
                 LoadTarget::Context { uri, .. } => uri.strip_prefix("spotify:playlist:"),
@@ -790,10 +831,11 @@ impl Engine {
             _ => None,
         };
         let request = target.request()?;
+        self.stop_preview();
         self.stop_dj();
         self.send(self.spirc.activate())?;
         self.output_control.cancel();
-        self.remember(known, index);
+        self.remember_origin(known, index, radio_start);
         let load = self.transitions.lock().unwrap_or_else(|e| e.into_inner());
         let recipes = playlist_id
             .as_deref()
@@ -822,15 +864,12 @@ impl Engine {
         }
         // Spirc conserva la cola manual delante del contexto de radio.
         uris.insert(0, uri);
-        self.load(LoadTarget::Tracks {
-            uris,
-            index: 0,
-            shuffle,
-        })
+        self.load_radio(uris, 1, shuffle)
     }
 
     /// Pulls the account's current playback (from the phone, the official app...) to Velo.
     pub fn transfer_here(&self) -> Result<(), PlayerError> {
+        self.discard_preview();
         self.stop_dj();
         self.remember(None, None);
         self.output_control
@@ -839,12 +878,54 @@ impl Engine {
     }
 
     fn remember(&self, tracks: Option<Vec<String>>, index: Option<usize>) {
+        self.remember_origin(tracks, index, None);
+    }
+
+    fn remember_origin(
+        &self,
+        tracks: Option<Vec<String>>,
+        index: Option<usize>,
+        radio_start: Option<usize>,
+    ) {
         *self.known.lock().unwrap_or_else(|e| e.into_inner()) = KnownQueue {
             tracks,
             index,
+            radio_start,
             pending: true,
             natural_end: false,
         };
+    }
+
+    pub fn queue_origin_updates(
+        &self,
+    ) -> Option<watch::Receiver<Option<crate::queue::ConnectQueueOrigins>>> {
+        self.queue_origins
+            .as_ref()
+            .map(|observer| observer.updates.clone())
+    }
+
+    pub fn queue_autoplay(
+        &self,
+        snapshot: &crate::queue::connect_snapshot::Snapshot,
+        own_engine: bool,
+    ) -> Vec<bool> {
+        let Some(observer) = &self.queue_origins else {
+            return Vec::new();
+        };
+        let origins = observer.updates.borrow();
+        let Some(rows) = origins.as_ref().and_then(|origins| origins.rows_for(snapshot)) else {
+            return Vec::new();
+        };
+        let known = self.known.lock().unwrap_or_else(|e| e.into_inner());
+        rows.iter()
+            .zip(&snapshot.tracks)
+            .map(|(&(autoplay, index), occurrence)| {
+                autoplay
+                    || (own_engine
+                        && snapshot.context_uri == "spotify:web-api"
+                        && index.is_some_and(|index| known.is_radio_track(index, &occurrence.uri)))
+            })
+            .collect()
     }
     pub fn known_tracks(&self) -> Option<Vec<String>> {
         self.known
@@ -880,7 +961,8 @@ impl Engine {
         }
         let position = crate::queue::position_now(&state, Instant::now());
         let tracks = crate::queue::rebuilt_list(expected_uri, upcoming, tail);
-        self.reload(tracks, position, state.playing, state.repeat)
+        let playing = self.preview_was_playing().unwrap_or(state.playing);
+        self.reload(tracks, position, playing, state.repeat)
     }
 
     /// Skips to `target` (a row of "A continuación"): plays it from the start, followed by
@@ -928,6 +1010,7 @@ impl Engine {
     ) -> Result<(), PlayerError> {
         let request = crate::queue::rebuild_request(tracks.clone(), position_ms, playing, repeat)
             .ok_or(PlayerError::InvalidUri)?;
+        self.discard_preview();
         self.remember(Some(tracks), Some(0));
         self.send(self.spirc.load(request))?;
         Ok(())
@@ -975,6 +1058,7 @@ impl Engine {
             active: true,
             ..DjState::default()
         });
+        self.stop_preview();
         let first = match fresh_dj_block(&self.session, &self.dj_last_session).await {
             Ok(block) => block,
             Err(error) => {
@@ -1066,7 +1150,7 @@ impl Engine {
         options.start_playing = play;
         self.send(self.spirc.activate())?;
         self.output_control.cancel();
-        self.remember(Some(uris.clone()), Some(0));
+        self.remember_origin(Some(uris.clone()), Some(0), Some(0));
         self.output_control
             .stage_playlist(None, PlaylistTransitions::new());
         self.send(self.spirc.load(LoadRequest::from_tracks(uris, options)))
@@ -1086,6 +1170,7 @@ impl Engine {
     /// Pauses, removes the device from Spotify Connect and closes the session. Waits a few
     /// seconds at most.
     pub async fn shutdown(&self) {
+        self.discard_preview();
         self.stop_dj();
         self.set_pcm_enabled(false);
         let _ = self.spirc.shutdown();
@@ -1097,6 +1182,7 @@ impl Engine {
 
 impl Drop for Engine {
     fn drop(&mut self) {
+        self.discard_preview();
         if let Some(dj) = self.dj.lock().unwrap_or_else(|e| e.into_inner()).take() {
             dj.task.abort();
         }
@@ -1466,10 +1552,20 @@ mod tests {
 struct KnownQueue {
     tracks: Option<Vec<String>>,
     index: Option<usize>,
+    radio_start: Option<usize>,
     pending: bool,
     natural_end: bool,
 }
 impl KnownQueue {
+    fn is_radio_track(&self, index: usize, uri: &str) -> bool {
+        self.radio_start.is_some_and(|start| index >= start)
+            && self
+                .tracks
+                .as_ref()
+                .and_then(|tracks| tracks.get(index))
+                .is_some_and(|track| track == uri)
+    }
+
     fn step(&mut self, direction: isize) {
         self.index = self.index.and_then(|at| at.checked_add_signed(direction));
         self.pending = true;
@@ -1507,11 +1603,26 @@ impl KnownQueue {
 #[cfg(test)]
 mod occurrence_tests {
     use super::*;
+
+    #[test]
+    fn q1_radio_origin_is_bound_to_the_explicit_track_occurrence() {
+        let queue = KnownQueue {
+            tracks: Some(vec!["song".into(), "song".into(), "other".into()]),
+            radio_start: Some(1),
+            ..Default::default()
+        };
+        assert!(!queue.is_radio_track(0, "song"));
+        assert!(queue.is_radio_track(1, "song"));
+        assert!(!queue.is_radio_track(1, "other"));
+        assert!(!queue.is_radio_track(3, "song"));
+    }
+
     #[test]
     fn q1b_loaded_index_natural_duplicate_next_previous_and_external_ambiguity() {
         let mut queue = KnownQueue {
             tracks: Some(["a", "b", "b", "c"].map(str::to_owned).to_vec()),
             index: Some(1),
+            radio_start: None,
             pending: true,
             natural_end: false,
         };
