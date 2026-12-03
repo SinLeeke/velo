@@ -522,11 +522,43 @@ impl ConnectState {
 
     /// Sends the connect state for the connect session to the remote server
     pub async fn send_state(&self, session: &Session) -> SpClientResult {
-        session
+        let res = session
             .spclient()
             .put_connect_state_request(&self.request)
-            .await
+            .await;
+        // VELO PATCH: the PUT answer is the Cluster with this device's own queue; Spotify sends
+        // no ClusterUpdate to the device that is playing, so Velo reads it from here.
+        if let Ok(bytes) = &res {
+            if let Ok(cluster) =
+                <crate::protocol::connect::Cluster as protobuf::Message>::parse_from_bytes(bytes)
+            {
+                own_cluster_sender(session.device_id()).send_replace(Some(cluster));
+            }
+        }
+        res
     }
+}
+
+// VELO PATCH: latest Cluster from this device's own PUT state, keyed by device id.
+type OwnCluster = tokio::sync::watch::Sender<Option<crate::protocol::connect::Cluster>>;
+fn own_cluster_sender(device_id: &str) -> OwnCluster {
+    static SENDERS: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, OwnCluster>>,
+    > = std::sync::OnceLock::new();
+    SENDERS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(device_id.to_owned())
+        .or_insert_with(|| tokio::sync::watch::channel(None).0)
+        .clone()
+}
+
+/// VELO PATCH: follows the Cluster Spotify returns to each PUT state of `device_id`.
+pub fn own_cluster(
+    device_id: &str,
+) -> tokio::sync::watch::Receiver<Option<crate::protocol::connect::Cluster>> {
+    own_cluster_sender(device_id).subscribe()
 }
 
 // VELO PATCH: pruebas sin red del flag de sesion privada.

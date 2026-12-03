@@ -29,9 +29,22 @@ impl ConnectDevices {
         connect_snapshot::register(session, &rows);
         let latest = rows.clone();
         let local_id = session.device_id().to_owned();
+        let mut own = librespot_connect::own_cluster(&local_id);
         let task = tokio::spawn(async move {
-            while let Some(update) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await
-            {
+            loop {
+                let update = tokio::select! {
+                    update = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)) => {
+                        let Some(update) = update else { break };
+                        update
+                    }
+                    // Spotify answers each PUT state with the cluster (our own queue included)
+                    // but never pushes it back to the playing device.
+                    changed = own.changed() => {
+                        if changed.is_err() { continue; }
+                        let Some(cluster) = own.borrow_and_update().clone() else { continue };
+                        Ok(ClusterUpdate { cluster: Some(cluster).into(), ..Default::default() })
+                    }
+                };
                 match update {
                     Ok(update) => {
                         tracing::debug!(
