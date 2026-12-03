@@ -44,7 +44,12 @@ pub fn cluster_updates(session: &Session) -> Option<watch::Receiver<Option<Clust
         .map(|tx| tx.subscribe())
 }
 pub fn cluster_state(session: &Session) -> Option<ClusterState> {
-    cluster_updates(session)?.borrow().clone()
+    let Some(rx) = cluster_updates(session) else {
+        tracing::debug!(invalid = session.is_invalid(), "cluster: no channel for this session");
+        return None;
+    };
+    let state = rx.borrow().clone();
+    state
 }
 
 pub(crate) fn publish_cluster(tx: &ClusterChannel, update: &ClusterUpdate, local_id: &str) {
@@ -253,11 +258,25 @@ impl Snapshot {
 pub fn decode(update: &ClusterUpdate, device_id: &str) -> Option<Snapshot> {
     let cluster = update.cluster.as_ref()?;
     if cluster.active_device_id != device_id || cluster.need_full_player_state {
+        tracing::debug!(
+            other_device = cluster.active_device_id != device_id,
+            need_full = cluster.need_full_player_state,
+            "queue decode: not our device or state incomplete"
+        );
         return None;
     }
     let state = cluster.player_state.as_ref()?;
-    let track = state.track.as_ref()?;
+    let Some(track) = state.track.as_ref() else {
+        tracing::debug!("queue decode: no current track");
+        return None;
+    };
     if !playable(&track.uri) || state.playback_id.is_empty() || state.options.is_none() {
+        tracing::debug!(
+            playable = playable(&track.uri),
+            playback_id = !state.playback_id.is_empty(),
+            options = state.options.is_some(),
+            "queue decode: incomplete player state"
+        );
         return None;
     }
     if state.next_tracks.len() > 10_000 {

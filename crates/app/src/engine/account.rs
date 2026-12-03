@@ -252,14 +252,12 @@ impl Account {
         own_engine: bool,
         shuffle: bool,
     ) -> velo_domain::Result<(u64, velo_spotify::QueueSnapshot)> {
-        if own_engine {
+        // Spotify pushes no cluster update to the device that is playing, so with Velo's own
+        // engine the session queue is often empty: then ask the Web API like any other device.
+        let session_snapshot = self.session_queue.borrow().clone();
+        if let (true, Some(snapshot)) = (own_engine, session_snapshot) {
             if let Some(engine) = self.audio.engine() {
                 let (_, ticket) = self.api_ticket().ok_or(VeloError::NotAuthenticated)?;
-                let snapshot = self
-                    .session_queue
-                    .borrow()
-                    .clone()
-                    .ok_or(VeloError::NotFound)?;
                 let current = self
                     .audio
                     .state
@@ -290,9 +288,6 @@ impl Account {
                     },
                 ));
             }
-        }
-        if own_engine {
-            return Err(VeloError::NotFound);
         }
         let (provider, ticket) = {
             let work = self.work.lock().unwrap_or_else(|e| e.into_inner());

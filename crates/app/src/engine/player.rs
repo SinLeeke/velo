@@ -1583,9 +1583,14 @@ impl PlayerCtl {
         before: &SourceState,
     ) -> velo_domain::Result<(u64, Option<String>, Vec<QueueTrack>)> {
         if let Some(engine) = self.env.audio.engine() {
-            if let Some(cluster) =
-                velo_player::queue::connect_snapshot::cluster_state(engine.session())
-            {
+            let cluster = velo_player::queue::connect_snapshot::cluster_state(engine.session());
+            tracing::debug!(
+                cluster = cluster.is_some(),
+                queue = cluster.as_ref().is_some_and(|c| c.queue.is_some()),
+                own_engine = before.own_engine,
+                "queue: reading"
+            );
+            if let Some(cluster) = cluster {
                 if let Some(snapshot) = cluster.queue {
                     let (_, ticket) = self
                         .env

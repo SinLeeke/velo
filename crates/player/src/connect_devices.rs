@@ -22,7 +22,9 @@ impl ConnectDevices {
                 "hm://connect-state/v1/cluster",
                 Message::from_raw::<ClusterUpdate>,
             )
+            .inspect_err(|e| tracing::debug!(kind = ?e.kind, "cluster: subscribe failed"))
             .ok()?;
+        tracing::debug!("cluster: subscribed");
         let rows = Arc::new(watch::channel(None).0);
         connect_snapshot::register(session, &rows);
         let latest = rows.clone();
@@ -30,10 +32,18 @@ impl ConnectDevices {
         let task = tokio::spawn(async move {
             while let Some(update) = std::future::poll_fn(|cx| stream.as_mut().poll_next(cx)).await
             {
-                if let Ok(update) = update {
-                    connect_snapshot::publish_cluster(&latest, &update, &local_id);
+                match update {
+                    Ok(update) => {
+                        tracing::debug!(
+                            has_cluster = update.cluster.is_some(),
+                            "cluster: update received"
+                        );
+                        connect_snapshot::publish_cluster(&latest, &update, &local_id);
+                    }
+                    Err(e) => tracing::debug!(kind = ?e.kind, "cluster: update unreadable"),
                 }
             }
+            tracing::debug!("cluster: stream ended");
             latest.send_replace(None);
         });
         Some(Self { rows, task })
