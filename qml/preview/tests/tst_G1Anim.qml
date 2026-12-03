@@ -102,6 +102,8 @@ TestCase {
         const keys = ["account", "appearance", "audio", "about", "playback", "background"]
         for (const k of keys) if (page.sectionShown(k) && page.targetY(k) > 0) { key = k }
         if (key === "") skip("sin sección alcanzable en el mock")
+        // Long jumps are instant. Start within one viewport to exercise the animated path.
+        flick.contentY = Math.max(0, page.targetY(key) - flick.height)
         page.glideTo(key)
         compare(page.navTarget, key)
         compare(page.selectedSection, key)

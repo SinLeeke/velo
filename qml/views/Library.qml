@@ -330,7 +330,7 @@ Item {
     }
     Row {
         id: navigation
-        x: root.sidebarWidth + Theme.space.gutter
+        x: Math.min(root.sidebarWidth + Theme.space.gutter, searchBox.x - Theme.searchBox.gap - width)
         // Inside the title strip, like the official app (buttons there stay clickable: Controls).
         y: Math.round((root.titleInset - height) / 2)
         spacing: Theme.space.sm
@@ -343,33 +343,28 @@ Item {
         anchors.left: navigation.right
         anchors.leftMargin: Theme.space.md
         anchors.verticalCenter: navigation.verticalCenter
-        // T3: steps aside when the search box would otherwise drop under its minimum width.
-        visible: root.crumbFits
+        visible: width >= implicitWidth
+        width: Math.max(0, Math.min(implicitWidth, searchBox.x - Theme.searchBox.gap - x))
         text: qsTr("Biblioteca")
         font.pixelSize: Theme.type.caption
         color: Theme.textSecondary
     }
-    // T3: the search box, centered in the title strip like Spotify, between the
-    // crumb (or Atrás/Adelante) and the buttons at the right. It shrinks to fit and never overlaps
-    // them; the strip stays draggable around it (a text field takes clicks, TitleBar.qml).
-    readonly property real searchLeftWithCrumb: crumb.x + crumb.implicitWidth + Theme.searchBox.gap
     readonly property real searchLeftBare: navigation.x + navigation.width + Theme.searchBox.gap
+    readonly property real searchLeftWithCrumb: crumb.visible ? crumb.x + crumb.width + Theme.searchBox.gap : searchLeftBare
     // T8: the window's sleep-timer indicator (TitleBar) sits just left of Ajustes; Main tells its
     // width here and the box keeps clear of it as of the buttons.
     property real titleTimerWidth: 0
     readonly property real titleTrailingReserve: width - settingsButton.x + Theme.space.md
     readonly property real searchRight: settingsButton.x - Theme.searchBox.gap
                                         - (titleTimerWidth > 0 ? titleTimerWidth + Theme.space.md : 0)
-    readonly property bool crumbFits: searchRight - searchLeftWithCrumb >= Theme.searchBox.minWidth
     SearchBox {
         id: searchBox
         objectName: "librarySearchBox"
-        readonly property real minX: root.crumbFits ? root.searchLeftWithCrumb : root.searchLeftBare
-        // G3: centered on the window (not the page column), so it does not move between pages
-        // or with the sidebar's width; pushed aside only as far as the neighbours need.
-        width: Math.max(Theme.size.iconButton, Math.min(Theme.searchBox.maxWidth, root.searchRight - minX))
+        // Reserve the same space on both sides, including the timer while it is visible.
+        readonly property real sideReserve: Math.max(Theme.size.sidebarMin, root.width - root.searchRight)
+        width: Math.max(Theme.size.iconButton, Math.min(Theme.searchBox.maxWidth, root.width - 2 * sideReserve))
         height: Theme.searchBox.height
-        x: Math.round(Math.max(minX, Math.min((root.width - width) / 2, root.searchRight - width)))
+        anchors.horizontalCenter: parent.horizontalCenter
         y: Math.round((root.titleInset - height) / 2)
         onSubmitted: query => root.showSearchResults(query)
         onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner)

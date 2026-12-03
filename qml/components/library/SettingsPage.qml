@@ -31,8 +31,7 @@ FocusScope {
             event.accepted = true
     }
 
-    // Section to bring into view when the page opens ("account", "playback", "appearance",
-    // "proxy", "equalizer", "storage", "about"); "" = top.
+    // An index key opens that section directly. An empty key opens the top of the page.
     property string focusSection: ""
 
     // ---- search -----------------------------------------------------------------------
@@ -67,12 +66,15 @@ FocusScope {
         { key: "account", label: qsTr("Cuenta"), icon: "account_circle" },
         { key: "playback", label: qsTr("Reproducción"), icon: "play_circle" },
         { key: "appearance", label: qsTr("Apariencia"), icon: "palette" },
-        { key: "proxy", label: qsTr("Proxy"), icon: "computer" },
-        { key: "equalizer", label: qsTr("Ecualizador"), icon: "graphic_eq" },
-        { key: "storage", label: qsTr("Almacenamiento"), icon: "storage" },
+        { key: "equalizer", label: qsTr("Audio"), icon: "graphic_eq" },
+        { key: "performance", label: qsTr("Rendimiento"), icon: "tune" },
+        { key: "storage", label: qsTr("Espacio"), icon: "storage" },
+        { key: "proxy", label: qsTr("Red"), icon: "computer" },
+        { key: "shortcuts", label: qsTr("Atajos"), icon: "queue_music" },
         { key: "about", label: qsTr("Acerca de"), icon: "info" }
     ]
     readonly property bool railMode: width >= Theme.library.settingsRailMinPage
+        && height >= sectionIndex.length * (Theme.library.settingsRailItem + Theme.space.xs) - Theme.space.xs
     // Composition: rail + reading column form one block centred in the page (it hugs the left
     // edge only when the page is narrower than the block). The scrollbar and the wheel still
     // belong to the whole width of the page.
@@ -788,10 +790,13 @@ FocusScope {
             Column {
                 width: parent.width
                 spacing: Theme.space.xl
-                LibraryPageHeader {
+                LibraryLabel {
                     width: parent.width
-                    title: qsTr("Ajustes")
-                    fallback: Qt.resolvedUrl("../../icons/tune.svg")
+                    text: qsTr("Ajustes")
+                    font.pixelSize: Theme.type.display
+                    font.weight: Theme.type.bold
+                    font.letterSpacing: Theme.type.tracking(font.pixelSize)
+                    Accessible.role: Accessible.Heading
                 }
                 VTextField {
                     id: searchField
@@ -917,11 +922,60 @@ FocusScope {
                         }
                     }
                     Card {
+                        heading: qsTr("Privacidad")
+                        SettingRow {
+                            label: qsTr("Ocultar actividad") // English: Hide activity
+                            hint: qsTr("Oculta lo que escuchas en Spotify y deja de guardarlo en Recientes.")
+                            keywords: qsTr("privacidad historial recientes")
+                            SpringToggle {
+                                text: qsTr("Ocultar actividad")
+                                checked: Backend.Settings.privateSession
+                                onToggled: Backend.Settings.privateSession = checked
+                            }
+                        }
+                        SettingRow {
+                            objectName: "settingsHistoryRow"
+                            label: qsTr("Historial de reproducción")
+                            hint: root.historyCleared ? qsTr("Historial borrado.")
+                                : qsTr("Tu historial se guarda solo en este PC.")
+                            keywords: qsTr("recientes borrar escuchado")
+                            VButton {
+                                kind: "danger"
+                                text: qsTr("Borrar historial")
+                                enabled: !Backend.Settings.storageBusy && Backend.History.count > 0
+                                onClicked: clearHistoryDialog.open()
+                            }
+                        }
+                        SettingRow {
+                            label: qsTr("Inicio de sesión")
+                            hint: qsTr("Velo guarda tu sesión cifrada en el llavero de Windows, nunca en archivos.")
+                            keywords: qsTr("llavero credenciales keyring contraseña")
+                            Row {
+                                spacing: Theme.space.xs
+                                IconImage {
+                                    visible: Backend.Settings.credentialsStored
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    source: Qt.resolvedUrl("../../icons/check.svg")
+                                    sourceSize: Qt.size(Theme.icon.sm, Theme.icon.sm)
+                                    color: Theme.accent
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: Backend.Settings.credentialsStored ? qsTr("Guardado") : qsTr("No guardado")
+                                    font.family: Theme.family
+                                    font.pixelSize: Theme.type.body
+                                    font.weight: Theme.type.semibold
+                                    color: Backend.Settings.credentialsStored ? Theme.accent : Theme.textSecondary
+                                }
+                            }
+                        }
+                    }
+                    Card {
                         heading: qsTr("App de Spotify")
                         Note {
                             color: Backend.Account.appWarning !== "" ? Theme.danger : Theme.textSecondary
                             text: Backend.Account.appWarning !== "" ? Backend.Account.appWarning
-                                : Backend.Account.clientId === "" ? qsTr("Cuenta de Spotify: un solo inicio de sesión para música y biblioteca.")
+                                : Backend.Account.clientId === "" ? qsTr("Tu cuenta de Spotify da acceso a la música y a tu biblioteca.")
                                 : qsTr("App personal activa.")
                         }
                         // R3 (P2-11): a fallback for few: one row with «Configurar…»; the six steps
@@ -966,9 +1020,76 @@ FocusScope {
                 // ===================================================== Reproducción
                 Section {
                     sectionKey: "playback"
-                    title: qsTr("Reproducción en este PC")
+                    title: qsTr("Reproducción")
                     order: 1
                     Card {
+                        heading: qsTr("Entre canciones")
+                        SettingRow {
+                            label: qsTr("Reproducción automática")
+                            hint: qsTr("Al terminar la lista, sigue con canciones parecidas.")
+                            keywords: qsTr("autoplay")
+                            SpringToggle {
+                                text: qsTr("Reproducción automática")
+                                checked: Backend.Settings.autoplay
+                                onToggled: Backend.Settings.autoplay = checked
+                            }
+                        }
+                        SettingRow {
+                            label: qsTr("Sin pausas entre canciones")
+                            hint: qsTr("Una canción empieza justo cuando termina la anterior.")
+                            keywords: qsTr("gapless")
+                            SpringToggle {
+                                text: qsTr("Sin pausas entre canciones")
+                                checked: Backend.Settings.gapless
+                                onToggled: Backend.Settings.gapless = checked
+                            }
+                        }
+                        SettingRow {
+                            objectName: "mixAutoRow"
+                            label: qsTr("Mixear automáticamente")
+                            hint: Backend.Settings.gapless
+                                ? qsTr("Mezcla el final de cada canción con el comienzo de la siguiente. También puedes activarlo por playlist.")
+                                : qsTr("Requiere activar «Sin pausas entre canciones».")
+                            keywords: qsTr("mixear mezcla fundido crossfade")
+                            dimmed: !Backend.Settings.gapless
+                            SpringToggle {
+                                objectName: "mixAutoToggle"
+                                text: qsTr("Mixear automáticamente")
+                                enabled: Backend.Settings.gapless
+                                checked: Backend.Settings.mixAuto
+                                onToggled: Backend.Settings.mixAuto = checked
+                            }
+                        }
+                        SettingRow {
+                            objectName: "mixSecondsRow"
+                            label: qsTr("Duración de la mezcla")
+                            hint: qsTr("Tiempo que suenan juntas dos canciones.")
+                            keywords: qsTr("mixear segundos fundido crossfade")
+                            dimmed: !Backend.Settings.gapless
+                            Row {
+                                spacing: Theme.space.md
+                                VSlider {
+                                    objectName: "mixSecondsSlider"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Theme.settingsPage.fieldWidth
+                                    text: qsTr("Duración de la mezcla")
+                                    enabled: Backend.Settings.gapless
+                                    from: 1
+                                    to: 12
+                                    stepSize: 1
+                                    value: Backend.Settings.mixSeconds
+                                    onMoved: Backend.Settings.mixSeconds = Math.round(value)
+                                }
+                                Figure {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: qsTr("%1 s").arg(Backend.Settings.mixSeconds)
+                                    color: Theme.textSecondary
+                                }
+                            }
+                        }
+                    }
+                    Card {
+                        heading: qsTr("Reproducción en este PC")
                         SettingRow {
                             label: qsTr("Estado")
                             keywords: qsTr("motor conexión reconectar")
@@ -1031,118 +1152,6 @@ FocusScope {
                             }
                         }
                         SettingRow {
-                            label: qsTr("Calidad de audio")
-                            hint: qsTr("Más calidad usa más datos.")
-                            keywords: qsTr("kbps bitrate sonido")
-                            VSegmented {
-                                name: qsTr("Calidad de audio")
-                                model: [
-                                    { value: "96", label: qsTr("96 kbps") },
-                                    { value: "160", label: qsTr("160 kbps") },
-                                    { value: "320", label: qsTr("320 kbps") }
-                                ]
-                                current: String(Backend.Settings.audioQuality)
-                                onActivated: value => Backend.Settings.audioQuality = parseInt(value)
-                            }
-                        }
-                        SettingRow {
-                            label: qsTr("Normalizar volumen")
-                            hint: qsTr("Todas las canciones suenan a un volumen parecido.")
-                            SpringToggle {
-                                text: qsTr("Normalizar volumen")
-                                checked: Backend.Settings.normalizeVolume
-                                onToggled: Backend.Settings.normalizeVolume = checked
-                            }
-                        }
-                        SettingRow {
-                            label: qsTr("Reproducción automática")
-                            hint: qsTr("Al terminar la lista, sigue con canciones parecidas.")
-                            keywords: qsTr("autoplay")
-                            SpringToggle {
-                                text: qsTr("Reproducción automática")
-                                checked: Backend.Settings.autoplay
-                                onToggled: Backend.Settings.autoplay = checked
-                            }
-                        }
-                        SettingRow {
-                            label: qsTr("Ocultar actividad") // English: Hide activity
-                            hint: qsTr("No guardar en Recientes de Velo y ocultar tu actividad en Spotify")
-                            keywords: qsTr("privacidad historial recientes")
-                            SpringToggle {
-                                text: qsTr("Ocultar actividad")
-                                checked: Backend.Settings.privateSession
-                                onToggled: Backend.Settings.privateSession = checked
-                            }
-                        }
-                        SettingRow {
-                            label: qsTr("Sin pausas entre canciones")
-                            hint: qsTr("Una canción empieza justo cuando termina la anterior.")
-                            keywords: qsTr("gapless")
-                            SpringToggle {
-                                text: qsTr("Sin pausas entre canciones")
-                                checked: Backend.Settings.gapless
-                                onToggled: Backend.Settings.gapless = checked
-                            }
-                        }
-                        SettingRow {
-                            objectName: "mixAutoRow"
-                            label: qsTr("Mixear automáticamente")
-                            hint: Backend.Settings.gapless
-                                ? qsTr("Mezcla el final de cada canción con el comienzo de la siguiente. También puedes activarlo por playlist.")
-                                : qsTr("Requiere activar «Sin pausas entre canciones».")
-                            keywords: qsTr("mixear mezcla fundido crossfade")
-                            dimmed: !Backend.Settings.gapless
-                            SpringToggle {
-                                objectName: "mixAutoToggle"
-                                text: qsTr("Mixear automáticamente")
-                                enabled: Backend.Settings.gapless
-                                checked: Backend.Settings.mixAuto
-                                onToggled: Backend.Settings.mixAuto = checked
-                            }
-                        }
-                        SettingRow {
-                            objectName: "mixSecondsRow"
-                            label: qsTr("Duración de la mezcla")
-                            hint: qsTr("Cuántos segundos se solapan dos canciones al mixear.")
-                            keywords: qsTr("mixear segundos fundido crossfade")
-                            dimmed: !Backend.Settings.gapless
-                            Row {
-                                spacing: Theme.space.md
-                                VSlider {
-                                    objectName: "mixSecondsSlider"
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    width: Theme.settingsPage.fieldWidth
-                                    text: qsTr("Duración de la mezcla")
-                                    enabled: Backend.Settings.gapless
-                                    from: 1
-                                    to: 12
-                                    stepSize: 1
-                                    value: Backend.Settings.mixSeconds
-                                    onMoved: Backend.Settings.mixSeconds = Math.round(value)
-                                }
-                                Figure {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: qsTr("%1 s").arg(Backend.Settings.mixSeconds)
-                                    color: Theme.textSecondary
-                                }
-                            }
-                        }
-                        SettingRow {
-                            label: qsTr("Búfer de salida")
-                            hint: qsTr("Más corto responde antes; más largo aguanta mejor los cortes.")
-                            keywords: qsTr("buffer latencia ms")
-                            VSegmented {
-                                name: qsTr("Búfer de salida")
-                                model: [
-                                    { value: "200", label: qsTr("200 ms") },
-                                    { value: "100", label: qsTr("100 ms") },
-                                    { value: "50", label: qsTr("50 ms") }
-                                ]
-                                current: String(Backend.Settings.outputBufferMs)
-                                onActivated: value => Backend.Settings.outputBufferMs = parseInt(value)
-                            }
-                        }
-                        SettingRow {
                             label: qsTr("Al cerrar, seguir en la bandeja")
                             hint: qsTr("Cerrar la ventana la oculta y la música sigue. Sal desde el icono de la bandeja.")
                             keywords: qsTr("cerrar bandeja segundo plano")
@@ -1197,7 +1206,7 @@ FocusScope {
                             label: qsTr("Glass")
                             hint: Backend.Settings.performanceMode || Theme.performanceMode
                                 ? qsTr("Se muestra sólido mientras Modo rendimiento está activo.")
-                                : qsTr("Superficies translúcidas con desenfoque sobre el fondo; se combina con sistema, claro u oscuro.")
+                                : qsTr("Deja ver el fondo desenfocado a través de los controles.")
                             keywords: qsTr("cristal translucido blur desenfoque vidrio liquid")
                             SpringToggle {
                                 id: glassToggle
@@ -1220,7 +1229,7 @@ FocusScope {
                         SettingRow {
                             objectName: "colorThemeRow"
                             label: qsTr("Tema de color")
-                            hint: qsTr("Pasa el cursor por un tema para verlo en la vista previa; haz clic para aplicarlo.")
+                            hint: qsTr("Pasa el cursor para probar un color. Haz clic para usarlo.")
                             keywords: qsTr("color colores paleta acento cobalto atardecer grafito lavanda ámbar velo glass cristal")
                             stacked: true
                             ColorThemePicker {
@@ -1228,6 +1237,31 @@ FocusScope {
                                 width: parent.width
                             }
                         }
+                        SettingRow {
+                            label: qsTr("Mostrar a Veli")
+                            hint: qsTr("Veli acompaña la música y se queda quieta en modo rendimiento.")
+                            Row {
+                                spacing: Theme.space.md
+                                // P5a: switched on, a small Veli waves hello right here (once).
+                                Loader {
+                                    objectName: "mascotPreview"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    active: Backend.Settings.mascotEnabled
+                                    visible: active
+                                    sourceComponent: VeliCameo { pixels: 1 }
+                                }
+                                SpringToggle {
+                                    objectName: "mascotEnabledToggle"
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: qsTr("Mostrar a Veli")
+                                    checked: Backend.Settings.mascotEnabled
+                                    onToggled: Backend.Settings.mascotEnabled = checked
+                                }
+                            }
+                        }
+                    }
+                    Card {
+                        heading: qsTr("Ventana y biblioteca")
                         SettingRow {
                             label: qsTr("Idioma")
                             keywords: qsTr("language")
@@ -1240,56 +1274,6 @@ FocusScope {
                                 ]
                                 current: Backend.Settings.language
                                 onActivated: value => Backend.Settings.language = value
-                            }
-                        }
-                        SettingRow {
-                            objectName: "settingsZoomRow"
-                            label: qsTr("Tamaño de la interfaz")
-                            hint: qsTr("También con Ctrl + Más, Ctrl + Menos y Ctrl + 0.")
-                            keywords: qsTr("zoom escala texto grande pequeño")
-                            Row {
-                                spacing: Theme.space.xs
-                                readonly property real zoom: Backend.Settings.uiZoom
-                                IconButton {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: qsTr("Reducir la interfaz")
-                                    iconSource: Qt.resolvedUrl("../../icons/remove.svg")
-                                    iconSize: Theme.icon.sm
-                                    enabled: parent.zoom > Theme.zoomMin + 0.001
-                                    onClicked: Backend.Settings.uiZoom = Theme.nextZoom(parent.zoom, -1)
-                                }
-                                T.AbstractButton {
-                                    id: zoomReset
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    implicitWidth: zoomFigure.implicitWidth + 2 * Theme.space.sm
-                                    implicitHeight: Theme.size.iconButton
-                                    hoverEnabled: true
-                                    focusPolicy: Qt.StrongFocus
-                                    text: qsTr("Restablecer el tamaño (%1 %)").arg(Math.round(parent.zoom * 100))
-                                    Accessible.name: text
-                                    Accessible.role: Accessible.Button
-                                    onClicked: Backend.Settings.uiZoom = Theme.nextZoom(parent.zoom, 0)
-                                    background: Rectangle {
-                                        radius: Theme.radius.md
-                                        color: zoomReset.hovered ? Theme.surface2 : Theme.library.clearPaint
-                                        border.width: zoomReset.visualFocus ? Theme.stroke.focus : 0
-                                        border.color: Theme.focusRing
-                                    }
-                                    contentItem: Figure {
-                                        id: zoomFigure
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                        text: qsTr("%1 %").arg(Math.round(zoomReset.parent.zoom * 100))
-                                    }
-                                }
-                                IconButton {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: qsTr("Agrandar la interfaz")
-                                    iconSource: Qt.resolvedUrl("../../icons/add.svg")
-                                    iconSize: Theme.icon.sm
-                                    enabled: parent.zoom < Theme.zoomMax - 0.001
-                                    onClicked: Backend.Settings.uiZoom = Theme.nextZoom(parent.zoom, 1)
-                                }
                             }
                         }
                         SettingRow {
@@ -1325,6 +1309,9 @@ FocusScope {
                                 onToggled: Backend.Settings.compactTracks = checked
                             }
                         }
+                    }
+                    Card {
+                        heading: qsTr("Reproduciendo ahora")
                         SettingRow {
                             label: qsTr("Visualizador en la barra de reproducción")
                             hint: qsTr("Detrás de los controles de la biblioteca, mientras suena una canción.")
@@ -1340,9 +1327,6 @@ FocusScope {
                                 onActivated: value => Backend.Settings.playerBarVisualizer = value
                             }
                         }
-                    }
-                    Card {
-                        heading: qsTr("Reproduciendo ahora")
                         SettingRow {
                             label: qsTr("Mostrar el visualizador")
                             hint: qsTr("Solo decoración: no cambia el sonido. Usa algo de CPU y batería mientras suena.")
@@ -1496,216 +1480,57 @@ FocusScope {
                             }
                         }
                     }
-                    Card {
-                        heading: qsTr("Movimiento y rendimiento")
-                        SettingRow {
-                            label: qsTr("Reducir movimiento")
-                            hint: qsTr("Apaga desplazamientos, escalas y resortes; deja solo fundidos suaves.")
-                            keywords: qsTr("animaciones accesibilidad")
-                            SpringToggle {
-                                text: qsTr("Reducir movimiento")
-                                checked: Backend.Settings.reduceMotion
-                                onToggled: Backend.Settings.reduceMotion = checked
-                            }
-                        }
-                        SettingRow {
-                            label: qsTr("Mostrar a Veli")
-                            hint: qsTr("Una pajarita que vive en la ventana y reacciona a la música. Se queda quieta en Modo rendimiento.")
-                            Row {
-                                spacing: Theme.space.md
-                                // P5a: switched on, a small Veli waves hello right here (once).
-                                Loader {
-                                    objectName: "mascotPreview"
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    active: Backend.Settings.mascotEnabled
-                                    visible: active
-                                    sourceComponent: VeliCameo { pixels: 1 }
-                                }
-                                SpringToggle {
-                                    objectName: "mascotEnabledToggle"
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: qsTr("Mostrar a Veli")
-                                    checked: Backend.Settings.mascotEnabled
-                                    onToggled: Backend.Settings.mascotEnabled = checked
-                                }
-                            }
-                        }
-                        SettingRow {
-                            label: qsTr("Modo rendimiento")
-                            hint: qsTr("Apaga animaciones, fundidos, visualizador y fondos vivos: menos CPU y batería.")
-                            keywords: qsTr("animaciones cpu")
-                            SpringToggle {
-                                text: qsTr("Modo rendimiento")
-                                checked: Backend.Settings.performanceMode
-                                onToggled: Backend.Settings.performanceMode = checked
-                            }
-                        }
-                        // G4: sub-option of Modo rendimiento, indented under it and only there
-                        // while the mode is on (off by default: the mode turns the visualizer off).
-                        SettingRow {
-                            objectName: "performanceKeepVisualizerRow"
-                            x: Theme.settingsPage.subIndent
-                            width: parent.width - x
-                            available: Backend.Settings.performanceMode
-                            label: qsTr("Mantener el visualizador")
-                            hint: qsTr("Sigue mostrando el visualizador con el Modo rendimiento activo.")
-                            keywords: qsTr("modo rendimiento visualizador barras ola")
-                            SpringToggle {
-                                text: qsTr("Mantener el visualizador")
-                                checked: Backend.Settings.performanceKeepVisualizer
-                                enabled: Backend.Settings.performanceMode
-                                onToggled: Backend.Settings.performanceKeepVisualizer = checked
-                            }
-                        }
-                        SettingRow {
-                            label: qsTr("Pausar efectos en segundo plano")
-                            hint: Backend.Settings.performanceMode
-                                  ? qsTr("Siempre activo en Modo rendimiento.")
-                                  : qsTr("Detiene el visualizador, los fondos vivos y a Veli cuando Velo pierde el foco.")
-                            keywords: qsTr("foco animaciones")
-                            SpringToggle {
-                                text: qsTr("Pausar efectos en segundo plano")
-                                checked: Backend.Settings.pauseInBackground || Backend.Settings.performanceMode
-                                enabled: !Backend.Settings.performanceMode
-                                onToggled: Backend.Settings.pauseInBackground = checked
-                            }
-                        }
-                    }
                 }
 
-                // ===================================================== Proxy
+                // ===================================================== Audio y efectos
                 Section {
-                    id: proxySection
-                    sectionKey: "proxy"
-                    title: qsTr("Proxy")
-                    order: 3
-                    readonly property var modes: {
-                        const all = [
-                            { value: "off", label: qsTr("Desactivado") },
-                            { value: "system", label: qsTr("Sistema") },
-                            { value: "http", label: qsTr("HTTP") },
-                            { value: "socks5", label: qsTr("SOCKS5") }
-                        ]
-                        const supported = Backend.Settings.supportedProxyModes || []
-                        return all.filter(m => supported.indexOf(m.value) >= 0)
-                    }
-                    readonly property bool manual: Backend.Settings.proxyMode === "http" || Backend.Settings.proxyMode === "socks5"
-                    Card {
-                        SettingRow {
-                            available: proxySection.modes.length > 1
-                            label: qsTr("Tipo de proxy")
-                            keywords: qsTr("red conexión servidor")
-                            hint: Backend.Settings.proxyMode === "system" ? qsTr("Usa la configuración de proxy de Windows.")
-                                : proxySection.manual ? qsTr("Velo se conecta a Spotify a través de este servidor.")
-                                : qsTr("Velo se conecta directamente.")
-                            VSegmented {
-                                name: qsTr("Tipo de proxy")
-                                model: proxySection.modes
-                                current: Backend.Settings.proxyMode
-                                onActivated: value => Backend.Settings.proxyMode = value
-                            }
-                        }
-                        SettingRow {
-                            available: proxySection.modes.length > 1 && proxySection.manual
-                            label: qsTr("Servidor")
-                            hint: qsTr("Dirección y puerto, sin http:// delante.")
-                            keywords: qsTr("host puerto dirección")
-                            Row {
-                                spacing: Theme.space.sm
-                                VTextField {
-                                    id: proxyHost
-                                    width: Theme.settingsPage.fieldWidth - Theme.settingsPage.portWidth - Theme.space.sm
-                                    text: Backend.Settings.proxyHost
-                                    placeholderText: qsTr("proxy.ejemplo.com")
-                                    Accessible.name: qsTr("Servidor proxy")
-                                    inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhUrlCharactersOnly
-                                    onTextEdited: Backend.Settings.proxyHost = text.trim()
-                                }
-                                VTextField {
-                                    width: Theme.settingsPage.portWidth
-                                    text: String(Backend.Settings.proxyPort)
-                                    placeholderText: qsTr("Puerto")
-                                    Accessible.name: qsTr("Puerto del proxy")
-                                    inputMethodHints: Qt.ImhDigitsOnly
-                                    validator: IntValidator { bottom: 1; top: 65535 }
-                                    onTextEdited: if (acceptableInput) Backend.Settings.proxyPort = parseInt(text)
-                                }
-                            }
-                        }
-                        SettingRow {
-                            available: proxySection.modes.length > 1 && proxySection.manual
-                            label: qsTr("Usuario")
-                            hint: qsTr("Solo si tu proxy pide iniciar sesión.")
-                            VTextField {
-                                width: Theme.settingsPage.fieldWidth
-                                text: Backend.Settings.proxyUser
-                                placeholderText: qsTr("Opcional")
-                                Accessible.name: qsTr("Usuario del proxy")
-                                inputMethodHints: Qt.ImhNoAutoUppercase
-                                onTextEdited: Backend.Settings.proxyUser = text
-                            }
-                        }
-                        SettingRow {
-                            available: proxySection.modes.length > 1 && proxySection.manual
-                            label: qsTr("Contraseña")
-                            hint: Backend.Settings.proxyPasswordStored
-                                  ? qsTr("Guardada en el llavero de Windows. Escribe otra para cambiarla.")
-                                  : qsTr("Se guarda en el llavero de Windows, nunca en archivos.")
-                            Row {
-                                spacing: Theme.space.sm
-                                VTextField {
-                                    id: proxyPassword
-                                    objectName: "settingsProxyPassword"
-                                    width: Theme.settingsPage.fieldWidth
-                                    echoMode: TextInput.Password
-                                    placeholderText: Backend.Settings.proxyPasswordStored ? qsTr("Guardada") : qsTr("Opcional")
-                                    Accessible.name: qsTr("Contraseña del proxy")
-                                    inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhHiddenText
-                                }
-                                IconButton {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    visible: Backend.Settings.proxyPasswordStored
-                                    text: qsTr("Quitar la contraseña guardada")
-                                    iconSource: Qt.resolvedUrl("../../icons/close.svg")
-                                    iconSize: Theme.icon.sm
-                                    ink: Theme.textSecondary
-                                    enabled: !Backend.Settings.proxyBusy
-                                    onClicked: Backend.Settings.clearProxyPassword()
-                                }
-                            }
-                        }
-                        SettingRow {
-                            available: proxySection.modes.length > 1
-                            label: qsTr("Aplicar el proxy")
-                            hint: qsTr("Los cambios se guardan juntos al aplicar.")
-                            VButton {
-                                objectName: "settingsApplyProxy"
-                                kind: "accent"
-                                text: Backend.Settings.proxyBusy ? qsTr("Aplicando…") : qsTr("Aplicar")
-                                enabled: !Backend.Settings.proxyBusy
-                                onClicked: {
-                                    const password = proxyPassword.text
-                                    Backend.Settings.applyProxy(password, password !== "")
-                                    proxyPassword.clear()   // never kept in QML longer than needed
-                                }
-                            }
-                        }
-                        Note {
-                            objectName: "settingsProxyError"
-                            available: proxySection.modes.length > 1 && Backend.Settings.proxyError !== ""
-                            color: Theme.danger
-                            text: Backend.Settings.proxyError
-                        }
-                    }
-                }
-
-                // ===================================================== Ecualizador
-                Section {
-                    id: eqSection
                     sectionKey: "equalizer"
-                    title: qsTr("Ecualizador")
-                    order: 4
+                    title: qsTr("Audio y efectos")
+                    order: 3
+                    id: eqSection
                     readonly property bool on: Backend.Settings.eqEnabled === true
+                    Card {
+                        heading: qsTr("Salida de audio")
+                        SettingRow {
+                            label: qsTr("Calidad de audio")
+                            hint: qsTr("Más calidad usa más datos.")
+                            keywords: qsTr("kbps bitrate sonido")
+                            VSegmented {
+                                name: qsTr("Calidad de audio")
+                                model: [
+                                    { value: "96", label: qsTr("96 kbps") },
+                                    { value: "160", label: qsTr("160 kbps") },
+                                    { value: "320", label: qsTr("320 kbps") }
+                                ]
+                                current: String(Backend.Settings.audioQuality)
+                                onActivated: value => Backend.Settings.audioQuality = parseInt(value)
+                            }
+                        }
+                        SettingRow {
+                            label: qsTr("Normalizar volumen")
+                            hint: qsTr("Todas las canciones suenan a un volumen parecido.")
+                            SpringToggle {
+                                text: qsTr("Normalizar volumen")
+                                checked: Backend.Settings.normalizeVolume
+                                onToggled: Backend.Settings.normalizeVolume = checked
+                            }
+                        }
+                        SettingRow {
+                            label: qsTr("Búfer de salida")
+                            hint: qsTr("Un búfer corto reduce la latencia. Uno largo ayuda a evitar cortes.")
+                            keywords: qsTr("buffer latencia ms")
+                            VSegmented {
+                                name: qsTr("Búfer de salida")
+                                model: [
+                                    { value: "200", label: qsTr("200 ms") },
+                                    { value: "100", label: qsTr("100 ms") },
+                                    { value: "50", label: qsTr("50 ms") }
+                                ]
+                                current: String(Backend.Settings.outputBufferMs)
+                                onActivated: value => Backend.Settings.outputBufferMs = parseInt(value)
+                            }
+                        }
+                    }
                     Card {
                         SettingRow {
                             label: qsTr("Ecualizador")
@@ -1904,6 +1729,119 @@ FocusScope {
                     }
                 }
 
+                // ===================================================== Rendimiento y accesibilidad
+                Section {
+                    sectionKey: "performance"
+                    title: qsTr("Rendimiento y accesibilidad")
+                    order: 4
+                    Card {
+                        heading: qsTr("Accesibilidad")
+                        SettingRow {
+                            label: qsTr("Reducir movimiento")
+                            hint: qsTr("Sustituye los movimientos por fundidos suaves.")
+                            keywords: qsTr("animaciones accesibilidad")
+                            SpringToggle {
+                                text: qsTr("Reducir movimiento")
+                                checked: Backend.Settings.reduceMotion
+                                onToggled: Backend.Settings.reduceMotion = checked
+                            }
+                        }
+                        SettingRow {
+                            objectName: "settingsZoomRow"
+                            label: qsTr("Tamaño de la interfaz")
+                            hint: qsTr("También con Ctrl + Más, Ctrl + Menos y Ctrl + 0.")
+                            keywords: qsTr("zoom escala texto grande pequeño")
+                            Row {
+                                spacing: Theme.space.xs
+                                readonly property real zoom: Backend.Settings.uiZoom
+                                IconButton {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: qsTr("Reducir la interfaz")
+                                    iconSource: Qt.resolvedUrl("../../icons/remove.svg")
+                                    iconSize: Theme.icon.sm
+                                    enabled: parent.zoom > Theme.zoomMin + 0.001
+                                    onClicked: Backend.Settings.uiZoom = Theme.nextZoom(parent.zoom, -1)
+                                }
+                                T.AbstractButton {
+                                    id: zoomReset
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    implicitWidth: zoomFigure.implicitWidth + 2 * Theme.space.sm
+                                    implicitHeight: Theme.size.iconButton
+                                    hoverEnabled: true
+                                    focusPolicy: Qt.StrongFocus
+                                    text: qsTr("Restablecer el tamaño (%1 %)").arg(Math.round(parent.zoom * 100))
+                                    Accessible.name: text
+                                    Accessible.role: Accessible.Button
+                                    onClicked: Backend.Settings.uiZoom = Theme.nextZoom(parent.zoom, 0)
+                                    background: Rectangle {
+                                        radius: Theme.radius.md
+                                        color: zoomReset.hovered ? Theme.surface2 : Theme.library.clearPaint
+                                        border.width: zoomReset.visualFocus ? Theme.stroke.focus : 0
+                                        border.color: Theme.focusRing
+                                    }
+                                    contentItem: Figure {
+                                        id: zoomFigure
+                                        horizontalAlignment: Text.AlignHCenter
+                                        verticalAlignment: Text.AlignVCenter
+                                        text: qsTr("%1 %").arg(Math.round(zoomReset.parent.zoom * 100))
+                                    }
+                                }
+                                IconButton {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: qsTr("Agrandar la interfaz")
+                                    iconSource: Qt.resolvedUrl("../../icons/add.svg")
+                                    iconSize: Theme.icon.sm
+                                    enabled: parent.zoom < Theme.zoomMax - 0.001
+                                    onClicked: Backend.Settings.uiZoom = Theme.nextZoom(parent.zoom, 1)
+                                }
+                            }
+                        }
+                    }
+                    Card {
+                        heading: qsTr("Movimiento y rendimiento")
+                        SettingRow {
+                            label: qsTr("Modo rendimiento")
+                            hint: qsTr("Desactiva los efectos visuales para ahorrar batería y reducir el uso de CPU.")
+                            keywords: qsTr("animaciones cpu")
+                            SpringToggle {
+                                text: qsTr("Modo rendimiento")
+                                checked: Backend.Settings.performanceMode
+                                onToggled: Backend.Settings.performanceMode = checked
+                            }
+                        }
+                        // G4: sub-option of Modo rendimiento, indented under it and only there
+                        // while the mode is on (off by default: the mode turns the visualizer off).
+                        SettingRow {
+                            objectName: "performanceKeepVisualizerRow"
+                            x: Theme.settingsPage.subIndent
+                            width: parent.width - x
+                            available: Backend.Settings.performanceMode
+                            label: qsTr("Mantener el visualizador")
+                            hint: qsTr("Sigue mostrando el visualizador con el Modo rendimiento activo.")
+                            keywords: qsTr("modo rendimiento visualizador barras ola")
+                            SpringToggle {
+                                text: qsTr("Mantener el visualizador")
+                                checked: Backend.Settings.performanceKeepVisualizer
+                                enabled: Backend.Settings.performanceMode
+                                onToggled: Backend.Settings.performanceKeepVisualizer = checked
+                            }
+                        }
+                        SettingRow {
+                            label: qsTr("Pausar efectos en segundo plano")
+                            hint: Backend.Settings.performanceMode
+                                  ? qsTr("Siempre activo en Modo rendimiento.")
+                                  : qsTr("Detiene el visualizador, los fondos vivos y a Veli cuando Velo pierde el foco.")
+                            keywords: qsTr("foco animaciones")
+                            SpringToggle {
+                                text: qsTr("Pausar efectos en segundo plano")
+                                checked: Backend.Settings.pauseInBackground || Backend.Settings.performanceMode
+                                enabled: !Backend.Settings.performanceMode
+                                onToggled: Backend.Settings.pauseInBackground = checked
+                            }
+                        }
+                    }
+                }
+
                 // ===================================================== Almacenamiento
                 Section {
                     sectionKey: "storage"
@@ -1992,43 +1930,6 @@ FocusScope {
                         }
                     }
                     Card {
-                        heading: qsTr("Privacidad")
-                        SettingRow {
-                            objectName: "settingsHistoryRow"
-                            label: qsTr("Historial de reproducción")
-                            hint: root.historyCleared ? qsTr("Historial borrado.")
-                                : qsTr("Se guarda solo en este PC; nunca se sube.")
-                            keywords: qsTr("recientes borrar escuchado")
-                            VButton {
-                                kind: "danger"
-                                text: qsTr("Borrar historial")
-                                enabled: !Backend.Settings.storageBusy && Backend.History.count > 0
-                                onClicked: clearHistoryDialog.open()
-                            }
-                        }
-                        SettingRow {
-                            label: qsTr("Inicio de sesión")
-                            hint: qsTr("Velo guarda tu sesión cifrada en el llavero de Windows, nunca en archivos.")
-                            keywords: qsTr("llavero credenciales keyring contraseña")
-                            Row {
-                                spacing: Theme.space.xs
-                                IconImage {
-                                    visible: Backend.Settings.credentialsStored
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    source: Qt.resolvedUrl("../../icons/check.svg")
-                                    sourceSize: Qt.size(Theme.icon.sm, Theme.icon.sm)
-                                    color: Theme.accent
-                                }
-                                Text {
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    text: Backend.Settings.credentialsStored ? qsTr("Guardado") : qsTr("No guardado")
-                                    font.family: Theme.family
-                                    font.pixelSize: Theme.type.body
-                                    font.weight: Theme.type.semibold
-                                    color: Backend.Settings.credentialsStored ? Theme.accent : Theme.textSecondary
-                                }
-                            }
-                        }
                         SettingRow {
                             label: qsTr("Carpeta de configuración")
                             hint: qsTr("Donde Velo guarda tus ajustes en este PC.")
@@ -2041,24 +1942,155 @@ FocusScope {
                     }
                 }
 
+                // ===================================================== Red y proxy
+                Section {
+                    sectionKey: "proxy"
+                    title: qsTr("Red y proxy")
+                    order: 6
+                    id: proxySection
+                    readonly property var modes: {
+                        const all = [
+                            { value: "off", label: qsTr("Desactivado") },
+                            { value: "system", label: qsTr("Sistema") },
+                            { value: "http", label: qsTr("HTTP") },
+                            { value: "socks5", label: qsTr("SOCKS5") }
+                        ]
+                        const supported = Backend.Settings.supportedProxyModes || []
+                        return all.filter(m => supported.indexOf(m.value) >= 0)
+                    }
+                    readonly property bool manual: Backend.Settings.proxyMode === "http" || Backend.Settings.proxyMode === "socks5"
+                    Card {
+                        SettingRow {
+                            available: proxySection.modes.length > 1
+                            label: qsTr("Tipo de proxy")
+                            keywords: qsTr("red conexión servidor")
+                            hint: Backend.Settings.proxyMode === "system" ? qsTr("Usa la configuración de proxy de Windows.")
+                                : proxySection.manual ? qsTr("Velo se conecta a Spotify a través de este servidor.")
+                                : qsTr("Velo se conecta directamente.")
+                            VSegmented {
+                                name: qsTr("Tipo de proxy")
+                                model: proxySection.modes
+                                current: Backend.Settings.proxyMode
+                                onActivated: value => Backend.Settings.proxyMode = value
+                            }
+                        }
+                        SettingRow {
+                            available: proxySection.modes.length > 1 && proxySection.manual
+                            label: qsTr("Servidor")
+                            hint: qsTr("Dirección y puerto, sin http:// delante.")
+                            keywords: qsTr("host puerto dirección")
+                            Row {
+                                spacing: Theme.space.sm
+                                VTextField {
+                                    id: proxyHost
+                                    width: Theme.settingsPage.fieldWidth - Theme.settingsPage.portWidth - Theme.space.sm
+                                    text: Backend.Settings.proxyHost
+                                    placeholderText: qsTr("proxy.ejemplo.com")
+                                    Accessible.name: qsTr("Servidor proxy")
+                                    inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhUrlCharactersOnly
+                                    onTextEdited: Backend.Settings.proxyHost = text.trim()
+                                }
+                                VTextField {
+                                    width: Theme.settingsPage.portWidth
+                                    text: String(Backend.Settings.proxyPort)
+                                    placeholderText: qsTr("Puerto")
+                                    Accessible.name: qsTr("Puerto del proxy")
+                                    inputMethodHints: Qt.ImhDigitsOnly
+                                    validator: IntValidator { bottom: 1; top: 65535 }
+                                    onTextEdited: if (acceptableInput) Backend.Settings.proxyPort = parseInt(text)
+                                }
+                            }
+                        }
+                        SettingRow {
+                            available: proxySection.modes.length > 1 && proxySection.manual
+                            label: qsTr("Usuario")
+                            hint: qsTr("Solo si tu proxy pide iniciar sesión.")
+                            VTextField {
+                                width: Theme.settingsPage.fieldWidth
+                                text: Backend.Settings.proxyUser
+                                placeholderText: qsTr("Opcional")
+                                Accessible.name: qsTr("Usuario del proxy")
+                                inputMethodHints: Qt.ImhNoAutoUppercase
+                                onTextEdited: Backend.Settings.proxyUser = text
+                            }
+                        }
+                        SettingRow {
+                            available: proxySection.modes.length > 1 && proxySection.manual
+                            label: qsTr("Contraseña")
+                            hint: Backend.Settings.proxyPasswordStored
+                                  ? qsTr("Guardada en el llavero de Windows. Escribe otra para cambiarla.")
+                                  : qsTr("Se guarda en el llavero de Windows, nunca en archivos.")
+                            Row {
+                                spacing: Theme.space.sm
+                                VTextField {
+                                    id: proxyPassword
+                                    objectName: "settingsProxyPassword"
+                                    width: Theme.settingsPage.fieldWidth
+                                    echoMode: TextInput.Password
+                                    placeholderText: Backend.Settings.proxyPasswordStored ? qsTr("Guardada") : qsTr("Opcional")
+                                    Accessible.name: qsTr("Contraseña del proxy")
+                                    inputMethodHints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhHiddenText
+                                }
+                                IconButton {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    visible: Backend.Settings.proxyPasswordStored
+                                    text: qsTr("Quitar la contraseña guardada")
+                                    iconSource: Qt.resolvedUrl("../../icons/close.svg")
+                                    iconSize: Theme.icon.sm
+                                    ink: Theme.textSecondary
+                                    enabled: !Backend.Settings.proxyBusy
+                                    onClicked: Backend.Settings.clearProxyPassword()
+                                }
+                            }
+                        }
+                        SettingRow {
+                            available: proxySection.modes.length > 1
+                            label: qsTr("Aplicar el proxy")
+                            hint: qsTr("Los cambios se guardan juntos al aplicar.")
+                            VButton {
+                                objectName: "settingsApplyProxy"
+                                kind: "accent"
+                                text: Backend.Settings.proxyBusy ? qsTr("Aplicando…") : qsTr("Aplicar")
+                                enabled: !Backend.Settings.proxyBusy
+                                onClicked: {
+                                    const password = proxyPassword.text
+                                    Backend.Settings.applyProxy(password, password !== "")
+                                    proxyPassword.clear()   // never kept in QML longer than needed
+                                }
+                            }
+                        }
+                        Note {
+                            objectName: "settingsProxyError"
+                            available: proxySection.modes.length > 1 && Backend.Settings.proxyError !== ""
+                            color: Theme.danger
+                            text: Backend.Settings.proxyError
+                        }
+                    }
+                }
+
+                // ===================================================== Atajos de teclado
+                Section {
+                    sectionKey: "shortcuts"
+                    title: qsTr("Atajos de teclado")
+                    order: 7
+                    Card {
+                        Note {
+                            color: Theme.textSecondary
+                            text: qsTr("Espacio: reproducir o pausar\nCtrl + flecha derecha / izquierda: siguiente / anterior\nCtrl + flecha arriba / abajo: subir / bajar volumen\nMayús + flecha derecha / izquierda: avanzar / retroceder 5 segundos\nCtrl + S: activar o desactivar aleatorio\nCtrl + R: cambiar repetición\nCtrl + L: guardar o quitar de Tus me gusta\nAlt + flecha izquierda / derecha: atrás / adelante\nCtrl + + / − / 0: aumentar / reducir / restablecer tamaño")
+                        }
+                    }
+                }
+
                 // ===================================================== Acerca de
                 Section {
                     sectionKey: "about"
                     title: qsTr("Acerca de")
-                    order: 6
+                    order: 8
                     Card {
                         SettingRow {
-                            label: Qt.application.name
+                            label: qsTr("Velo")
                             hint: qsTr("Versión %1").arg(Backend.Updater.currentVersion)
                             keywords: qsTr("versión logo")
-                            Image {
-                                source: Qt.resolvedUrl("../../icons/velo.svg")
-                                sourceSize: Qt.size(Theme.settingsPage.logo, Theme.settingsPage.logo)
-                                width: Theme.settingsPage.logo
-                                height: Theme.settingsPage.logo
-                                asynchronous: true
-                                Accessible.ignored: true
-                            }
                         }
                         SettingRow {
                             label: qsTr("Buscar actualizaciones al iniciar")
@@ -2099,18 +2131,14 @@ FocusScope {
                             text: qsTr("Versión portable: descarga la nueva versión desde la página de la publicación.")
                             color: Theme.textSecondary
                         }
+                    }
+                    Card {
+                        heading: qsTr("Créditos")
                         Note { text: qsTr("Datos y reproducción vía Spotify."); color: Theme.textSecondary }
                         Note { text: qsTr("Letras sincronizadas de LRCLIB."); color: Theme.textSecondary }
                         Note { text: qsTr("Audio con librespot (licencia MIT)."); color: Theme.textSecondary }
                         Note { text: qsTr("Inicio y otras funciones adaptadas de Spotifast, de Carmine Paolino (licencia MIT). Gracias."); color: Theme.textSecondary }
                         Note { text: qsTr("Velo es un proyecto independiente y no está afiliado a Spotify.") }
-                    }
-                    Card {
-                        heading: qsTr("Atajos de teclado")
-                        Note {
-                            color: Theme.textSecondary
-                            text: qsTr("Espacio: reproducir o pausar\nCtrl + flecha derecha / izquierda: siguiente / anterior\nCtrl + flecha arriba / abajo: subir / bajar volumen\nMayús + flecha derecha / izquierda: avanzar / retroceder 5 segundos\nCtrl + S: activar o desactivar aleatorio\nCtrl + R: cambiar repetición\nCtrl + L: guardar o quitar de Tus me gusta\nAlt + flecha izquierda / derecha: atrás / adelante\nCtrl + + / − / 0: aumentar / reducir / restablecer tamaño")
-                        }
                     }
                 }
             }
