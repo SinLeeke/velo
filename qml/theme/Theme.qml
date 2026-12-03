@@ -1399,4 +1399,48 @@ QtObject {
         // cover's hue; it only moves the plate toward the veil Rust measured the ink against).
         readonly property real npGlassVeil: 0.55
     }
+
+    // G3
+    // Glass that reads as glass: the library chrome (sidebar, player bar) gets its own lighter
+    // material (its backdrop is the window scene, never page text, so check_contrast.py bounds it
+    // and lets more of the cover through), and controls get a translucent variant (tint + light
+    // catch on hover / press, no per-control blur). Hover play discs (C) apply with or without Glass.
+    readonly property QtObject g3: QtObject {
+        id: g3
+        readonly property var _opt: theme.glass._opt
+        readonly property bool glass: theme.glass.enabled && !theme.glass.effectiveHighContrast
+        readonly property QtObject chrome: QtObject {
+            readonly property color tint: Qt.rgba(theme.glass.baseTint.r, theme.glass.baseTint.g,
+                                                  theme.glass.baseTint.b, g3._opt.chrome)
+            readonly property color solidTint: theme.glass.solidFill
+            readonly property color activeTint: theme.glass.canBlur ? tint : solidTint
+            readonly property int blurRadius: theme.px(36)
+            readonly property color border: theme.glass.regular.border
+            readonly property color highlight: theme.glass.effectiveHighContrast ? theme.controlBorder
+                : theme.dark ? Qt.rgba(1, 1, 1, 0.30) : Qt.rgba(1, 1, 1, 0.96)
+            readonly property var shadow: theme.glass.regular.shadow
+            // Its backdrop is bounded (see check_contrast.py), so the blur keeps the cover's
+            // colour instead of being crushed toward black like the generic materials.
+            readonly property real saturation: g3._opt.chromeSaturation
+            readonly property real contrast: g3._opt.chromeContrast
+            readonly property real brightness: g3._opt.chromeBrightness
+        }
+        // Rounded chrome hides the rectangular cover bloom only if the bloom's corners sit inside
+        // the radius: inset >= r * (1 - 1/sqrt(2)), plus 2 px of antialiasing.
+        readonly property int bloomPad: Math.ceil(theme.glass.radiusLg * 0.3) + 2
+        // Translucent control fills (white in both modes: frost; contrast in check_contrast.py).
+        readonly property color controlFill: Qt.rgba(1, 1, 1, _opt.control)
+        readonly property color controlHover: Qt.rgba(1, 1, 1, _opt.controlHover)
+        readonly property color sheen: Qt.rgba(1, 1, 1, _opt.sheen)        // light catch at the top
+        readonly property color edge: theme.dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.10)
+        readonly property real primaryAlpha: _opt.primary
+        readonly property color primaryFill: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, primaryAlpha)
+
+        // C: hover play disc (sidebar rows, cards, Inicio shortcuts).
+        readonly property int playRow: theme.px(32)
+        readonly property int playRowIcon: theme.icon.md
+        readonly property int playTile: theme.px(36)
+        readonly property int playShift: theme.px(6)
+        readonly property real playFrom: 0.82
+    }
 }

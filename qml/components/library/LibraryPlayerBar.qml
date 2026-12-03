@@ -42,7 +42,7 @@ Rectangle {
         anchors.rightMargin: bar.edgeInset
         anchors.topMargin: bar.topInset
         anchors.bottomMargin: bar.bottomInset
-        material: "thick"
+        material: "chrome"
         radius: Theme.glass.radiusLg
         backdrop: bar.backdrop
     }

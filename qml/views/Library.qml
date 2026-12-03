@@ -365,11 +365,11 @@ Item {
         id: searchBox
         objectName: "librarySearchBox"
         readonly property real minX: root.crumbFits ? root.searchLeftWithCrumb : root.searchLeftBare
+        // G3: centered on the window (not the page column), so it does not move between pages
+        // or with the sidebar's width; pushed aside only as far as the neighbours need.
         width: Math.max(Theme.size.iconButton, Math.min(Theme.searchBox.maxWidth, root.searchRight - minX))
         height: Theme.searchBox.height
-        // Centered over the page column (right of the sidebar; the docked queue does not move it),
-        // pushed aside only as far as the neighbours need.
-        x: Math.round(Math.max(minX, Math.min((root.sidebarWidth + root.width - width) / 2, root.searchRight - width)))
+        x: Math.round(Math.max(minX, Math.min((root.width - width) / 2, root.searchRight - width)))
         y: Math.round((root.titleInset - height) / 2)
         onSubmitted: query => root.showSearchResults(query)
         onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner)
@@ -499,12 +499,22 @@ Item {
         && scrollHeaderTitle !== ""
         && pageScrollY > Theme.glass.scrollHeaderThreshold
     onPageScrollYChanged: if (pageScrollHeader.visible) Qt.callLater(scrollHeaderGlass.scheduleRefresh)
+    // G3: the pinned header is a band flush with the scroller's clip (top and sides), so no card
+    // shows above or beside it; only its bottom corners are rounded, and its title sits on the
+    // page's own left edge (the scroller may bleed wider than the page, e.g. Inicio's shelves).
+    readonly property rect scrollerRect: {
+        void(pageArea.x + pageArea.y + pageArea.width + (scrollHeaderPinned ? 1 : 0))
+        if (!activeScroller)
+            return Qt.rect(pageArea.x, pageArea.y, pageArea.width, 0)
+        const p = activeScroller.mapToItem(root, 0, 0)
+        return Qt.rect(p.x, p.y, activeScroller.width, activeScroller.height)
+    }
     Item {
         id: pageScrollHeader
         objectName: "pageScrollHeader"
-        x: pageArea.x
-        y: pageArea.y
-        width: pageArea.width
+        x: root.scrollerRect.x
+        y: root.scrollerRect.y
+        width: root.scrollerRect.width
         height: Theme.p5b.pinnedHeight
         z: 2
         enabled: false
@@ -518,20 +528,27 @@ Item {
             }
         }
         Accessible.ignored: true
-        GlassSurface {
-            id: scrollHeaderGlass
-            objectName: "pageScrollHeaderGlass"
-            anchors.fill: parent
-            material: "thin"
-            radius: Theme.glass.radiusMd
-            backdrop: pageArea
-            liveCapture: root.activeScroller !== null && root.activeScroller.moving
+        Item {   // cuts the top corners square; the room below keeps the soft shadow
+            width: parent.width
+            height: parent.height + Theme.space.xl
+            clip: true
+            GlassSurface {
+                id: scrollHeaderGlass
+                objectName: "pageScrollHeaderGlass"
+                y: -radius
+                width: parent.width
+                height: pageScrollHeader.height + radius
+                material: "thin"
+                radius: Theme.glass.radiusMd
+                backdrop: pageArea
+                liveCapture: root.activeScroller !== null && root.activeScroller.moving
+            }
         }
         LibraryLabel {
             objectName: "pageScrollHeaderTitle"
             anchors.verticalCenter: parent.verticalCenter
-            x: Theme.space.lg
-            width: Math.max(0, parent.width - 2 * Theme.space.lg)
+            x: pageArea.x > pageScrollHeader.x ? pageArea.x - pageScrollHeader.x : Theme.space.lg
+            width: Math.max(0, parent.width - 2 * x)
             text: root.scrollHeaderTitle
             font.pixelSize: Theme.type.title
             font.weight: Theme.type.bold

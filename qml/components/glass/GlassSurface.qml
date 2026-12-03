@@ -15,7 +15,7 @@ Item {
     id: root
     objectName: "glassSurface"
 
-    property string material: "regular"                 // "thin" | "regular" | "thick"
+    property string material: "regular"                 // "thin" | "regular" | "thick" | "chrome" (G3)
     property Item backdrop: null                        // explicit backdrop or auto-resolved from window
     property bool glassEnabled: Theme.glass.enabled
     property bool liveCapture: false                    // true = live while playing & focused; false = event-driven static
@@ -27,7 +27,7 @@ Item {
     property color neutralShadowColor: Theme.elevation.popoverShadow
     property bool shadowEnabled: true
 
-    readonly property QtObject tokens: Theme.glass.material(material)
+    readonly property QtObject tokens: material === "chrome" ? Theme.g3.chrome : Theme.glass.material(material)
     readonly property bool solidFallback: !glassEnabled || !Theme.glass.canBlur
     readonly property Item effectiveBackdrop: _resolvedBackdrop
     // When using GlassBackdrop, sample its `sceneItem` directly into our cropped 0.35x capture
@@ -233,9 +233,9 @@ Item {
                 blurEnabled: true
                 blur: 1.0
                 blurMax: Math.max(10, Math.round(root.tokens.blurRadius * 0.55))
-                saturation: Theme.glass.backdropSaturation
-                contrast: Theme.glass.backdropContrast
-                brightness: Theme.glass.backdropBrightness
+                saturation: root.material === "chrome" ? root.tokens.saturation : Theme.glass.backdropSaturation
+                contrast: root.material === "chrome" ? root.tokens.contrast : Theme.glass.backdropContrast
+                brightness: root.material === "chrome" ? root.tokens.brightness : Theme.glass.backdropBrightness
                 maskEnabled: root.radius > 0
                 maskSource: roundedMask
             }

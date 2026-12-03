@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls.impl
 import "../../theme"
 import "../controls"
+import "../glass"
 
 // P5a: the Ajustes switch with a physical knob. Same track, colours, focus ring and a11y as
 // VToggle; only the knob changes: it widens while pressed (toward the side it will go) and
@@ -9,6 +10,15 @@ import "../controls"
 // hidden window): it jumps. A spring per click, nothing in rest.
 VToggle {
     id: control
+    // G3: light catch on the track with Glass (over VToggle's own fills, under the knob).
+    GlassSheen {
+        parent: control.background
+        anchors.fill: parent
+        rest: "glint"
+        hoverFrost: !control.checked
+        hot: control.hovered && control.enabled
+        down: control.pressed
+    }
     contentItem: Item {
         Item {
             id: knob

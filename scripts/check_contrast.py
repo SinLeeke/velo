@@ -9,6 +9,12 @@ Exit 1 (and one line per failure) when a preset breaks a rule:
   - G2 Glass worst-case contrast (over #000000..#FFFFFF shaped by MultiEffect + preset glassTint,
     on thin/regular/thick, thick+hover, glassSolid and pageWash): text, textSecondary,
     textTertiary, accent, danger >= 4.5:1; controlBorder and focusRing >= 3:1
+  - G3 Glass chrome (sidebar / player bar: their backdrop is the window scene, so its source is
+    bounded by bg under pageWash + chromeWash + tintUi, shaped by its own chromeContrast /
+    chromeBrightness, so the cover keeps its colour), the translucent control fills
+    (control / controlHover white over every glass surface: text, textSecondary >= 4.5:1,
+    accent glyph and focus ring >= 3:1) and the translucent primary
+    (accentInk on accent at `primary` over every glass surface), same thresholds
 Usage: python scripts/check_contrast.py
 """
 import json
@@ -19,6 +25,7 @@ PALETTES = Path(__file__).resolve().parent.parent / "qml" / "theme" / "palettes.
 SURFACES = ("bg", "surface1", "surface2", "surface3")
 TEXT = ("text", "textSecondary", "textTertiary", "accent")
 SOFT_ALPHA = {"dark": 0.14, "light": 0.10}   # Theme.accentSoft
+TINT_ALPHA = {"dark": 0.07, "light": 0.05}   # Theme.tint.alpha («Teñir la interfaz»)
 
 
 def load():
@@ -31,6 +38,13 @@ def load_glass():
     src = PALETTES.read_text(encoding="utf-8")
     block = src.split("// BEGIN GLASS", 1)[1].split("// END GLASS", 1)[0]
     return json.loads(block[block.index("{"):block.rindex("}") + 1])
+
+
+def shaped(src, contrast, brightness):
+    """Both plausible MultiEffect orders (brightness then contrast, or the reverse) per channel."""
+    a = [max(0.0, min(1.0, (v - 0.5) * (1.0 + contrast) + 0.5 + brightness)) for v in src]
+    b = [max(0.0, min(1.0, (v + brightness - 0.5) * (1.0 + contrast) + 0.5)) for v in src]
+    return a, b
 
 
 def multieffect_extremes(contrast, brightness):
@@ -100,6 +114,25 @@ def check(presets, glass=None):
                         glass_surfaces.append((f"glass.thick+hover[ext{idx}]", hov))
             for idx, src_extreme in enumerate(([0.0, 0.0, 0.0], [1.0, 1.0, 1.0])):
                 glass_surfaces.append((f"glass.pageWash[ext{idx}]", over(src_extreme, opt["pageWash"], c["bg"])))
+            # G3: chrome samples only the window scene (bg + cover washes), never page text.
+            keep = (1 - opt["pageWash"]) * (1 - opt["chromeWash"]) * (1 - TINT_ALPHA[mode])
+            for idx, src in enumerate(([v * keep for v in c["bg"]], [1 - (1 - v) * keep for v in c["bg"]])):
+                for order, sh in enumerate(shaped(src, opt["chromeContrast"], opt["chromeBrightness"])):
+                    glass_surfaces.append((f"glass.chrome[src{idx}.{order}]", over(c["glassTint"], opt["chrome"], sh)))
+            # G3 controls (chips, search, buttons) on any glass surface but a hovered row: their
+            # labels are text / textSecondary (>= 4.5:1); accent there is a glyph or the focus ring
+            # (>= 3:1; a selected control sits on accentSoft, checked above).
+            white = [1.0, 1.0, 1.0]
+            for s_name, surf in glass_surfaces:
+                if "+hover" in s_name:
+                    continue
+                for fill in ("control", "controlHover"):
+                    under = over(white, opt[fill], surf)
+                    for t in ("text", "textSecondary"):
+                        need(ratio(c[t], under), 4.5, f"{tag} {t} on {s_name}+{fill}")
+                    need(ratio(c["accent"], under), 3, f"{tag} accent glyph / focusRing on {s_name}+{fill}")
+                need(ratio(c["accentInk"], over(c["accent"], opt["primary"], surf)), 4.5,
+                     f"{tag} accentInk on glass primary over {s_name}")
             for s_name, surf in glass_surfaces:
                 for t in TEXT + ("danger",):
                     need(ratio(c[t], surf), 4.5, f"{tag} {t} on {s_name}")

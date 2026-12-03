@@ -6,6 +6,7 @@ import Velo.Backend as Backend
 import "../../theme"
 import ".."
 import "../motion"
+import "../glass"
 
 // T3: the search box of the library's top bar, like Spotify. A pill centered in the title strip
 // (Library.qml sizes and places it); typing drops the closest matches under it, over whatever
@@ -100,10 +101,18 @@ Item {
         Accessible.editable: true
         background: Rectangle {
             radius: height / 2
-            color: field.hovered && !field.activeFocus ? Theme.searchBox.fillHover : Theme.searchBox.fill
+            // G3: with Glass the pill is frost (GlassSheen) with the same AA border.
+            color: Theme.g3.glass ? Theme.library.clearPaint
+                 : field.hovered && !field.activeFocus ? Theme.searchBox.fillHover : Theme.searchBox.fill
             // controlBorder keeps the pill findable (>= 3:1); the focus ring when focused.
             border.color: field.activeFocus ? Theme.focusRing : field.hovered ? Theme.textSecondary : Theme.controlBorder
             border.width: field.activeFocus ? Theme.stroke.focus : Theme.stroke.hairline
+            GlassSheen {
+                anchors.fill: parent
+                rest: "frost"
+                edge: false
+                hot: field.hovered || field.activeFocus
+            }
         }
         IconImage {
             x: Theme.searchBox.iconInset

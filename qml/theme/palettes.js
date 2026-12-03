@@ -40,20 +40,36 @@ var glass = {
     "dark": {
         "contrast": -0.45,
         "brightness": -0.36,
-        "saturation": 0.36,
+        "saturation": 0.6,
         "alphas": { "thin": 0.80, "regular": 0.84, "thick": 0.88 },
         "hoverAlpha": 0.055,
         "pageWash": 0.05,
-        "chromeWash": 0.44
+        "chromeWash": 0.44,
+        "chrome": 0.78,
+        "chromeContrast": 0,
+        "chromeBrightness": 0,
+        "chromeSaturation": 0.8,
+        "control": 0.06,
+        "controlHover": 0.11,
+        "sheen": 0.10,
+        "primary": 0.86
     },
     "light": {
         "contrast": -0.45,
         "brightness": 0.36,
-        "saturation": 0.30,
+        "saturation": 0.5,
         "alphas": { "thin": 0.84, "regular": 0.87, "thick": 0.90 },
         "hoverAlpha": 0.035,
         "pageWash": 0.04,
-        "chromeWash": 0.34
+        "chromeWash": 0.34,
+        "chrome": 0.82,
+        "chromeContrast": 0,
+        "chromeBrightness": 0,
+        "chromeSaturation": 0.7,
+        "control": 0.50,
+        "controlHover": 0.78,
+        "sheen": 0.55,
+        "primary": 0.88
     }
 };
 // END GLASS

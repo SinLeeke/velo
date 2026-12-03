@@ -446,6 +446,7 @@ Item {
                         required property string objectId
                         required property string name
                         required property string imageUrl
+                        required property string uri
                         visible: index < Theme.home.quickCount
                         readonly property string label: kind === "liked" ? qsTr("Tus me gusta") : name
                         width: quickGrid.tileWidth
@@ -545,6 +546,16 @@ Item {
                         onClicked: {
                             if (kind === "liked") page.navigate("liked", "", "")
                             else page.navigate(kind, objectId, "")
+                        }
+                        // G3 (C): play / pause the shortcut's context at the tile's end.
+                        HoverPlayButton {
+                            objectName: "homeQuickPlay"
+                            x: tile.width - width - Theme.space.md
+                            anchors.verticalCenter: parent.verticalCenter
+                            implicitWidth: Theme.g3.playTile
+                            uri: tile.uri
+                            name: tile.label
+                            shown: tile.hovered || tile.visualFocus
                         }
                     }
                 }

@@ -139,32 +139,15 @@ T.AbstractButton {
                 y: parent.height - height - Theme.space.sm
                 width: Theme.library.cardPlay
                 height: width
-                sourceComponent: LibraryPlayButton {
+                // G3: shared hover disc (slide + fade + spring scale; pause when this plays).
+                sourceComponent: HoverPlayButton {
                     objectName: "mediaCardPlay"
-                    focusPolicy: Qt.NoFocus
                     iconSize: Theme.icon.lg
-                    text: qsTr("Reproducir %1").arg(card.title)
-                    iconSource: Qt.resolvedUrl("../../icons/play_arrow_fill.svg")
-                    enabled: card.playShown && card.canStart
-                    opacity: card.playShown ? (card.canStart ? 1 : Theme.library.disabledOpacity) : 0
-                    Behavior on opacity {
-                        enabled: card.effectsAllowed
-                        OpacityAnimator { id: playFade; duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-                    }
-                    transform: Translate {
-                        y: card.playShown ? 0 : Theme.entrance.popoverShift
-                        Behavior on y {
-                            enabled: card.effectsAllowed
-                            NumberAnimation { id: playRise; duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-                        }
-                    }
-                    Connections {
-                        target: card
-                        function onEffectsAllowedChanged() {
-                            if (!card.effectsAllowed) { playFade.complete(); playRise.complete() }
-                        }
-                    }
-                    onClicked: card.play()
+                    uri: card.uri
+                    name: card.title
+                    shown: card.playShown
+                    selfPlays: false
+                    onPlayRequested: card.play()
                 }
             }
         }

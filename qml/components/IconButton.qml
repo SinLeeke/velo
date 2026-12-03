@@ -4,6 +4,7 @@ import QtQuick.Controls.impl
 import QtQuick.Effects
 import "../theme"
 import "library"
+import "glass"
 
 // Generic icon-only button (Material Symbols Rounded SVG tinted by IconImage, no shader).
 // Defaults suit the neutral library world; the Now Playing surface passes cover.* colors.
@@ -138,14 +139,22 @@ T.AbstractButton {
                 OpacityAnimator { duration: Math.max(1, control.hot ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
             }
         }
-        Rectangle {   // hover fill
+        Rectangle {   // hover fill (Glass: GlassSheen below instead)
             anchors.fill: parent
+            visible: !Theme.g3.glass
             radius: control.fillRadius
             color: control.hoverFill
             opacity: control.hot ? 1 : 0
             Behavior on opacity {
                 OpacityAnimator { duration: Math.max(1, control.hot ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
             }
+        }
+        GlassSheen {
+            anchors.fill: parent
+            radius: control.active ? control.activeRadius : control.fillRadius
+            rest: control.active ? "glint" : "none"
+            hot: control.hot
+            down: control.pressed && control.enabled
         }
         Rectangle {   // keyboard focus ring
             anchors.fill: parent

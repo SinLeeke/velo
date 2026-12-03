@@ -3,6 +3,7 @@ import QtQuick.Templates as T
 import QtQuick.Controls.impl
 import "../../theme"
 import "../skeleton"
+import "../glass"
 
 // Text button of the library world: sidebar entries (selected = accentSoft), ghost actions,
 // and the primary accent action (Reproducir, Iniciar sesión).
@@ -66,7 +67,9 @@ T.Button {
     SpringAnimation { id: release; target: control; property: "pressFactor"; to: 1; spring: Theme.button.spring; damping: Theme.button.damping; epsilon: Theme.button.epsilon }
     background: Rectangle {
         radius: Theme.button.radius[control.size] || Theme.radius.md
-        color: control.accentFill ? (control.dimmed ? Theme.surface3 : Theme.accent) : control.restFill
+        // G3: with Glass the primary is translucent accent and a secondary rests on frost.
+        color: control.accentFill ? (control.dimmed ? Theme.surface3 : Theme.g3.glass ? Theme.g3.primaryFill : Theme.accent)
+             : Theme.g3.glass && control.kind === "secondary" ? Theme.library.clearPaint : control.restFill
         Rectangle {   // selected fill
             anchors.fill: parent
             radius: parent.radius
@@ -76,14 +79,23 @@ T.Button {
                 OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
             }
         }
-        Rectangle {   // hover / pressed fill
+        Rectangle {   // hover / pressed fill (Glass, neutral kinds: GlassSheen frost instead)
             anchors.fill: parent
+            visible: control.accentFill || !Theme.g3.glass
             radius: parent.radius
             color: control.accentFill ? Theme.accentHover : Theme.surface3
             opacity: control.hoverShown ? 1 : 0
             Behavior on opacity {
                 OpacityAnimator { duration: Math.max(1, control.hoverShown ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
             }
+        }
+        GlassSheen {
+            anchors.fill: parent
+            radius: parent.radius
+            rest: control.accentFill && !control.dimmed ? "glint" : control.kind === "secondary" ? "frost" : "none"
+            hoverFrost: !control.accentFill
+            hot: control.hoverShown
+            down: control.down
         }
         Rectangle {   // keyboard focus ring on neutral fills
             anchors.fill: parent

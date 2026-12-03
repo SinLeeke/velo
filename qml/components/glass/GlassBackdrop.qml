@@ -71,12 +71,13 @@ Item {
         }
         // Richer cover bloom strictly inside the floating sidebar and player-bar footprints so
         // GlassSurface refracts vivid cover colour without tinting the outer window margins.
+        // G3: inset by bloomPad so the bloom's square corners stay inside the chrome's radius.
         Item {
             visible: root.coverWashActive && root.sidebarWidth > 0
-            x: Theme.glass.chromeInset + 2
-            y: Theme.size.titleBar + Theme.space.sm + 2
-            width: Math.max(0, root.sidebarWidth - 2 * (Theme.glass.chromeInset + 2))
-            height: Math.max(0, root.playerY - y - Theme.space.sm - 2)
+            x: Theme.glass.chromeInset + Theme.g3.bloomPad
+            y: Theme.size.titleBar + Theme.space.sm + Theme.g3.bloomPad
+            width: Math.max(0, root.sidebarWidth - 2 * (Theme.glass.chromeInset + Theme.g3.bloomPad))
+            height: Math.max(0, root.playerY - y - Theme.space.sm - Theme.g3.bloomPad)
             clip: true
             Image {
                 x: -parent.x
@@ -93,10 +94,10 @@ Item {
         }
         Item {
             visible: root.coverWashActive && root.playerHeight > 0
-            x: Theme.glass.chromeInset + 2
-            y: root.playerY + Theme.space.xxs + 2
-            width: Math.max(0, parent.width - 2 * (Theme.glass.chromeInset + 2))
-            height: Math.max(0, root.playerHeight - Theme.space.xxs - Theme.glass.chromeInset - 4)
+            x: Theme.glass.chromeInset + Theme.g3.bloomPad
+            y: root.playerY + Theme.space.xxs + Theme.g3.bloomPad
+            width: Math.max(0, parent.width - 2 * (Theme.glass.chromeInset + Theme.g3.bloomPad))
+            height: Math.max(0, root.playerHeight - Theme.space.xxs - Theme.glass.chromeInset - 2 * Theme.g3.bloomPad)
             clip: true
             Image {
                 x: -parent.x

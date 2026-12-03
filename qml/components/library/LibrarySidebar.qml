@@ -35,7 +35,7 @@ Item {
         objectName: "sidebarGlassSurface"
         visible: Theme.glass.enabled
         anchors.fill: parent
-        material: "regular"
+        material: "chrome"
         radius: Theme.glass.radiusLg
         backdrop: sidebar.backdrop
     }
@@ -509,6 +509,17 @@ Item {
                     height: width
                     kind: entry.isDj ? "dj" : entry.kind
                     imageUrl: sidebar.compact || entry.isDj ? "" : entry.imageUrl
+                    // G3 (C): play / pause this playlist, album or artist from the row.
+                    HoverPlayButton {
+                        objectName: "sidebarHoverPlay"
+                        anchors.centerIn: parent
+                        size: "sm"
+                        implicitWidth: Theme.g3.playRow
+                        iconSize: Theme.g3.playRowIcon
+                        uri: entry.isDj ? "" : entry.uri
+                        name: entry.shownName
+                        shown: entry.hovered || entry.visualFocus || more.hovered
+                    }
                 }
                 Column {
                     anchors.verticalCenter: parent.verticalCenter

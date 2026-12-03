@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import "../../theme"
+import "../glass"
 
 // Filter chip (pill): artist discography types, search result types (F2). Selected = accent
 // soft fill with accent ink; idle = surface2. Keyboard focus draws the focus ring.
@@ -38,8 +39,9 @@ T.Button {
     SpringAnimation { id: release; target: chip; property: "pressFactor"; to: 1; spring: Theme.button.spring; damping: Theme.button.damping; epsilon: Theme.button.epsilon }
     readonly property bool hoverShown: live && !selected
     background: Item {
-        Rectangle {   // idle fill
+        Rectangle {   // idle fill (Glass: GlassSheen frost instead)
             anchors.fill: parent
+            visible: !Theme.g3.glass
             radius: height / 2
             color: Theme.surface2
             opacity: chip.selected ? 0 : 1
@@ -49,6 +51,7 @@ T.Button {
         }
         Rectangle {   // hover fill
             anchors.fill: parent
+            visible: !Theme.g3.glass
             radius: height / 2
             color: Theme.surface3
             opacity: chip.hoverShown ? 1 : 0
@@ -64,6 +67,13 @@ T.Button {
             Behavior on opacity {
                 OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
             }
+        }
+        GlassSheen {
+            anchors.fill: parent
+            rest: chip.selected ? "glint" : "frost"
+            hoverFrost: !chip.selected
+            hot: chip.hoverShown
+            down: chip.down
         }
         Rectangle {   // keyboard focus ring
             anchors.fill: parent

@@ -53,10 +53,10 @@ TestCase {
         compare(field.objectName, "librarySearchField")
         compare(field.Accessible.role, Accessible.ComboBox)
         verify(field.Accessible.name !== "")
-        // Inside the title strip, centered over the page column when there is room.
+        // Inside the title strip, centered on the window when there is room (G3: stable across pages).
         verify(box.y >= 0 && box.y + box.height <= Theme.size.titleBar, "inside the title strip")
         compare(box.width, Theme.searchBox.maxWidth)
-        verify(Math.abs(box.x + box.width / 2 - (library.sidebarWidth + library.width) / 2) <= 1, "centered over the page")
+        verify(Math.abs(box.x + box.width / 2 - library.width / 2) <= 1 || box.x === box.minX, "centered on the window, or pushed by its left neighbours")
         const settings = findChild(library, "openSettingsButton")
         verify(box.x + box.width <= settings.x, "clear of the buttons at the right")
         verify(box.x >= library.searchLeftWithCrumb - Theme.searchBox.gap, "clear of the crumb")
