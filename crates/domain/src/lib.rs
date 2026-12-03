@@ -678,11 +678,14 @@ pub struct PlaybackSettings {
 /// Voces de DJ que `client-tts` aceptó en la prueba `dj_voice_probe` (id = `TtsVoice`, nombre
 /// visible). `VOICE1` fue la voz predeterminada de la sesión de DJ en español. En el barrido
 /// del 02-12-2026 (1-50, 55-100 de 10 en 10, 101, 150 y 200) respondieron estas cuatro.
+/// Nombres: Livi es oficial. Spotify anunció Nico y Fabi (español, MX) el 10-11-2026 sin decir
+/// sus ids; se asignaron por tono medido (F0: 33 ≈ 115 Hz grave → Nico; 35 ≈ 276 Hz → Fabi).
+/// 40 (≈ 256 Hz) no tiene nombre publicado: «Luna» es un nombre de Velo.
 pub const DJ_VOICES: [(&str, &str); 4] = [
     ("1", "Livi"),
-    ("33", "Voz 33"),
-    ("35", "Voz 35"),
-    ("40", "Voz 40"),
+    ("33", "Nico"),
+    ("35", "Fabi"),
+    ("40", "Luna"),
 ];
 impl Default for PlaybackSettings {
     fn default() -> Self {
