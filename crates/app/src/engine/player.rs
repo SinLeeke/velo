@@ -86,11 +86,28 @@ pub struct PlayerView {
     pub mixing: bool,
     /// Se puede mezclar: motor local de Velo, gapless activado y sin DJ.
     pub mix_available: bool,
+    pub fx: FxSettings,
+    pub fx_available: bool,
     /// Contexto que suena según Velo (playlist, álbum, artista o `spotify:collection` para
     /// «Tus me gusta»); vacío si se desconoce. Lo publica el motor de biblioteca.
     pub context_uri: String,
     /// Nombre legible del contexto; vacío si se desconoce.
     pub context_title: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FxSettings {
+    pub speed: f64,
+    pub reverb: f64,
+}
+
+impl Default for FxSettings {
+    fn default() -> Self {
+        Self {
+            speed: 1.0,
+            reverb: 0.0,
+        }
+    }
 }
 
 pub const LIVI_ART_URL: &str = "qrc:/velo/src/assets/livi.png";
@@ -724,6 +741,9 @@ impl PlayerCtl {
                 error: "auth",
             });
         }
+        let fx_engine = (st.active && st.own_engine && !st.remote && st.dj.speech.is_none())
+            .then(|| self.env.audio.engine())
+            .flatten();
         let new_key = st.track.as_ref().and_then(cover_key);
         let (track_changed, cover_changed, check_liked, queue_changed) = {
             let mut i = self.lock();
@@ -757,6 +777,14 @@ impl PlayerCtl {
             i.track = st.track.clone();
             i.clock
                 .set_duration(st.track.as_ref().map_or(0, |t| t.duration_ms));
+            let fx_rate = if let Some(engine) = &fx_engine {
+                let fx = self.view.borrow().fx;
+                engine.set_fx(fx.speed, fx.reverb);
+                fx.speed
+            } else {
+                1.0
+            };
+            i.clock.set_rate(fx_rate, now);
             i.clock.set(st.position_ms, st.position_at, st.is_playing);
             let cover_changed = new_key != i.cover_key;
             if cover_changed {
@@ -861,6 +889,7 @@ impl PlayerCtl {
                 .map(|s| s.line.clone())
                 .unwrap_or_default();
             next.mixing = st.own_engine && st.active && st.mixing;
+            next.fx_available = fx_engine.is_some();
             next.mix_available = st.own_engine
                 && self
                     .env
@@ -891,7 +920,7 @@ impl PlayerCtl {
         if let Some(uri) = check_liked {
             self.check_liked(uri);
         }
-        self.media_state.send_replace(st);
+        self.fx_publish_media(st);
         if queue_changed {
             self.advance_queue();
             self.refresh_queue();
@@ -1010,6 +1039,68 @@ impl PlayerCtl {
                 true
             }
         });
+    }
+
+    fn fx_publish_media(&self, mut state: SourceState) {
+        let inner = self.lock();
+        state.position_ms = inner.clock.media_ms(state.position_ms);
+        if let Some(track) = &mut state.track {
+            track.duration_ms = inner.clock.media_ms(track.duration_ms);
+        }
+        self.media_state.send_replace(state);
+    }
+
+    pub fn set_fx_speed(&self, value: f64) {
+        if value.is_finite() {
+            self.fx_update(false, |fx| fx.speed = value.clamp(0.7, 1.25));
+        }
+    }
+
+    pub fn set_fx_reverb(&self, value: f64) {
+        if value.is_finite() {
+            self.fx_update(false, |fx| fx.reverb = value.clamp(0.0, 1.0));
+        }
+    }
+
+    pub fn reset_fx(&self) {
+        self.fx_update(true, |fx| *fx = FxSettings::default());
+    }
+
+    fn fx_update(&self, reset: bool, update: impl FnOnce(&mut FxSettings)) {
+        let mut inner = self.lock();
+        let (available, previous) = {
+            let view = self.view.borrow();
+            (view.fx_available, view.fx)
+        };
+        let engine = self.env.audio.engine();
+        if !reset && (!available || engine.is_none()) {
+            return;
+        }
+        let mut fx = previous;
+        update(&mut fx);
+        if fx == previous {
+            return;
+        }
+        if let Some(engine) = engine {
+            engine.set_fx(fx.speed, fx.reverb);
+        }
+        if available && fx.speed != previous.speed {
+            let now = Instant::now();
+            inner.clock.set_rate(fx.speed, now);
+            let position = inner.clock.media_ms(inner.clock.now_ms(now));
+            let duration = inner
+                .track
+                .as_ref()
+                .map(|t| inner.clock.media_ms(t.duration_ms));
+            self.media_state.send_modify(|state| {
+                state.position_ms = position;
+                state.position_at = now;
+                if let (Some(track), Some(duration)) = (&mut state.track, duration) {
+                    track.duration_ms = duration;
+                }
+            });
+        }
+        self.view.send_modify(|view| view.fx = fx);
     }
 
     fn publish_position(&self) {
@@ -1289,9 +1380,13 @@ impl PlayerCtl {
         if duration > 0 {
             ms = ms.min(duration);
         }
-        self.lock().clock.set(ms, Instant::now(), playing);
+        let media_ms = {
+            let mut inner = self.lock();
+            inner.clock.set(ms, Instant::now(), playing);
+            inner.clock.media_ms(ms)
+        };
         self.media_state.send_modify(|state| {
-            state.position_ms = ms;
+            state.position_ms = media_ms;
             state.position_at = Instant::now();
         });
         self.publish_event_position();

@@ -25,7 +25,7 @@ use librespot_core::{
 use librespot_playback::{
     config::{Bitrate, PlayerConfig, VolumeCtrl},
     mixer::{Mixer, MixerConfig, NoOpVolume, mappings::MappedCtrl, softmixer::SoftMixer},
-    player::Player,
+    player::{Player, PlayerEvent},
 };
 use tokio::{
     sync::{broadcast, mpsc, watch},
@@ -431,6 +431,7 @@ impl Engine {
         );
         let mix_status = output_control.mix_status();
         let mut event_mix = mix_status.clone();
+        let mut event_fx = output_control.fx_position();
         let sink_control = output_control.clone();
         let player = Player::new(
             player_config(&options),
@@ -499,6 +500,8 @@ impl Engine {
             // Mixear: la pista que librespot decodifica y el último inicio audible aplicado.
             let mut request = None;
             let mut mix_started = None;
+            let mut fx_barrier = Instant::now();
+            let mut fx_transport = None;
             loop {
                 tokio::select! {
                     event = events.recv() => match event {
@@ -516,9 +519,26 @@ impl Engine {
                             // Publicado por el decoder antes de su EndOfTrack: el fin adelantado
                             // por la ventana de mezcla no es un corte de la pista.
                             let ahead = event_mix.borrow().ahead_ms;
+                            let now = Instant::now();
+                            if let PlayerEvent::Playing { play_request_id, .. } | PlayerEvent::Paused { play_request_id, .. } = &event {
+                                fx_transport = Some(*play_request_id);
+                            }
+                            if matches!(&event, PlayerEvent::Seeked { .. } | PlayerEvent::Stopped { .. }) {
+                                fx_barrier = now;
+                            }
+                            let fx = *event_fx.borrow();
                             state_tx.send_if_modified(|s| {
                                 s.mix.ahead_ms = ahead;
-                                state::apply_event(s, &event, Instant::now())
+                                // Las pistas precargadas pueden omitir Loading y no cambiar occurrence.
+                                let fx = fx.filter(|p| Some(p.request) == request && request == fx_transport && p.at >= fx_barrier);
+                                if fx.is_some() && matches!(&event, PlayerEvent::PositionCorrection { .. } | PlayerEvent::PositionChanged { .. }) {
+                                    return false; // La posición del decoder incluye PCM aún en cola.
+                                }
+                                let changed = state::apply_event(s, &event, now);
+                                if let Some(pos) = fx.filter(|_| matches!(&event, PlayerEvent::Playing { .. } | PlayerEvent::Paused { .. })) {
+                                    s.position_ms = pos.ms;
+                                }
+                                changed
                             });
                         }
                         None => break,
@@ -535,6 +555,19 @@ impl Engine {
                             }
                             changed || position.is_some()
                         });
+                    },
+                    Ok(()) = event_fx.changed() => {
+                        let position = *event_fx.borrow_and_update();
+                        if let Some(pos) = position {
+                            state_tx.send_if_modified(|s| {
+                                if !s.active || s.loading.is_some() || Some(pos.request) != request || request != fx_transport || pos.at < fx_barrier || pos.at < s.position_at {
+                                    return false;
+                                }
+                                s.position_ms = pos.ms;
+                                s.position_at = pos.at;
+                                true
+                            });
+                        }
                     },
                     Some(reply) = pause_rx.recv() => {
                         if let Some(player) = pause_player.upgrade() {
@@ -607,6 +640,9 @@ impl Engine {
     }
     pub fn set_eq(&self, config: EqConfig) {
         self.eq_control.set(config);
+    }
+    pub fn set_fx(&self, speed: f64, reverb: f64) {
+        self.output_control.set_fx(speed, reverb);
     }
     /// Mixear en caliente: fundido cruzado entre canciones consecutivas (sin gapless, nunca).
     pub fn set_mix(&self, config: MixConfig) {

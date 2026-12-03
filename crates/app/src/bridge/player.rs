@@ -40,6 +40,9 @@ pub mod ffi {
         #[qproperty(QString, dj_line, READ, NOTIFY)]
         #[qproperty(bool, mixing, READ, NOTIFY)]
         #[qproperty(bool, mix_available, READ, NOTIFY)]
+        #[qproperty(f64, fx_speed, READ, NOTIFY)]
+        #[qproperty(f64, fx_reverb, READ, NOTIFY)]
+        #[qproperty(bool, fx_available, READ, NOTIFY)]
         #[qproperty(bool, transition_previewing, READ, NOTIFY)]
         #[qproperty(QString, context_uri, READ, NOTIFY)]
         #[qproperty(QString, context_title, READ, NOTIFY)]
@@ -154,6 +157,12 @@ pub mod ffi {
         #[qinvokable]
         fn set_volume(self: Pin<&mut Player>, v: i32);
         #[qinvokable]
+        fn set_fx_speed(self: &Player, value: f64);
+        #[qinvokable]
+        fn set_fx_reverb(self: &Player, value: f64);
+        #[qinvokable]
+        fn reset_fx(self: &Player);
+        #[qinvokable]
         fn toggle_shuffle(self: &Player);
         #[qinvokable]
         fn cycle_repeat(self: &Player);
@@ -220,6 +229,9 @@ pub struct PlayerRust {
     dj_line: QString,
     mixing: bool,
     mix_available: bool,
+    fx_speed: f64,
+    fx_reverb: f64,
+    fx_available: bool,
     transition_previewing: bool,
     context_uri: QString,
     context_title: QString,
@@ -286,6 +298,9 @@ impl Default for PlayerRust {
             dj_line: QString::from(v.dj_line.as_str()),
             mixing: v.mixing,
             mix_available: v.mix_available,
+            fx_speed: v.fx.speed,
+            fx_reverb: v.fx.reverb,
+            fx_available: v.fx_available,
             transition_previewing: c.player.transition_previewing(),
             context_uri: QString::from(v.context_uri.as_str()),
             context_title: QString::from(v.context_title.as_str()),
@@ -507,6 +522,9 @@ impl ffi::Player {
         set_ro!(self, dj_speaking, dj_speaking_changed, v.dj_speaking);
         set_ro!(self, mixing, mixing_changed, v.mixing);
         set_ro!(self, mix_available, mix_available_changed, v.mix_available);
+        set_ro!(self, fx_speed, fx_speed_changed, v.fx.speed);
+        set_ro!(self, fx_reverb, fx_reverb_changed, v.fx.reverb);
+        set_ro!(self, fx_available, fx_available_changed, v.fx_available);
         set_ro!(
             self,
             context_uri,
@@ -640,6 +658,18 @@ impl ffi::Player {
     fn apply_position(mut self: Pin<&mut Self>, ms: i32) {
         // The engine gates the ticker. Events (seek, pause, new anchors) also reach Qt.
         set_ro!(self, position_ms, position_ms_changed, ms);
+    }
+
+    pub fn set_fx_speed(&self, value: f64) {
+        core().player.set_fx_speed(value);
+    }
+
+    pub fn set_fx_reverb(&self, value: f64) {
+        core().player.set_fx_reverb(value);
+    }
+
+    pub fn reset_fx(&self) {
+        core().player.reset_fx();
     }
 
     fn apply_ui(self: Pin<&mut Self>, op: PlayerUi) {

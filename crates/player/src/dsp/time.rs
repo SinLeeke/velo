@@ -110,3 +110,49 @@ impl Resampler {
         std::array::from_fn(|c| self.prev[c] + (self.next[c] - self.prev[c]) * p)
     }
 }
+
+/// Remuestreo de la mezcla completa, con retorno a paso directo en un frame entero.
+#[derive(Default)]
+pub(crate) struct LiveSpeed(Option<Resampler>);
+
+impl LiveSpeed {
+    pub fn pending(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub fn process(
+        &mut self,
+        rate: f32,
+        mut pull: impl FnMut() -> Option<[f32; 2]>,
+    ) -> Option<[f32; 2]> {
+        if rate == 1.0 && self.0.is_none() {
+            return pull();
+        }
+        let rs = self.0.get_or_insert_with(Resampler::default);
+        while rs.wants() {
+            // A 1×, entregar la última muestra retenida antes de volver al paso directo.
+            let next = if rate == 1.0 && rs.phase == 1.0 {
+                None
+            } else {
+                pull()
+            };
+            let Some(next) = next else {
+                return self.0.take().filter(|rs| rs.primed != 0).map(|rs| rs.next);
+            };
+            rs.feed(next);
+        }
+        if rate == 1.0 && rs.phase != 0.0 {
+            // Corregir la fracción pendiente en ≤50 ms y sin saltar una muestra.
+            let remaining = 1.0 - rs.phase;
+            let adjust = 1.0 / (SAMPLE_RATE as f32 * 0.05);
+            let frame = rs.output(1.0 + remaining.min(adjust));
+            if remaining <= adjust {
+                rs.phase = 2.0;
+            }
+            // phase=2 significa que next quedó entre dos salidas. Hay que consumir un frame
+            // adicional para llegar al entero antes de soltar el remuestreador.
+            return Some(frame);
+        }
+        Some(rs.output(rate))
+    }
+}

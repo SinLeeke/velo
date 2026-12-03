@@ -676,9 +676,14 @@ pub struct PlaybackSettings {
     pub color_theme: String,
 }
 /// Voces de DJ que `client-tts` aceptó en la prueba `dj_voice_probe` (id = `TtsVoice`, nombre
-/// visible). `VOICE1` es la que manda Spotify hoy. Probadas 1-50, 55-100 (de 10 en 10), 101, 150 y
-/// 200 (02-12-2026): solo estas cuatro responden.
-pub const DJ_VOICES: [(&str, &str); 4] = [("1", "Voz 1"), ("33", "Voz 33"), ("35", "Voz 35"), ("40", "Voz 40")];
+/// visible). `VOICE1` fue la voz predeterminada de la sesión de DJ en español. En el barrido
+/// del 02-12-2026 (1-50, 55-100 de 10 en 10, 101, 150 y 200) respondieron estas cuatro.
+pub const DJ_VOICES: [(&str, &str); 4] = [
+    ("1", "Livi"),
+    ("33", "Voz 33"),
+    ("35", "Voz 35"),
+    ("40", "Voz 40"),
+];
 impl Default for PlaybackSettings {
     fn default() -> Self {
         Self {

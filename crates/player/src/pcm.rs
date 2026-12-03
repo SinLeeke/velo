@@ -1,5 +1,5 @@
 use crate::analysis::TrackAnalysis;
-use crate::dsp::{MixPlan, Resampler, TransitionDsp};
+use crate::dsp::{LiveReverb, LiveSpeed, MixPlan, Resampler, TransitionDsp};
 use crate::eq::{EqControl, Equalizer};
 use crate::mix::{self, MixControl, MixStatus};
 use librespot_metadata::audio::item::AudioItem;
@@ -29,6 +29,7 @@ const VOLUME_FRAMES: usize = SAMPLE_RATE as usize * 5 / 1000;
 const PAUSE_FRAMES: usize = SAMPLE_RATE as usize * 120 / 1000;
 const RESUME_FRAMES: usize = SAMPLE_RATE as usize * 150 / 1000;
 const MICRO_FRAMES: usize = SAMPLE_RATE as usize * 8 / 1000;
+const FX_FRAMES: usize = SAMPLE_RATE as usize / 20;
 /// E5b: cortar la voz (siguiente, otra carga) con un fundido de ~30 ms, sin clic.
 const VOICE_STOP_FRAMES: usize = SAMPLE_RATE as usize * 30 / 1000;
 const WAIT_STEP: Duration = Duration::from_millis(5);
@@ -63,12 +64,21 @@ struct ProgressEntry {
     progress: PlaybackProgress,
     published_frames: u64,
     valid: bool,
+    position_frames: u64,
 }
 struct PcmSpan {
     request_id: u64,
     samples: usize,
+    position_frames: u64,
     /// Primer tramo de una pista que siguió a un fin natural: al oírse, su posición empieza.
     natural_start_ms: Option<u64>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct FxPosition {
+    pub request: u64,
+    pub ms: u64,
+    pub at: Instant,
 }
 
 /// Fundido cruzado en curso: `frames` es lo que quedaba de A al empezar.
@@ -391,6 +401,13 @@ struct Playback {
     progress_tx: Option<broadcast::Sender<PlaybackProgress>>,
     volume: Ramp,
     transport: Ramp,
+    fx_rate: Ramp,
+    fx_wet: Ramp,
+    live_speed: LiveSpeed,
+    live_room: LiveReverb,
+    fx_position: watch::Sender<Option<FxPosition>>,
+    fx_clock_request: Option<u64>,
+    fx_clock_wait: usize,
     preview: Option<PreviewPcm>,
     micro: Ramp,
     playing: bool,
@@ -482,6 +499,13 @@ impl Playback {
             progress_tx: None,
             volume: Ramp::new(gain),
             transport: Ramp::new(0.0),
+            fx_rate: Ramp::new(1.0),
+            fx_wet: Ramp::new(0.0),
+            live_speed: LiveSpeed::default(),
+            live_room: LiveReverb::new(),
+            fx_position: watch::channel(None).0,
+            fx_clock_request: None,
+            fx_clock_wait: 0,
             preview: None,
             micro: Ramp::new(1.0),
             playing: false,
@@ -538,6 +562,15 @@ impl Playback {
             mix_status: watch::channel(MixStatus::default()).0,
         }
     }
+    fn set_fx(&mut self, speed: f64, reverb: f64) {
+        if speed.is_finite() {
+            self.fx_rate.to(speed.clamp(0.7, 1.25) as f32, FX_FRAMES);
+        }
+        if reverb.is_finite() {
+            self.fx_wet.to(reverb.clamp(0.0, 1.0) as f32, FX_FRAMES);
+        }
+    }
+
     fn transport(&mut self, playing: bool) {
         if playing {
             // La canción reanudada desde otro lado (Connect) gana a la voz.
@@ -556,6 +589,8 @@ impl Playback {
     fn discontinuity(&mut self) {
         self.final_tail = false;
         self.spans.clear(); // Discarded seek/manual-load PCM cannot count as listening.
+        self.ledger_active = None;
+        self.fx_clock_wait = 0;
         self.natural_request = None;
         self.after_natural = false;
         self.lookahead = false;
@@ -579,6 +614,8 @@ impl Playback {
         self.end_mix();
         // Solo el corto resto anterior se usa para llegar a cero; lo demás se invalida.
         if !self.playing && self.transport.value == 0.0 {
+            self.live_speed = LiveSpeed::default();
+            self.live_room.clear();
             self.queue.clear();
             self.old.clear();
             self.pending.clear();
@@ -626,10 +663,12 @@ impl Playback {
                         self.playlist_id = playlist_id;
                     }
                     self.after_natural = natural;
-                    // Solo si el decoder iba por delante (ventana de mezcla) la posición de la
-                    // siguiente se reancla al oírse; sin ventana, librespot ya va a tiempo.
-                    self.natural_request =
-                        (natural && self.ahead_ms > 0).then_some(play_request_id);
+                    // Con ventana o velocidad variable, reanclar al oír la siguiente pista.
+                    self.natural_request = (natural
+                        && (self.ahead_ms > 0
+                            || self.fx_rate.target != 1.0
+                            || self.live_speed.pending()))
+                    .then_some(play_request_id);
                     self.decoding_request = Some(play_request_id);
                     self.skip_b_until_ms = 0;
                     self.anchor_decode(0);
@@ -1120,9 +1159,10 @@ impl Playback {
     }
     /// PCM del decoder a su deck, con el tramo por request id (progreso de escucha).
     fn push_decoded(&mut self, samples: &[f32]) {
-        let mut start_position_ms = 0;
+        let mut start_position_ms = self.decode_anchor_ms;
         let before = self.decoded_samples;
         self.decoded_samples += samples.len() as u64;
+        let mut first_sample = before;
         let samples = if self.skip_b_until_ms != 0 {
             let skip_frames =
                 mix::frames_from_ms(self.skip_b_until_ms.saturating_sub(self.decode_anchor_ms));
@@ -1134,6 +1174,7 @@ impl Playback {
             }
             start_position_ms =
                 std::mem::take(&mut self.skip_b_until_ms).max(self.decode_anchor_ms);
+            first_sample += skip as u64;
             &samples[skip..]
         } else {
             samples
@@ -1161,6 +1202,8 @@ impl Playback {
             spans.push_back(PcmSpan {
                 request_id,
                 samples: samples.len(),
+                position_frames: mix::frames_from_ms(self.decode_anchor_ms) as u64
+                    + first_sample / 2,
                 natural_start_ms,
             });
         }
@@ -1220,14 +1263,19 @@ impl Playback {
     /// El frame de la canción; false en pausa total (sin consumir PCM).
     fn song_frame(&mut self, volume: f32, output: &std_mpsc::Sender<OutputCommand>) -> bool {
         {
-            if self.final_tail && !self.song_available() {
+            if self.final_tail
+                && !self.song_available()
+                && !self.live_speed.pending()
+                && !self.live_room.ringing()
+            {
                 self.final_tail = false;
                 self.transport(false);
             }
             if let Some(remaining) = self.end_remaining {
-                if remaining <= PAUSE_FRAMES * 2 && self.playing {
+                let wall_frames = (remaining as f32 / (2.0 * self.fx_rate.value)).ceil() as usize;
+                if wall_frames <= PAUSE_FRAMES && self.playing {
                     self.transport(false);
-                    self.transport.frames = (remaining / 2).max(1);
+                    self.transport.frames = wall_frames.max(1);
                 }
             }
             // Un fade-in espera PCM real: si el decoder carga/busca, no gastar la rampa en silencio.
@@ -1235,7 +1283,7 @@ impl Playback {
                 self.old.len() >= 2
             } else {
                 self.song_available()
-            };
+            } || self.live_speed.pending();
             let transport = if self.transport.target > self.transport.value && !available {
                 self.transport.value
             } else {
@@ -1253,6 +1301,10 @@ impl Playback {
                     self.timer_state.send_replace(TrackEndTimerState::Finished);
                 }
                 if !self.notified {
+                    if self.fx_clock_request.is_some() {
+                        self.fx_clock_wait = 0;
+                        self.publish_fx_position(self.fx_rate.value);
+                    }
                     let _ = output.send(OutputCommand::Faded(self.pause_generation));
                     self.notified = true;
                 }
@@ -1260,6 +1312,8 @@ impl Playback {
             }
             if self.micro.target == 0.0 && self.micro.value == 0.0 {
                 self.old.clear();
+                self.live_speed = LiveSpeed::default();
+                self.live_room.clear();
                 self.micro.to(1.0, MICRO_FRAMES);
             }
             let micro = if self.micro.target == 1.0 && !self.song_available() {
@@ -1267,24 +1321,72 @@ impl Playback {
             } else {
                 self.micro.step()
             };
-            let frame = if self.micro.target == 0.0 {
-                pop_frame(&mut self.old)
-            } else {
-                self.deck_frame()
-            };
-            if let Some(frame) = frame {
-                // El visualizador recibe la mezcla tal cual suena, antes del volumen.
-                self.raw_frame = frame;
-                self.consumed = self.consumed.wrapping_add(2);
-            } else {
-                self.raw_frame = [0.0; 2];
-            }
+            self.raw_frame = self.live_frame();
             self.frame = self
                 .eq
                 .process(self.raw_frame, SAMPLE_RATE)
                 .map(|sample| sample * volume * transport * micro);
         }
         true
+    }
+    /// FX globales después de combinar A y B, antes del tap, EQ y volumen.
+    fn live_frame(&mut self) -> [f32; 2] {
+        let rate = self.fx_rate.step();
+        let frame = if rate == 1.0 && !self.live_speed.pending() {
+            self.pull_song_frame()
+        } else {
+            let mut speed = std::mem::take(&mut self.live_speed);
+            let frame = speed.process(rate, || self.pull_song_frame());
+            self.live_speed = speed;
+            frame
+        };
+        if rate != 1.0 || self.fx_clock_request.is_some() {
+            self.publish_fx_position(rate);
+        }
+        self.live_room.process(frame, self.fx_wet.step())
+    }
+
+    fn publish_fx_position(&mut self, rate: f32) {
+        let Some(request) = self.decoding_request else {
+            return;
+        };
+        if self.fx_clock_request != Some(request) {
+            if rate == 1.0 {
+                self.fx_clock_request = None;
+                return;
+            }
+            self.fx_clock_request = Some(request);
+            self.fx_clock_wait = 0;
+        }
+        if self.fx_clock_wait > 0 {
+            self.fx_clock_wait -= 1;
+            return;
+        }
+        let entry = [self.ledger_active_b, self.ledger_active]
+            .into_iter()
+            .flatten()
+            .map(|index| &self.ledger[index])
+            .find(|entry| entry.progress.play_request_id == request);
+        if let Some(entry) = entry {
+            self.fx_position.send_replace(Some(FxPosition {
+                request,
+                ms: entry.position_frames * 1000 / u64::from(SAMPLE_RATE),
+                at: Instant::now(),
+            }));
+            self.fx_clock_wait = SAMPLE_RATE as usize / 4 - 1;
+        }
+    }
+
+    fn pull_song_frame(&mut self) -> Option<[f32; 2]> {
+        let frame = if self.micro.target == 0.0 {
+            pop_frame(&mut self.old)
+        } else if self.end_remaining == Some(0) {
+            None
+        } else {
+            self.deck_frame()
+        }?;
+        self.consumed = self.consumed.wrapping_add(2);
+        Some(frame)
     }
     fn discard_spans(&mut self, mut count: usize) {
         while count > 0 {
@@ -1293,6 +1395,7 @@ impl Playback {
             };
             let n = span.samples.min(count);
             span.samples -= n;
+            span.position_frames += n as u64 / 2;
             count -= n;
             if span.samples == 0 {
                 self.spans.pop_front();
@@ -1370,6 +1473,8 @@ fn count_frame(
         .take()
         .map(|position| (request_id, position));
     span.samples = span.samples.saturating_sub(2);
+    span.position_frames += 1;
+    let position_frames = span.position_frames;
     if span.samples == 0 {
         spans.pop_front();
     }
@@ -1390,6 +1495,7 @@ fn count_frame(
                     ..Default::default()
                 },
                 published_frames: 0,
+                position_frames: 0,
             };
             index
         });
@@ -1397,6 +1503,7 @@ fn count_frame(
     let progress = &mut ledger[index].progress;
     progress.consumed_frames += 1;
     progress.played_ms = progress.consumed_frames * 1000 / u64::from(SAMPLE_RATE);
+    ledger[index].position_frames = position_frames;
     started
 }
 /// Estado del temporizador local, impulsado por EOF/PCM; no usa reloj de pared.
@@ -1422,6 +1529,19 @@ impl OutputControl {
     }
     pub fn attach_events(&self, events: PlayerEventChannel) {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).events = Some(events);
+    }
+    pub fn set_fx(&self, speed: f64, reverb: f64) {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .set_fx(speed, reverb);
+    }
+    pub fn fx_position(&self) -> watch::Receiver<Option<FxPosition>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .fx_position
+            .subscribe()
     }
     pub fn configure(
         &self,
@@ -1947,6 +2067,98 @@ impl Progress {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fx_speed_changes_the_number_of_song_frames_consumed() {
+        for (speed, expected) in [(0.7, 700), (1.25, 1250)] {
+            let (mut state, _, output) = playback(false);
+            settled(&mut state);
+            observed_pcm(&mut state, 1, 6000);
+            state.set_fx(speed, 0.0);
+            frames(&mut state, &output, 2300);
+            let before = heard(&state, 1);
+            frames(&mut state, &output, 1000);
+            assert!(heard(&state, 1).abs_diff(before + expected) <= 1);
+        }
+    }
+
+    #[test]
+    fn fx_reverb_rings_after_eof_then_releases_the_output() {
+        let (mut state, _, output) = playback(false);
+        settled(&mut state);
+        observed_pcm(&mut state, 1, 4000);
+        state.set_fx(1.0, 1.0);
+        state.final_tail = true;
+        frames(&mut state, &output, 4000);
+        assert!(
+            frames(&mut state, &output, 8000)
+                .into_iter()
+                .any(|x| x.abs() > 0.001)
+        );
+        frames(&mut state, &output, SAMPLE_RATE as usize * 3);
+        assert!(state.notified);
+        assert_eq!(heard(&state, 1), 4000);
+    }
+
+    #[test]
+    fn fx_clock_uses_the_seek_anchor_and_keeps_tracking_after_reset() {
+        let (mut state, _, output) = playback(false);
+        settled(&mut state);
+        state.decoding_request = Some(3);
+        state.anchor_decode(30_000);
+        let second = SAMPLE_RATE as usize;
+        state.push_decoded(&vec![0.1; second * 2]);
+        state.set_fx(0.7, 0.0);
+        frames(&mut state, &output, second / 2);
+        let pos = state.fx_position.borrow().unwrap();
+        assert_eq!(pos.request, 3);
+        assert!((30_170..30_200).contains(&pos.ms), "{}", pos.ms);
+
+        state.discontinuity();
+        state.anchor_decode(90_000);
+        state.push_decoded(&vec![0.1; second * 2]);
+        state.set_fx(1.0, 0.0);
+        frames(&mut state, &output, second / 2);
+        let pos = state.fx_position.borrow().unwrap();
+        assert!((90_230..90_265).contains(&pos.ms), "{}", pos.ms);
+        assert!(!state.live_speed.pending());
+    }
+
+    #[test]
+    #[ignore = "benchmark: cargo test --release -p velo-player --lib fx_cost -- --ignored --nocapture"]
+    fn fx_cost() {
+        use std::hint::black_box;
+
+        const SECONDS: usize = 60;
+        let count = SAMPLE_RATE as usize * SECONDS;
+        let pcm: Vec<_> = (0..SAMPLE_RATE)
+            .map(|frame| {
+                let phase = std::f32::consts::TAU * frame as f32 / SAMPLE_RATE as f32;
+                [(phase * 220.0).sin() * 0.3, (phase * 330.0).sin() * 0.3]
+            })
+            .collect();
+        for (rate, wet) in [(1.0, 0.0), (0.7, 1.0), (1.25, 1.0)] {
+            let (mut state, _, _) = playback(false);
+            state.decoding_request = Some(1);
+            let samples: Vec<_> = pcm
+                .iter()
+                .cycle()
+                .take(count * 5 / 4 + 16)
+                .flat_map(|frame| *frame)
+                .collect();
+            state.push_decoded(&samples);
+            state.set_fx(rate, wet);
+            let start = Instant::now();
+            for _ in 0..count {
+                black_box(state.live_frame());
+            }
+            let elapsed = start.elapsed().as_secs_f64();
+            let cost = elapsed * 100.0 / SECONDS as f64;
+            println!("fx_cost {rate}× / wet={wet}: {elapsed:.3} s / {SECONDS} s ({cost:.3}% real)");
+            assert!(cost < 2.0);
+        }
+    }
+
     #[test]
     fn transition_preview_uses_the_paused_output_without_consuming_the_song() {
         let (mut state, _, output) = playback(false);
@@ -2043,6 +2255,7 @@ mod tests {
         state.spans.push_back(PcmSpan {
             request_id,
             samples: frame_count * 2,
+            position_frames: 0,
             natural_start_ms: None,
         });
     }

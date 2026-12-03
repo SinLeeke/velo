@@ -72,6 +72,7 @@ pub struct Clock {
     anchor_at: Instant,
     playing: bool,
     duration_ms: u64,
+    rate: f64,
 }
 
 impl Clock {
@@ -81,6 +82,7 @@ impl Clock {
             anchor_at: now,
             playing: false,
             duration_ms: 0,
+            rate: 1.0,
         }
     }
 
@@ -93,6 +95,24 @@ impl Clock {
 
     pub fn set_duration(&mut self, duration_ms: u64) {
         self.duration_ms = duration_ms;
+    }
+
+    /// Ajustar la pendiente manteniendo el cursor en la misma muestra de la canción.
+    pub fn set_rate(&mut self, rate: f64, now: Instant) {
+        if self.rate != rate {
+            self.anchor_ms = self.now_ms(now);
+            self.anchor_at = now;
+            self.rate = rate;
+        }
+    }
+
+    /// SMTC interpola a 1×. Publicar ambos extremos en tiempo de escucha equivalente.
+    pub fn media_ms(&self, track_ms: u64) -> u64 {
+        if self.rate == 1.0 {
+            track_ms
+        } else {
+            (track_ms as f64 / self.rate).round() as u64
+        }
     }
 
     /// Switches play/pause without moving the position.
@@ -111,7 +131,10 @@ impl Clock {
 
     pub fn now_ms(&self, now: Instant) -> u64 {
         let mut p = self.anchor_ms;
-        if self.playing {
+        if self.playing && self.rate != 1.0 {
+            let elapsed = now.saturating_duration_since(self.anchor_at);
+            p = p.saturating_add((elapsed.as_secs_f64() * 1000.0 * self.rate) as u64);
+        } else if self.playing {
             p = p.saturating_add(
                 u64::try_from(now.saturating_duration_since(self.anchor_at).as_millis())
                     .unwrap_or(u64::MAX),
@@ -127,6 +150,22 @@ impl Clock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fx_clock_retimes_without_moving_the_track_cursor() {
+        let now = Instant::now();
+        let second = Duration::from_secs(1);
+        let mut clock = Clock::new(now);
+        clock.set(3000, now, true);
+        clock.set_rate(0.75, now + second);
+        assert_eq!(clock.now_ms(now + second), 4000);
+        assert_eq!(clock.now_ms(now + second * 2), 4750);
+        assert_eq!(clock.media_ms(4750), 6333);
+        assert_eq!(clock.media_ms(180_000), 240_000);
+        clock.set_rate(1.0, now + second * 2);
+        assert_eq!(clock.now_ms(now + second * 3), 5750);
+        assert_eq!(clock.media_ms(180_000), 180_000);
+    }
 
     fn flags() -> Flags {
         Flags {

@@ -104,6 +104,59 @@ impl Reverb {
     }
 }
 
+/// Sala de la salida. El límite deja caer la realimentación por debajo del ruido audible.
+pub(crate) struct LiveReverb {
+    room: Reverb,
+    remaining: usize,
+}
+
+impl LiveReverb {
+    const TAIL: usize = SAMPLE_RATE as usize * 7 / 4;
+    const RELEASE: usize = SAMPLE_RATE as usize / 20;
+
+    pub fn new() -> Self {
+        Self {
+            room: Reverb::new(),
+            remaining: 0,
+        }
+    }
+
+    pub fn ringing(&self) -> bool {
+        self.remaining != 0
+    }
+
+    pub fn clear(&mut self) {
+        if self.ringing() {
+            self.room.clear();
+            self.remaining = 0;
+        }
+    }
+
+    pub fn process(&mut self, input: Option<[f32; 2]>, wet: f32) -> [f32; 2] {
+        let dry = input.unwrap_or([0.0; 2]);
+        if wet == 0.0 {
+            self.clear();
+            return dry;
+        }
+        if dry != [0.0; 2] {
+            self.remaining = Self::TAIL;
+        }
+        if !self.ringing() {
+            return dry;
+        }
+        let room = self.room.step(dry);
+        let release = (self.remaining as f32 / Self::RELEASE as f32).min(1.0);
+        if self.remaining == 1 {
+            self.clear();
+        } else {
+            self.remaining -= 1;
+        }
+        std::array::from_fn(|ch| {
+            crate::mix::limit_blend(dry[ch] * (1.0 - 0.45 * wet) + room[ch] * wet * release, wet)
+        })
+    }
+}
+
 struct Echo {
     buf: Vec<f32>,
     pos: usize,

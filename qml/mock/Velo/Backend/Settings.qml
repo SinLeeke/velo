@@ -51,7 +51,7 @@ QtObject {
     property bool mixAuto: false                 // Mixear: always mix consecutive songs (hot)
     property string djVoice: "auto"              // DJ voice: "auto" (Spotify's) or an id of djVoiceIds
     readonly property var djVoiceIds: ["auto", "1", "33", "35", "40"]
-    readonly property var djVoiceNames: ["Automática", "Voz 1", "Voz 33", "Voz 35", "Voz 40"]
+    readonly property var djVoiceNames: ["Automática", "Livi", "Voz 33", "Voz 35", "Voz 40"]
     property bool audioCacheEnabled: true
     property int audioCacheLimitMb: 1024         // 512 | 1024 | 4096
     property bool sidebarCompact: false

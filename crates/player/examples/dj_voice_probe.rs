@@ -1,16 +1,20 @@
 //! Prueba manual: qué voces de DJ manda Spotify y cuáles acepta client-tts.
 //! Usa el login de audio del keyring. Máximo 25 peticiones TTS. Nunca imprime tokens, URLs
-//! firmadas ni SSML; solo valores de `voice`, claves `narration.*` y duraciones.
+//! firmadas ni SSML. Las muestras de voz se mantienen en memoria.
+//! `--profile` reproduce cuatro muestras en memoria para escuchar el acento y estima su F0.
 use anyhow::{Result, anyhow};
 use serde_json::Value;
 use std::{collections::BTreeSet, time::Duration};
 use velo_player::{
     Engine, EngineConfig,
-    dj::{DjError, fetch_voice, parse_block},
+    dj::{DjError, Narration, fetch_voice, parse_block},
     extras::DJ_LIVI_URI,
 };
 
-const MAX_TTS_REQUESTS: usize = 40;
+const MAX_TTS_REQUESTS: usize = 25;
+const PROFILE_RATE: usize = 44_100;
+const PROFILE_PHRASE: &str =
+    "<speak xml:lang=\"es-MX\">Hola, ¿cómo estás? Hoy te traigo música para bailar.</speak>";
 /// Tras las voces observadas se prueban estas, hasta completar el máximo.
 const SWEEP: [u64; 22] = [
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 25, 30, 35, 36, 40,
@@ -19,9 +23,127 @@ const SWEEP: [u64; 22] = [
 #[tokio::main]
 async fn main() -> Result<()> {
     let engine = Engine::from_keyring(EngineConfig::velo("Velo")).await?;
-    let result = probe(&engine).await;
+    let result = if std::env::args().any(|arg| arg == "--profile") {
+        profile(&engine).await
+    } else {
+        probe(&engine).await
+    };
     engine.shutdown().await;
     result
+}
+
+async fn profile(engine: &Engine) -> Result<()> {
+    let mut pcm = engine.take_pcm().ok_or_else(|| anyhow!("sin salida PCM"))?;
+    engine.set_pcm_enabled(true);
+    let mut measured = 0;
+    for voice in [1, 33, 35, 40] {
+        let narration = Narration {
+            ssml: PROFILE_PHRASE.into(),
+            voice,
+            provider: 6,
+            sample_rate: PROFILE_RATE as u32,
+            loudness_db: None,
+            true_peak_db: None,
+            image: None,
+            title: String::new(),
+            artist: String::new(),
+            album: String::new(),
+        };
+        let clip = match tokio::time::timeout(
+            Duration::from_secs(15),
+            fetch_voice(engine.session(), &narration),
+        )
+        .await
+        {
+            Ok(Ok(clip)) => clip,
+            Ok(Err(error)) => {
+                println!("VOICE{voice}: {error}");
+                continue;
+            }
+            Err(_) => {
+                println!("VOICE{voice}: tiempo de espera agotado");
+                continue;
+            }
+        };
+        let frames = clip.frames();
+        let duration_ms = clip.duration_ms();
+        while pcm.try_recv().is_ok() {}
+        println!("VOICE{voice}: escuchando muestra de {duration_ms} ms");
+        engine.dj_announce(clip);
+        let mut samples = Vec::with_capacity(frames);
+        let _ = tokio::time::timeout(Duration::from_millis(duration_ms + 1_000), async {
+            while samples.len() < frames {
+                let Some(packet) = pcm.recv().await else {
+                    break;
+                };
+                samples.extend(packet.samples.chunks_exact(2).map(|f| (f[0] + f[1]) * 0.5));
+            }
+        })
+        .await;
+        samples.truncate(frames);
+        if let Some(hz) = median_f0(&samples) {
+            measured += 1;
+            println!("VOICE{voice}: F0 mediana {hz:.0} Hz");
+        } else {
+            println!("VOICE{voice}: F0 sin estimación fiable");
+        }
+    }
+    anyhow::ensure!(measured == 4, "muestras con F0: {measured}/4");
+    Ok(())
+}
+
+fn median_f0(samples: &[f64]) -> Option<f64> {
+    // Ventanas de 40 ms y desfases de 2–15 ms, suficientes para los tonos de habla.
+    let rate = PROFILE_RATE / 4;
+    let mono: Vec<_> = samples
+        .chunks_exact(4)
+        .map(|s| s.iter().sum::<f64>() / 4.0)
+        .collect();
+    let mut pitches = Vec::new();
+    for window in mono.windows(rate / 25).step_by(rate / 50) {
+        let mean = window.iter().sum::<f64>() / window.len() as f64;
+        let centered: Vec<_> = window.iter().map(|sample| sample - mean).collect();
+        let energy: f64 = centered.iter().map(|sample| sample * sample).sum();
+        if energy / (centered.len() as f64) < 1e-5 {
+            continue;
+        }
+        let correlations: Vec<_> = (rate / 500..=rate / 65)
+            .map(|lag| {
+                let (dot, left, right) = centered
+                    .iter()
+                    .zip(&centered[lag..])
+                    .fold((0.0, 0.0, 0.0), |(dot, left, right), (a, b)| {
+                        (dot + a * b, left + a * a, right + b * b)
+                    });
+                dot / (left * right).sqrt().max(f64::EPSILON)
+            })
+            .collect();
+        let threshold = (correlations.iter().copied().fold(0.0, f64::max) * 0.9).max(0.6);
+        if let Some(peak) = correlations
+            .windows(3)
+            .position(|c| c[1] >= threshold && c[1] > c[0] && c[1] >= c[2])
+        {
+            pitches.push(rate as f64 / (rate / 500 + peak + 1) as f64);
+        }
+    }
+    pitches.sort_by(f64::total_cmp);
+    pitches.get(pitches.len() / 2).copied()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn median_f0_finds_the_fundamental_and_ignores_silence() {
+        assert_eq!(median_f0(&[0.0; PROFILE_RATE / 10]), None);
+        for hz in [110.0, 220.0] {
+            let samples: Vec<_> = (0..PROFILE_RATE / 5)
+                .map(|i| (std::f64::consts::TAU * hz * i as f64 / PROFILE_RATE as f64).sin())
+                .collect();
+            assert!((median_f0(&samples).unwrap() - hz).abs() < 3.0);
+        }
+    }
 }
 
 fn narration_meta(body: &[u8]) -> Result<Vec<Value>> {
@@ -39,26 +161,13 @@ async fn probe(engine: &Engine) -> Result<()> {
     let spclient = engine.session().spclient();
     let context = tokio::time::timeout(Duration::from_secs(15), spclient.get_context(DJ_LIVI_URI))
         .await
-        .map_err(|_| anyhow!("timeout"))??;
+        .map_err(|_| anyhow!("timeout"))?
+        .map_err(|_| anyhow!("no se pudo consultar el contexto DJ"))?;
     let url = context
         .metadata
         .get("lexicon_context_url")
         .ok_or_else(|| anyhow!("sin lexicon_context_url"))?;
 
-    // Forma de la URL (sin valores): qué parámetros acepta la sesión.
-    let shape = |u: &str| {
-        let (path, query) = u.split_once('?').unwrap_or((u, ""));
-        let path: Vec<_> = path
-            .split('/')
-            .map(|s| if s.len() > 20 { "<id>" } else { s })
-            .collect();
-        let keys: Vec<_> = query
-            .split('&')
-            .filter_map(|kv| kv.split('=').next())
-            .collect();
-        format!("{} ? {keys:?}", path.join("/"))
-    };
-    println!("lexicon_context_url: {}", shape(url));
     println!(
         "claves del contexto: {:?}",
         context.metadata.keys().collect::<Vec<_>>()
@@ -66,7 +175,11 @@ async fn probe(engine: &Engine) -> Result<()> {
 
     if std::env::args().any(|a| a == "--variants") {
         // ¿Qué parámetro de la sesión cambia el set? (solo contexto; sin TTS)
-        let base = parse_block(&spclient.get_next_page(url).await?)?;
+        let body = spclient
+            .get_next_page(url)
+            .await
+            .map_err(|_| anyhow!("no se pudo consultar la página DJ"))?;
+        let base = parse_block(&body)?;
         let next = base.next_page_url.clone().unwrap_or_default();
         let query = next.split_once('?').map_or("", |(_, q)| q);
         for kv in query.split('&') {
@@ -115,7 +228,7 @@ async fn probe(engine: &Engine) -> Result<()> {
                     ),
                     Err(e) => println!("variante {name}: {e}"),
                 },
-                Err(e) => println!("variante {name}: error {e}"),
+                Err(_) => println!("variante {name}: no se pudo consultar la página DJ"),
             }
         }
         return Ok(());
@@ -127,11 +240,11 @@ async fn probe(engine: &Engine) -> Result<()> {
     for round in 0..3 {
         let sep = if url.contains('?') { '&' } else { '?' };
         let page = format!("{url}{sep}nonce=probe{round}x{}", std::process::id());
-        let body = spclient.get_next_page(&page).await?;
+        let body = spclient
+            .get_next_page(&page)
+            .await
+            .map_err(|_| anyhow!("no se pudo consultar la página DJ"))?;
         let first_block = parse_block(&body)?;
-        if let Some(next) = &first_block.next_page_url {
-            println!("next_page_url: {}", shape(next));
-        }
         let firsts: Vec<String> = first_block
             .tracks
             .iter()
@@ -152,7 +265,7 @@ async fn probe(engine: &Engine) -> Result<()> {
                 }
             }
         }
-        for track in parse_block(&body)?.tracks {
+        for track in first_block.tracks {
             for n in [track.intro, track.outro].into_iter().flatten() {
                 if shortest.as_ref().is_none_or(|(len, _)| n.ssml.len() < *len) {
                     shortest = Some((n.ssml.len(), n));

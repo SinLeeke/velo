@@ -12,7 +12,8 @@ use std::sync::Arc;
 use librespot_playback::SAMPLE_RATE;
 
 use crate::{analysis::TrackAnalysis, mix::TransitionRecipe};
-pub(crate) use time::Resampler;
+pub(crate) use fx::LiveReverb;
+pub(crate) use time::{LiveSpeed, Resampler};
 
 const FS: f32 = SAMPLE_RATE as f32;
 /// Rampa de los cortes de volumen.
