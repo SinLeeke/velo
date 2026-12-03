@@ -41,7 +41,10 @@ impl ConnectDevices {
                     // but never pushes it back to the playing device.
                     changed = own.changed() => {
                         if changed.is_err() { continue; }
-                        let Some(cluster) = own.borrow_and_update().clone() else { continue };
+                        let Some(mut cluster) = own.borrow_and_update().clone() else { continue };
+                        // The answer to our own PUT flags need_full_player_state, but the state
+                        // in it is the full one we just sent.
+                        cluster.need_full_player_state = false;
                         Ok(ClusterUpdate { cluster: Some(cluster).into(), ..Default::default() })
                     }
                 };
