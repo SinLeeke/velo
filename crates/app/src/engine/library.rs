@@ -393,10 +393,9 @@ fn context_plan(uri: &str) -> Option<PlayPlan> {
             index: None,
         })
     } else if has_id("spotify:track:") {
-        Some(PlayPlan::List {
-            uris: vec![uri.to_string()],
-            index: 0,
-        })
+        // A lone song plays with similar music after it (radio), like Spotify: a one-row
+        // list left the queue empty.
+        Some(PlayPlan::SearchTrack(uri.to_string()))
     } else {
         None
     }
@@ -3277,12 +3276,10 @@ mod tests {
                 })
             );
         }
+        // A lone song gets radio after it, so the queue is not empty.
         assert_eq!(
             context_plan("spotify:track:t"),
-            Some(PlayPlan::List {
-                uris: vec!["spotify:track:t".into()],
-                index: 0
-            })
+            Some(PlayPlan::SearchTrack("spotify:track:t".into()))
         );
         for uri in [
             "",

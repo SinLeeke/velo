@@ -889,10 +889,15 @@ impl Engine {
     ) -> Result<(), PlayerError> {
         let mut uris = Vec::new();
         if self.session.autoplay() {
-            if let Ok(station) = crate::discover::Discover::new(self, &[]).radio(&uri).await {
-                uris = station.tracks;
-                uris.retain(|related| related != &uri);
+            match crate::discover::Discover::new(self, &[]).radio(&uri).await {
+                Ok(station) => {
+                    uris = station.tracks;
+                    uris.retain(|related| related != &uri);
+                }
+                Err(error) => tracing::debug!(%error, "radio for a lone song failed"),
             }
+        } else {
+            tracing::debug!("autoplay is off for this account: no radio after a lone song");
         }
         if !current() {
             return Ok(());

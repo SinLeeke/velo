@@ -392,6 +392,17 @@ Item {
                     portrait: suggestion.kind === "artist"
                     fallback: suggestion.kind === "artist" ? Qt.resolvedUrl("../../icons/person.svg")
                             : suggestion.kind === "track" ? Qt.resolvedUrl("../../icons/music_note.svg") : Qt.resolvedUrl("../../icons/library_music.svg")
+                    // Same hover play disc as the sidebar rows: plays the song or the context.
+                    HoverPlayButton {
+                        objectName: "suggestionHoverPlay"
+                        anchors.centerIn: parent
+                        size: "sm"
+                        implicitWidth: Theme.g3.playRow
+                        iconSize: Theme.g3.playRowIcon
+                        uri: suggestion.uri
+                        name: suggestion.title
+                        shown: suggestion.hovered || suggestion.current
+                    }
                 }
                 Column {
                     anchors.verticalCenter: parent.verticalCenter

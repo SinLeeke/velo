@@ -565,6 +565,12 @@ impl SearchCtl {
         self.launch_full(&mut state, ticket, query, offset);
     }
     fn fill_images(self: &Arc<Self>, ticket: u64, suggest: bool, items: Vec<Hit>) {
+        tracing::debug!(
+            suggest,
+            rows = items.len(),
+            with_image = items.iter().filter(|i| i.image.is_some()).count(),
+            "search: filling images"
+        );
         for item in items {
             let Some(url) = item.image else {
                 continue;
@@ -586,8 +592,12 @@ impl SearchCtl {
                         return;
                     }
                 }
-                let Ok(path) = this.env.covers.thumbnail(&url, 128).await else {
-                    return;
+                let path = match this.env.covers.thumbnail(&url, 128).await {
+                    Ok(path) => path,
+                    Err(error) => {
+                        tracing::debug!(%error, suggest, "search: thumbnail failed");
+                        return;
+                    }
                 };
                 let state = this.inner.lock().unwrap_or_else(|e| e.into_inner());
                 if (if suggest {
