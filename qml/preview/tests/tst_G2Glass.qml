@@ -256,24 +256,19 @@ TestCase {
         const scrollHeader = findChild(host.library, "pageScrollHeader")
         verify(backdrop && sidebar && bar && scrollHeader)
 
-        // Single shared reduced-resolution backdrop source.
+        // Single shared reduced-resolution backdrop source (live only while the lava moves).
         verify(backdrop.sharedSource !== null)
-        compare(backdrop.sharedSource.live, false)
+        compare(backdrop.sharedSource.live, backdrop.lavaMoving)
         compare(backdrop.sharedSource.textureSize.width, Math.round(backdrop.width * Theme.glass.captureScale))
 
-        // Sidebar and player bar share the same backdrop scene and crop only their own rectangle.
+        // G5a-4: sidebar and player bar lie over the lava lamp: their tint over the live lava,
+        // no capture of their own (the lava is already as soft as a blur).
         const sideGlass = sidebar.glassSurface
         const barGlass = bar.glassSurface
-        verify(sideGlass.visible && sideGlass.blurActive)
-        verify(barGlass.visible && barGlass.blurActive)
-        compare(sideGlass.captureTarget, backdrop.sceneItem)
-        compare(barGlass.captureTarget, backdrop.sceneItem)
-        compare(sideGlass.captureRect.width, sideGlass.width)
-        compare(sideGlass.captureRect.height, sideGlass.height)
-        compare(barGlass.captureRect.width, barGlass.width)
-        compare(barGlass.captureRect.height, barGlass.height)
-        verify(sideGlass.captureTextureSize.width < sideGlass.width)
-        verify(barGlass.captureTextureSize.height < barGlass.height)
+        verify(sideGlass.visible && sideGlass.overLava && !sideGlass.blurActive)
+        verify(barGlass.visible && barGlass.overLava && !barGlass.blurActive)
+        compare(sideGlass.blurLoader.active, false)
+        compare(barGlass.blurLoader.active, false)
         verify(findChild(sideGlass, "glassSpecularBorder").visible)
         verify(findChild(barGlass, "glassSpecularBorder").visible)
 
@@ -287,20 +282,21 @@ TestCase {
         compare(scrollHeader.visible, false)
         compare(findChild(scrollHeader, "pageScrollHeaderGlass").blurLoader.active, false)
 
-        // Opening Toast, LibraryMenu, LibraryDialog and DjPanel activates their Glass surfaces.
+        // Opening Toast, LibraryMenu, LibraryDialog and DjPanel shows their Glass (G5a-4: a tint
+        // over the live lava, which is their whole backdrop).
         host.toast.show("Conexión restaurada", "", "notice")
-        tryVerify(() => findChild(host.toast, "toastGlassSurface").blurActive)
+        tryVerify(() => findChild(host.toast, "toastGlassSurface").overLava)
 
         accountMenu.open()
-        tryVerify(() => accountMenu.opened && accountMenu.background.blurActive)
+        tryVerify(() => accountMenu.opened && accountMenu.background.overLava)
         accountMenu.close()
 
         host.djPanel.openFrom(bar, true)
-        tryVerify(() => host.djPanel.opened && host.djPanel.background.blurActive)
+        tryVerify(() => host.djPanel.opened && host.djPanel.background.overLava)
         host.djPanel.close()
 
         host.dialog.open()
-        tryVerify(() => host.dialog.opened && host.dialog.background.blurActive)
+        tryVerify(() => host.dialog.opened && host.dialog.background.overLava)
         host.dialog.close()
 
         host.toast.dismiss()
@@ -352,7 +348,7 @@ TestCase {
         compare(Theme.playing, false)
         compare(Theme.glass.liveBlur, false)
         const captures = collectGlassCaptures(host)
-        verify(captures.length >= 2)
+        verify(captures.length >= 1)          // G5a-4: the shared source; the chrome lies over the lava
         compare(captures.filter(c => c.live).length, 0)
         const anims = collectRunningAnimations(host)
         verify(anims.length === 0, "Running animations at rest: " + anims.join(", "))
@@ -372,7 +368,7 @@ TestCase {
         Theme.reduceMotion = true
         compare(Theme.glass.enabled, true)
         compare(Theme.glass.canBlur, true)
-        verify(sideGlass.blurActive && barGlass.blurActive)
+        verify(sideGlass.overLava && barGlass.overLava)
         Theme.reduceMotion = false
 
         // 4) System High Contrast falls back to solid opaque surfaces without blur shaders.
@@ -385,7 +381,7 @@ TestCase {
         compare(findChild(sideGlass, "glassSpecularBorder").visible, false)
         compare(sideGlass.effectiveFill.a, 1)
         Theme.glass.forceHighContrast = false
-        tryVerify(() => sideGlass.blurActive && barGlass.blurActive)
+        tryVerify(() => sideGlass.overLava && barGlass.overLava)
 
         // 5) Modo rendimiento turns Glass completely OFF (falls back to standard solid surfaces, zero FBOs).
         Theme.performanceMode = true
@@ -394,7 +390,7 @@ TestCase {
         compare(barGlass.visible, false)
         compare(backdrop.sharedSource, null)
         Theme.performanceMode = false
-        tryVerify(() => Theme.glass.enabled && sideGlass.blurActive)
+        tryVerify(() => Theme.glass.enabled && sideGlass.overLava)
     }
 
     function test_capture_glass_dark_and_light() {

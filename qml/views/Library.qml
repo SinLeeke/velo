@@ -487,16 +487,17 @@ Item {
             return Backend.Library.currentTitle
         }
     }
+    // G5a-4: Inicio pins nothing (its greeting scrolls away with the page).
     readonly property bool scrollHeaderPinned: Theme.glass.enabled
         && pageScrollerAtTop
-        && pageKind !== "artist"
+        && pageKind !== "artist" && pageKind !== "home"
         && !(pageLoader.item && pageLoader.item.transitionsEditable)
         && scrollHeaderTitle !== ""
         && pageScrollY > Theme.glass.scrollHeaderThreshold
     onPageScrollYChanged: if (pageScrollHeader.visible) Qt.callLater(scrollHeaderGlass.scheduleRefresh)
-    // G3: the pinned header is a band flush with the scroller's clip (top and sides), so no card
-    // shows above or beside it; only its bottom corners are rounded, and its title sits on the
-    // page's own left edge (the scroller may bleed wider than the page, e.g. Inicio's shelves).
+    // G3: the pinned header is a band flush with the scroller's clip (top and sides); its title
+    // sits on the page's own left edge (the scroller may bleed wider than the page).
+    // G5a-4: a plain band, not a card: square, no rim, no shadow, merged with the bar above.
     readonly property rect scrollerRect: {
         void(pageArea.x + pageArea.y + pageArea.width + (scrollHeaderPinned ? 1 : 0))
         if (!activeScroller)
@@ -523,21 +524,16 @@ Item {
             }
         }
         Accessible.ignored: true
-        Item {   // cuts the top corners square; the room below keeps the soft shadow
-            width: parent.width
-            height: parent.height + Theme.space.xl
-            clip: true
-            GlassSurface {
-                id: scrollHeaderGlass
-                objectName: "pageScrollHeaderGlass"
-                y: -radius
-                width: parent.width
-                height: pageScrollHeader.height + radius
-                material: "thin"
-                radius: Theme.glass.radiusMd
-                backdrop: pageArea
-                liveCapture: root.activeScroller !== null && root.activeScroller.moving
-            }
+        GlassSurface {
+            id: scrollHeaderGlass
+            objectName: "pageScrollHeaderGlass"
+            anchors.fill: parent
+            material: "thin"
+            radius: 0
+            bordered: false
+            shadowEnabled: false
+            backdrop: pageArea
+            liveCapture: root.activeScroller !== null && root.activeScroller.moving
         }
         LibraryLabel {
             objectName: "pageScrollHeaderTitle"

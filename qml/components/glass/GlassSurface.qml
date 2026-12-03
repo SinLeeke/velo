@@ -26,6 +26,7 @@ Item {
     property bool neutralShadow: false
     property color neutralShadowColor: Theme.elevation.popoverShadow
     property bool shadowEnabled: true
+    property bool bordered: true                        // false: no specular rim (a flush band, G5a-4)
 
     readonly property QtObject tokens: material === "chrome" ? Theme.g3.chrome : Theme.glass.material(material)
     readonly property bool solidFallback: !glassEnabled || !Theme.glass.canBlur
@@ -35,12 +36,16 @@ Item {
     readonly property Item captureTarget: effectiveBackdrop && effectiveBackdrop.sceneItem
         ? effectiveBackdrop.sceneItem
         : (effectiveBackdrop && effectiveBackdrop.sharedSource ? effectiveBackdrop.sharedSource : effectiveBackdrop)
-    readonly property bool blurActive: visible && !solidFallback && captureTarget !== null && width > 0 && height > 0
+    // G5a-4: over the window's lava lamp there is nothing to blur (the lava is already that soft,
+    // and it moves): the surface is its translucent tint over the live lava, no capture at all.
+    readonly property bool overLava: !solidFallback && effectiveBackdrop !== null && effectiveBackdrop.lavaOn === true
+    readonly property bool blurActive: visible && !solidFallback && !overLava && captureTarget !== null && width > 0 && height > 0
     readonly property bool effectiveLive: blurActive && liveCapture && Theme.glass.liveBlur
     readonly property int effectiveBlurRadius: solidFallback ? 0 : tokens.blurRadius
     // G5a-2: chrome over a quiet backdrop (no cover bloom: bg + bounded ambient) needs far less tint.
-    readonly property bool quiet: material === "chrome" && !(effectiveBackdrop && effectiveBackdrop.coverWashActive)
+    readonly property bool quiet: material === "chrome"
     readonly property color effectiveFill: !glassEnabled ? neutralColor
+        : overLava ? (quiet ? Qt.rgba(Theme.glass.baseTint.r, Theme.glass.baseTint.g, Theme.glass.baseTint.b, Theme.g5.quietChrome) : tokens.tint)
         : !blurActive ? tokens.solidTint
         : quiet ? Qt.rgba(Theme.glass.baseTint.r, Theme.glass.baseTint.g, Theme.glass.baseTint.b, Theme.g5.quietChrome)
         : tokens.tint
@@ -260,7 +265,7 @@ Item {
         id: specularBorder
         objectName: "glassSpecularBorder"
         anchors.fill: parent
-        visible: root.glassEnabled && !root.solidFallback && root.borderWidth > 0 && root.width > 2 && root.height > 2
+        visible: root.bordered && root.glassEnabled && !root.solidFallback && root.borderWidth > 0 && root.width > 2 && root.height > 2
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
             strokeWidth: -1

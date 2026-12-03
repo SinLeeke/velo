@@ -66,38 +66,20 @@ TestCase {
         tryCompare(lib, "pageKind", "home")
         return lib
     }
-    function pools(item) {
-        const found = []
-        const stack = [item]
-        while (stack.length) {
-            const it = stack.pop()
-            if (it.objectName === "glassAmbientPool")
-                found.push(it)
-            for (let i = 0; it.children && i < it.children.length; ++i)
-                stack.push(it.children[i])
-        }
-        return found
-    }
-
-    function test_ambient_pools() {
+    // G5a-4: the ambient is now one lava lamp behind the whole window (see tst_G5a4).
+    function test_ambient_lava() {
         setGlass(true)
-        let lib = makeLibrary(false)
-        const lit = () => pools(lib).filter(p => p.on && p.visible)
-        compare(lit().length, 3)            // sidebar, page, player bar
-        // G5a-3: each pool stays inside its footprint (no tint in the window margins).
-        for (const p of lit()) {
-            verify(p.x >= 0 && p.y >= 0, "pool at " + p.x + "," + p.y)
-            verify(p.x + p.width <= lib.width + 0.5 && p.y + p.height <= lib.height + 0.5)
-        }
-        // Luminance bounded: dark pools stay darker than ambientLum.
+        const lib = makeLibrary(false)
+        const lava = findChild(lib, "glassLava")
+        verify(lava && lava.visible)
         Theme.mode = "dark"
-        for (const p of lit())
-            verify(Theme.g5.relLum(p.tone) <= Theme.g5.ambientLum + 1e-4, "pool " + p.tone)
+        for (const c of lava.tones)
+            verify(Theme.g5.relLum(c) <= Theme.g5.ambientLum + 1e-4, "tone " + c)
         Theme.mode = "light"
-        for (const p of lit())
-            verify(Theme.g5.relLum(p.tone) >= Theme.g5.ambientLum - 1e-4, "pool " + p.tone)
+        for (const c of lava.tones)
+            verify(Theme.g5.relLum(c) >= Theme.g5.ambientLum - 1e-4, "tone " + c)
         setGlass(false)
-        compare(lit().length, 0)
+        compare(lava.visible, false)
     }
 
     function capture(item, name) {

@@ -274,12 +274,27 @@ FocusScope {
         anchors.fill: parent
         active: Theme.glass.enabled
         opacity: root.enterStep(Theme.motion.npWinBackdrop, Theme.motion.easeInOut)
-        sourceComponent: GlassBackdrop {}
+        sourceComponent: GlassBackdrop { lavaEnabled: false }   // the cover's own room shows here
     }
 
     // S1-NP: the blurred room blooms in (opacity + scale 1.15 → 1) over the sinking library.
+    // G5a-4: with Glass the room is the lava lamp, more intense here (bound by the cover's own
+    // secondary ink, not the Library's quiet ambient) and pulled harder by the bass. Its motion
+    // follows «mover el fondo» (Settings.drift) like the cover background it replaces.
+    LavaLamp {
+        id: npLava
+        objectName: "npLava"
+        anchors.fill: parent
+        visible: Theme.glass.enabled && !Theme.glass.effectiveHighContrast && width > 0 && height > 0
+        lum: Theme.g5.npLavaLum
+        react: Theme.g5.lavaReactNp
+        ground: Theme.cover.veil
+        allowMotion: Theme.drift
+        opacity: root.enterStep(Theme.motion.npWinBackdrop, Theme.motion.easeInOut)
+    }
     CoverBackground {
         objectName: "npBackground"
+        visible: !npLava.visible
         // Crossfade (easeInOut) with the library photo; the scale settles with the long ease-out.
         anchors.fill: parent
         source: Player.blurUrl

@@ -8,6 +8,7 @@ import Velo.Backend as Backend
 import "../../theme"
 import "../home"
 import "../skeleton"
+import "../glass"
 import ".."
 
 Item {
@@ -477,7 +478,8 @@ Item {
 
                         background: Rectangle {
                             radius: Theme.radius.md
-                            color: tile.visualFocus ? Theme.accentSoft : Theme.surface2
+                            // G5a-4: with Glass the tile is frosted glass (sheen + lens rim), not a solid card.
+                            color: tile.visualFocus ? Theme.accentSoft : Theme.g5.glass ? Theme.library.clearPaint : Theme.surface2
                             border.width: tile.visualFocus ? Theme.stroke.focus : 0
                             border.color: Theme.focusRing
                             RectangularShadow {
@@ -500,11 +502,28 @@ Item {
                                 radius: parent.radius
                                 color: Theme.surface3
                                 anchors.margins: tile.visualFocus ? Theme.stroke.focus : 0
+                                visible: !Theme.g5.glass
                                 opacity: tile.live ? 1 : 0
                                 Behavior on opacity {
                                     enabled: page.interactionAllowed
                                     OpacityAnimator { id: tileHoverFade; duration: Math.max(1, tile.live ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
                                 }
+                            }
+                            GlassSheen {
+                                anchors.fill: parent
+                                radius: parent.radius
+                                rest: "frost"
+                                hot: tile.hovered
+                                down: tile.down
+                            }
+                            GlassLens {   // docs (Card): the rim bends, no swell
+                                objectName: "homeQuickLens"
+                                anchors.fill: parent
+                                radius: parent.radius
+                                rest: true
+                                swell: false
+                                hot: tile.hovered
+                                down: tile.down
                             }
                         }
                         contentItem: Row {
@@ -547,10 +566,11 @@ Item {
                             if (kind === "liked") page.navigate("liked", "", "")
                             else page.navigate(kind, objectId, "")
                         }
-                        // G3 (C): play / pause the shortcut's context at the tile's end.
+                        // G3 (C): play / pause the shortcut's context. G5a-4: centred on the thumbnail
+                        // (it used to sit at the tile's end, over the title).
                         HoverPlayButton {
                             objectName: "homeQuickPlay"
-                            x: tile.width - width - Theme.space.md
+                            x: tile.leftPadding + (Theme.home.quickTile - width) / 2
                             anchors.verticalCenter: parent.verticalCenter
                             implicitWidth: Theme.g3.playTile
                             uri: tile.uri

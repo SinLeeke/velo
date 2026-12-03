@@ -1501,13 +1501,15 @@ QtObject {
         }
         // The colour of hue h (0-1), saturation at most ambientSat, whose luminance meets
         // ambientLum (bisection on lightness).
-        function ambient(h, sat) {
+        function ambient(h, sat) { return toneAt(h, sat, ambientLum) }
+        // G5a-4: the same with any bound `lum` (ceiling in dark mode, floor in light).
+        function toneAt(h, sat, lum) {
             const sa = Math.min(ambientSat, sat === undefined ? ambientSat : sat)
             const hue = ((h % 1) + 1) % 1
             let lo = 0, hi = 1
             for (let i = 0; i < 14; ++i) {
                 const mid = (lo + hi) / 2
-                const ok = relLum(Qt.hsla(hue, sa, mid, 1)) <= ambientLum
+                const ok = relLum(Qt.hsla(hue, sa, mid, 1)) <= lum
                 if (ok) lo = mid
                 else hi = mid
             }
@@ -1544,5 +1546,34 @@ QtObject {
         readonly property real sheenAlpha: 0.55
         readonly property real playedDim: 0.72      // played part under the sheen (ink tracks): the band reads brighter
         readonly property real track: 4 * theme.zoomFactor
+        // G5a-4: the window's lava lamp (GlassBackdrop, shaders/lava.frag). Its tones keep
+        // ambientLum (the shader clamps every pixel to it too), so text stays >= 4.5:1.
+        readonly property int lavaScale: 8                 // drawn at 1/8 of the window, scaled up
+        readonly property real lavaAmount: 1.0
+        readonly property int lavaPeriod: 180000           // one full loop; blobs turn 1-3 times in it
+        readonly property int lavaBlend: 1600              // colour crossfade on a song change, ms
+        readonly property var lavaAccentHues: [0, 0.08, -0.10, 0.16]   // without music: around the accent
+        readonly property real lavaReact: 0.6               // the bass's pull in the Library
+        readonly property real lavaReactNp: 1.0             // Reproduciendo: the lava is the star
+        // Reproduciendo: the lava's bound there, from the cover's secondary ink (its faintest text):
+        // the brightest (dark mode) / darkest (light) grey ground on which that ink, composited
+        // at its alpha, still reads >= 4.6:1. Bisection, as in toneAt.
+        readonly property real npLavaLum: {
+            const ink = theme.coverInkSecondary
+            const over = g => Qt.rgba(ink.r * ink.a + g * (1 - ink.a), ink.g * ink.a + g * (1 - ink.a),
+                                      ink.b * ink.a + g * (1 - ink.a), 1)
+            const ratio = g => {
+                const a = relLum(over(g)) + 0.05, b = relLum(Qt.rgba(g, g, g, 1)) + 0.05
+                return Math.max(a, b) / Math.min(a, b)
+            }
+            let lo = 0, hi = 1                     // grey level g of the ground
+            for (let i = 0; i < 16; ++i) {
+                const mid = (lo + hi) / 2
+                const ok = ratio(mid) >= 4.6
+                if (theme.dark === ok) lo = mid    // dark: raise while ok; light: lower while ok
+                else hi = mid
+            }
+            return relLum(Qt.rgba(theme.dark ? lo : hi, theme.dark ? lo : hi, theme.dark ? lo : hi, 1))
+        }
     }
 }

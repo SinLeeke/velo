@@ -117,7 +117,7 @@ TestCase {
         const bar = findChild(lib, "playerBarGlassSurface")
         compare(side.material, "chrome")
         compare(bar.material, "chrome")
-        tryVerify(() => side.blurActive)
+        tryVerify(() => side.overLava)     // G5a-4: tint over the live lava lamp
         wait(600)
         const img = grabImage(lib)
         const p = side.mapToItem(lib, 0, 0)
@@ -168,8 +168,12 @@ TestCase {
         setGlass(true)
         const lib = makeLibrary()
         wait(600)
+        lib.navigate("liked", "", "")        // G5a-4: Inicio pins nothing
+        tryCompare(lib, "pageKind", "liked")
+        wait(600)
         lib.syncActiveScroller()
         const scroller = lib.activeScroller
+        scroller.contentHeight = Math.max(scroller.contentHeight, scroller.height * 4)
         scroller.contentY = scroller.originY + Theme.glass.scrollHeaderThreshold + 120
         tryCompare(lib, "scrollHeaderPinned", true)
         const header = findChild(lib, "pageScrollHeader")
