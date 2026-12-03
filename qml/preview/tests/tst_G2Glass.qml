@@ -1,3 +1,4 @@
+import QtCore
 import QtQuick
 import QtTest
 import Velo.Backend as Backend
@@ -20,7 +21,8 @@ TestCase {
     width: 1180
     height: 720
 
-    readonly property string shots: "C:/Users/Juan/Desktop/velo-public/.orquestar/logs/"
+    // Captures go to the temp folder, not a path tied to one machine.
+    readonly property string shots: StandardPaths.writableLocation(StandardPaths.TempLocation).toString().replace(/^file:\/{2,3}/, "") + "/"
     readonly property url blurArt: Qt.resolvedUrl("../../mock/assets/cover_teal_blur.png")
     readonly property url coverArt: Qt.resolvedUrl("../../mock/assets/cover_teal.png")
 

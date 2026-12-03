@@ -1,3 +1,4 @@
+import QtCore
 import QtQuick
 import QtTest
 import Velo.Backend as Backend
@@ -18,7 +19,8 @@ TestCase {
     width: 1100
     height: 820
 
-    readonly property string shots: "C:/Users/Juan/Desktop/velo-public/.orquestar/logs/"
+    // Captures go to the temp folder, not a path tied to one machine.
+    readonly property string shots: StandardPaths.writableLocation(StandardPaths.TempLocation).toString().replace(/^file:\/{2,3}/, "") + "/"
     Component { id: settingsComponent; SettingsPage { width: test.width; height: test.height } }
     Component { id: homeComponent; HomePage { width: test.width; height: test.height } }
     // Captures: the page over the window ground, as in the app.
