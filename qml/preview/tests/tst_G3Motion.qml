@@ -17,7 +17,7 @@ TestCase {
     when: windowShown
 
     Component { id: infoComponent; TrackInfo { width: 600; title: "Uno"; artist: "Artista uno"; album: "Álbum uno" } }
-    Component { id: seekComponent; SeekBar { width: 500; durationMs: 100000; positionMs: 50000; playing: true; clockRunning: true; clock: 1 } }
+    Component { id: seekComponent; SeekBar { width: 500; durationMs: 100000; positionMs: 50000; playing: true } }
     Component { id: panelComponent; NowPlayingSidePanel { width: Theme.sidePanel.width; height: 700; shown: true } }
     Component { id: barComponent; LibraryPlayerBar { width: test.width; height: Theme.size.playerBar } }
 
@@ -97,29 +97,26 @@ TestCase {
         tryCompare(title.ghost, "opacity", 0, 2000)
     }
 
-    // ---- A-N2: wave <-> straight crossfade.
-    function test_seekbar_wave_and_straight_crossfade() {
+    // ---- G5a-3 (replaces A-N2's wave): a band of light runs along the played part while playing,
+    // on a render-thread XAnimator; it stops while dragging and without motion.
+    function test_seekbar_sheen_runs_while_playing() {
         const seek = make(seekComponent)
-        const layer = findChild(seek, "seekWaveLayer")
-        verify(layer !== null)
-        tryCompare(layer, "opacity", 1, 2000)
-        verify(layer.visible)
+        const sweep = findChild(seek, "trackSheenSweep")
+        verify(sweep !== null)
+        tryCompare(sweep, "running", true, 2000)
+        verify(seek.sheenMoving)
         seek.dragFraction = 0.5
-        seek.dragging = true          // the played part turns straight, the wave fades out first
-        verify(layer.visible)
-        tryCompare(layer, "opacity", 0, 2000)
-        tryCompare(layer, "visible", false, 2000)
+        seek.dragging = true
+        compare(sweep.running, false)
         seek.dragging = false
-        tryCompare(layer, "opacity", 1, 2000)
+        compare(sweep.running, true)
     }
 
-    function test_seekbar_instant_without_motion() {
+    function test_seekbar_still_without_motion() {
         Theme.performanceMode = true
         const seek = make(seekComponent)
-        const layer = findChild(seek, "seekWaveLayer")
-        compare(seek.waveMoving, false)       // no motion: deliberately straight
-        tryCompare(layer, "opacity", 0, 500)
-        compare(layer.visible, false)
+        compare(findChild(seek, "trackSheenSweep").running, false)
+        compare(seek.sheenMoving, false)
     }
 
     // ---- A-N4: the seek bar dims when it is locked.
@@ -131,7 +128,7 @@ TestCase {
         seek.enabled = true
         tryCompare(track, "opacity", 1, 2000)
     }
-    function layerParentTrack(seek) { return findChild(seek, "seekWaveLayer").parent }
+    function layerParentTrack(seek) { return findChild(seek, "seekPlayed").parent }
 
     // ---- A-B1: the library bar's progress slider dims with DJ Livi, with the same lock.
     function test_bar_slider_dims_while_dj_speaks() {

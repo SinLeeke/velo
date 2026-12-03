@@ -2,6 +2,7 @@ import QtQuick
 import ".."
 import Velo.Backend as Backend
 import "../../theme"
+import "../glass"
 
 // Speaker icon (click = mute/unmute) + volume line with a vertical-bar knob (ref_01).
 // B1: `volume` is what the backend reports (it lags and echoes stale values). What the control
@@ -152,25 +153,15 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             x: track.headX
             width: track.width - x
-            height: Theme.stroke.progress
+            height: Theme.g5.track
             radius: height / 2
             color: Theme.cover.inkFaint
         }
         Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: track.headX
-            height: Theme.stroke.progress
+            height: Theme.g5.track
             radius: height / 2
-            color: root.canControl ? Theme.cover.ink : Theme.cover.inkFaint
-        }
-        // Vertical bar knob.
-        Rectangle {
-            id: knob
-            anchors.verticalCenter: parent.verticalCenter
-            x: track.headX - width / 2
-            width: Theme.stroke.progress
-            height: Theme.icon.sm
-            radius: width / 2
             color: root.canControl ? Theme.cover.ink : Theme.cover.inkFaint
         }
 
@@ -203,5 +194,15 @@ Item {
             }
         }
     }
-
+    // G5a-3: the head is the white pill thumb (with Glass a lens while dragged), outside `track`
+    // so the lens can bend it.
+    GlassThumb {
+        id: knob
+        objectName: "volumeThumb"
+        track: track
+        held: root.dragging
+        x: track.x + track.headX - width / 2
+        anchors.verticalCenter: parent.verticalCenter
+        opacity: root.canControl ? 1 : Theme.library.disabledOpacity
+    }
 }

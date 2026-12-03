@@ -465,6 +465,14 @@ Rectangle {
             else if (Backend.Player.hasSession) bar.nowPlayingRequested()
         }
     }
+    // G5a-3: Liquid Glass. Shuffle + previous and next + repeat each share one glass, the tools on
+    // the right share one (ButtonGroup: one lens, swells as a whole), play is its own lens.
+    GlassGroup { objectName: "playerBarGlassLeft"; members: [shuffleBtn, prevButton] }
+    GlassGroup { objectName: "playerBarGlassRight"; members: [nextButton, repeatBtn] }
+    GlassGroup {
+        objectName: "playerBarGlassTools"
+        members: [mixButton, lyricsButton, queueButton, devicesButton, djButton, volumeButton, moreButton]
+    }
     Column {
         id: transport
         anchors.left: barGlass.left
@@ -542,7 +550,7 @@ Rectangle {
                     }
                 }
             }
-            IconButton { text: qsTr("Anterior"); iconSource: Qt.resolvedUrl("../../icons/skip_previous.svg"); enabled: Backend.Player.canControl; onClicked: Backend.Player.previous() }
+            IconButton { id: prevButton; text: qsTr("Anterior"); iconSource: Qt.resolvedUrl("../../icons/skip_previous.svg"); enabled: Backend.Player.canControl; onClicked: Backend.Player.previous() }
             LibraryPlayButton {
                 id: playButton
                 objectName: "playerBarPlay"
@@ -552,8 +560,20 @@ Rectangle {
                 enabled: Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium
                          && !Backend.Account.audioReady && !Backend.Player.hasSession)
                 onClicked: Backend.Player.playPause()
+                scale: playLens.moves ? playLens.hostScale : pressFactor
+                GlassLens {
+                    id: playLens
+                    objectName: "playerBarPlayLens"
+                    parent: playButton.background
+                    anchors.fill: parent
+                    radius: height / 2
+                    rest: true
+                    hot: playButton.hovered && playButton.enabled
+                    down: playButton.down
+                    pressAt: Qt.point(playButton.pressX, playButton.pressY)
+                }
             }
-            IconButton { text: qsTr("Siguiente"); iconSource: Qt.resolvedUrl("../../icons/skip_next.svg"); enabled: Backend.Player.canControl; onClicked: Backend.Player.next() }
+            IconButton { id: nextButton; text: qsTr("Siguiente"); iconSource: Qt.resolvedUrl("../../icons/skip_next.svg"); enabled: Backend.Player.canControl; onClicked: Backend.Player.next() }
             IconButton {
                 id: repeatBtn
                 objectName: "playerBarRepeat"
@@ -770,7 +790,7 @@ Rectangle {
                     x: seek.leftPadding
                     y: (seek.height - height) / 2
                     width: seek.availableWidth
-                    height: Theme.stroke.progress
+                    height: Theme.g5.track
                     radius: height / 2
                     color: Theme.library.controlTrack
                     readonly property real yFactor: seekTrackScale.yScale
@@ -796,35 +816,33 @@ Rectangle {
                         opacity: seek.pointerActive && !seek.pressed ? 0.24 : 0
                         visible: opacity > 0
                     }
-                    Rectangle { width: parent.width * seek.visualPosition; height: parent.height; radius: height / 2; color: Theme.accent }
+                    // G5a-3: the played part carries a band of light while music plays (TrackSheen).
+                    Item {
+                        width: parent.width * seek.visualPosition
+                        height: parent.height
+                        Rectangle { anchors.fill: parent; radius: height / 2; color: Theme.accent }
+                        TrackSheen {
+                            objectName: "playerBarSheen"
+                            anchors.fill: parent
+                            span: seekTrackBg.width
+                            playing: Backend.Player.isPlaying && !seek.pressed
+                        }
+                    }
                 }
-                handle: Rectangle {
+                // G5a-3: a white pill thumb, always there; with Glass a lens that bends the track while dragged.
+                handle: GlassThumb {
                     id: handle
-                    x: seek.leftPadding + seek.visualPosition * (seek.availableWidth - width)
+                    objectName: "playerBarThumb"
+                    x: seek.leftPadding + seek.visualPosition * seek.availableWidth - width / 2
                     y: (seek.height - height) / 2
-                    width: Theme.space.sm
-                    height: width
-                    radius: width / 2
-                    color: Theme.accent
-                    // A-B2: the knob fades and grows in from `dotFrom` (instant in, fast out, easeOut)
-                    // with the mouse; keyboard focus shows it at once (keys are never animated).
-                    readonly property bool shown: seek.hovered || seek.pressed || seek.visualFocus
-                    readonly property bool byKeys: seek.visualFocus && !seek.hovered && !seek.pressed
-                    visible: shown || opacity > 0
-                    opacity: shown ? 1 : 0
-                    scale: shown ? 1 : Theme.feel.dotFrom
-                    Behavior on opacity {
-                        OpacityAnimator { duration: Math.max(1, handle.byKeys ? 0 : (handle.shown ? Theme.motion.instant : Theme.motion.fast)); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-                    }
-                    Behavior on scale {
-                        ScaleAnimator { duration: Math.max(1, handle.byKeys ? 0 : (handle.shown ? Theme.motion.instant : Theme.motion.fast)); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-                    }
-                    // Keyboard focus: a ring around the knob, a gap of background between them.
+                    track: seekTrackBg
+                    held: seek.pressed
+                    // Keyboard focus: a ring around the pill, a gap of background between them.
                     Rectangle {
                         anchors.centerIn: parent
                         width: parent.width + 4 * Theme.stroke.focus
-                        height: width
-                        radius: width / 2
+                        height: parent.height + 4 * Theme.stroke.focus
+                        radius: height / 2
                         visible: seek.visualFocus
                         color: Theme.library.clearPaint
                         border.width: Theme.stroke.focus
@@ -904,6 +922,7 @@ Rectangle {
             onClicked: bar.toggleLyrics()
         }
         IconButton {
+            id: queueButton
             objectName: "playerBarQueue"
             visible: actions.queueFits
             text: qsTr("Cola de reproducción"); iconSource: Qt.resolvedUrl("../../icons/queue_music.svg"); onClicked: bar.queueRequested()
@@ -911,6 +930,7 @@ Rectangle {
         // The device picker closes on any outside press: if this very press closed it, the click
         // must not reopen it (PopupPressGuard, as for the free taps).
         IconButton {
+            id: devicesButton
             objectName: "playerBarDevices"
             visible: actions.devicesFits
             text: qsTr("Conectar a un dispositivo"); iconSource: Qt.resolvedUrl("../../icons/devices.svg")

@@ -688,10 +688,6 @@ FocusScope {
                 positionMs: Player.positionMs
                 durationMs: Player.durationMs
                 playing: Player.isPlaying
-                // C5: only draw a moving wave while its existing clock runs; otherwise use a
-                // deliberate straight progress line (no extra clock for remote playback).
-                clock: Theme.v7.bands
-                clockRunning: Theme.v7.live
                 onSeekRequested: ms => Player.seek(ms)
             }
 

@@ -58,31 +58,30 @@ Item {
         // G5a-2: ambient pools of colour (Glass only): something for the glass to bend. Hues from
         // the playing cover, or the preset accent; luminance bounded (Theme.g5.ambient) so text
         // keeps >= 4.5:1. Static shapes: recoloured only when the cover or the theme changes.
-        Repeater {
-            model: Theme.glass.enabled && !Theme.glass.effectiveHighContrast ? Theme.g5.ambientSpots : []
-            delegate: Shape {
-                id: pool
-                objectName: "glassAmbientPool"
-                required property var modelData
-                readonly property color source: root.coverWashActive ? Theme.cover.base : Theme.accent
-                readonly property color tone: Theme.g5.ambient(source.hslHue + modelData.hue, source.hslSaturation)
-                readonly property real r: modelData.r * Math.max(scene.width, scene.height)
-                x: modelData.x * scene.width - r
-                y: modelData.y * scene.height - r
-                width: 2 * r
-                height: 2 * r
-                preferredRendererType: Shape.CurveRenderer
-                ShapePath {
-                    strokeWidth: -1
-                    fillGradient: RadialGradient {
-                        centerX: pool.r; centerY: pool.r; centerRadius: pool.r
-                        focalX: pool.r; focalY: pool.r
-                        GradientStop { position: 0; color: pool.tone }
-                        GradientStop { position: 1; color: Qt.rgba(pool.tone.r, pool.tone.g, pool.tone.b, 0) }
-                    }
-                    PathRectangle { width: pool.width; height: pool.height; radius: pool.r }
-                }
-            }
+        // G5a-3: each pool is an ellipse inscribed in one footprint (sidebar, player bar, page),
+        // fading to nothing at its edges: never past the floating chrome into the window margins.
+        Pool {
+            visible: root.sidebarWidth > 0
+            x: Theme.glass.chromeInset
+            y: Theme.size.titleBar + Theme.space.sm
+            width: Math.max(0, root.sidebarWidth - 2 * Theme.glass.chromeInset)
+            height: Math.max(0, root.playerY - y - Theme.space.sm)
+            hue: 0
+        }
+        Pool {
+            x: root.sidebarWidth
+            y: Theme.size.titleBar
+            width: Math.max(0, parent.width - x - Theme.glass.chromeInset)
+            height: Math.max(0, root.playerY - y)
+            hue: 0.11
+        }
+        Pool {
+            visible: root.playerHeight > 0
+            x: Theme.glass.chromeInset
+            y: root.playerY + Theme.space.xxs
+            width: Math.max(0, parent.width - 2 * Theme.glass.chromeInset)
+            height: Math.max(0, root.playerHeight - Theme.space.xxs - Theme.glass.chromeInset)
+            hue: -0.14
         }
 
         // Seamless full-window cover wash at `pageWashOpacity` (text stays >= 4.5:1 everywhere,
@@ -218,5 +217,33 @@ Item {
         target: Backend.Settings
         function onTintUiChanged() { Qt.callLater(root.requestRefresh) }
         function onCoverBlurChanged() { Qt.callLater(root.requestRefresh) }
+    }
+
+    component Pool: Item {
+        id: pool
+        objectName: "glassAmbientPool"
+        property real hue: 0
+        readonly property bool on: Theme.glass.enabled && !Theme.glass.effectiveHighContrast
+        readonly property color source: root.coverWashActive ? Theme.cover.base : Theme.accent
+        readonly property color tone: Theme.g5.ambient(source.hslHue + hue, source.hslSaturation)
+        // A circle of the footprint's height, stretched to its width: an inscribed ellipse.
+        Shape {
+            visible: pool.on && pool.visible && pool.width > 0 && pool.height > 0
+            width: pool.height
+            height: pool.height
+            preferredRendererType: Shape.CurveRenderer
+            transform: Scale { xScale: pool.width / Math.max(1, pool.height) }
+            ShapePath {
+                strokeWidth: -1
+                fillGradient: RadialGradient {
+                    centerX: pool.height / 2; centerY: pool.height / 2; centerRadius: pool.height / 2
+                    focalX: pool.height / 2; focalY: pool.height / 2
+                    GradientStop { position: 0; color: pool.tone }
+                    GradientStop { position: 0.55; color: Qt.rgba(pool.tone.r, pool.tone.g, pool.tone.b, 0.7) }
+                    GradientStop { position: 1; color: Qt.rgba(pool.tone.r, pool.tone.g, pool.tone.b, 0) }
+                }
+                PathRectangle { width: pool.height; height: pool.height }
+            }
+        }
     }
 }

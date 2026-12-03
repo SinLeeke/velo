@@ -3,6 +3,7 @@ import QtQuick.Effects
 import QtQuick.Templates as T
 import QtQuick.Controls.impl
 import "../../theme"
+import "../glass"
 
 // Play/pause on a clean round disc (cover.control) with a soft RectangularShadow and, only while
 // music plays, a faint halo ring that breathes around it. The user asked for a plain circle or a
@@ -52,9 +53,11 @@ T.AbstractButton {
     }
     // V6: the same spring as every IconButton/LibraryButton (Theme.button): down at once, back
     // with one small overshoot.
-    scale: pressed ? Theme.feel.pressScale : mouseHover.hovered && enabled ? Theme.feel.hoverLift : 1
+    // G5a-3: with Glass the lens owns hover and press (it grows instead of settling).
+    scale: playLens.moves ? playLens.hostScale
+        : pressed ? Theme.feel.pressScale : mouseHover.hovered && enabled ? Theme.feel.hoverLift : 1
     Behavior on scale {
-        enabled: control.animatable && Theme.button.springs
+        enabled: control.animatable && Theme.button.springs && !playLens.moves
         SpringAnimation {
             spring: control.pressed ? Theme.button.spring * 4 : Theme.button.spring
             damping: control.pressed ? 1 : Theme.button.damping
@@ -96,6 +99,17 @@ T.AbstractButton {
                 scale: 1 + control.kick * Theme.v6.playKick
                 radius: width / 2
                 color: control.enabled ? Theme.cover.control : Theme.cover.inkFaint
+                // G5a-3: Liquid Glass rim (bent backdrop, lit edge), swells under the pointer.
+                GlassLens {
+                    id: playLens
+                    objectName: "npPlayLens"
+                    anchors.fill: parent
+                    radius: width / 2
+                    rest: true
+                    hot: mouseHover.hovered && control.enabled
+                    down: control.pressed
+                    pressAt: Qt.point(control.pressX, control.pressY)
+                }
             }
             // Keyboard focus: a ring just outside the disc, in the cover ink (never animated).
             Rectangle {

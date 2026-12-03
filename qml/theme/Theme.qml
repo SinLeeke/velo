@@ -1495,12 +1495,6 @@ QtObject {
         // wash (worst text 4.57:1 over every hue and preset; .orquestar/tareas/G5a2-ambient-check.py).
         readonly property real ambientLum: theme.dark ? 0.013 : 0.88
         readonly property real ambientSat: theme.dark ? 0.85 : 0.70
-        // Pools: centre (x, y) and radius as a share of the window, hue offset from the source.
-        readonly property var ambientSpots: [
-            { x: 0.10, y: 0.20, r: 0.55, hue: 0 },
-            { x: 0.80, y: 0.30, r: 0.60, hue: 0.11 },
-            { x: 0.50, y: 1.05, r: 0.55, hue: -0.14 }
-        ]
         function relLum(c) {
             const f = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
             return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
@@ -1524,5 +1518,31 @@ QtObject {
         // cover bloom behind it keeps G3's tint (check_contrast.py, glass.chrome).
         readonly property real quietChrome: theme.dark ? 0.50 : 0.55
         readonly property real chromeSaturation: 1.5   // docs (Card): the face saturates 1.5x
+        // G5a-3: Liquid Glass slider (docs: Slider). A white pill at rest (restFrost 1) that clears
+        // into a lens bending the track while held (refraction 37 of 120 units, dispersion 0.12,
+        // rimIntensity 0.55, no magnification), grows, and stretches along a fast drag (motionStretch).
+        readonly property int thumbWidth: theme.px(24)
+        readonly property int thumbHeight: theme.px(14)
+        readonly property real thumbRefraction: 0.31
+        readonly property real thumbRim: 0.55
+        readonly property real thumbHeldScale: 1.55
+        readonly property real thumbStretch: 0.25      // extra width per px/ms of drag ...
+        readonly property real thumbStretchMax: 0.35   // ... capped
+        readonly property color thumbFill: "#FFFFFF"
+        readonly property color thumbEdge: theme.dark ? Qt.rgba(1, 1, 1, 0.35) : theme.controlBorder
+        // ButtonGroup: one glass behind a row of icon buttons (GlassGroup), padded around them.
+        readonly property int groupPad: theme.px(4)
+        // G5a-3: new progress / volume style, with or without Glass: a straight 4 px capsule,
+        // a white pill thumb (GlassThumb; with Glass it clears into a lens while held) and, while
+        // music plays, a band of light running along the played part (motion/TrackSheen, one
+        // render-thread XAnimator). Replaces the drifting wave (stepped on the visualizer's clock
+        // from JS, so it stuttered).
+        readonly property bool sheen: theme.motion.scale > 0 && theme.windowVisible && theme.windowFocused
+        readonly property int sheenPeriod: 2600
+        readonly property real sheenShare: 0.22     // band width, share of the track
+        readonly property int sheenMin: theme.px(48)
+        readonly property real sheenAlpha: 0.55
+        readonly property real playedDim: 0.72      // played part under the sheen (ink tracks): the band reads brighter
+        readonly property real track: 4 * theme.zoomFactor
     }
 }

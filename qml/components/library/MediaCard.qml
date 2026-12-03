@@ -147,11 +147,14 @@ T.AbstractButton {
                 pressAt: cardArt.mapFromItem(card, card.pressX, card.pressY)
             }
             // Fade + 8 px rise (opacity and Translate only), `fast`, ease-out; leaves the same way.
+            // G5a-3: anchored inside the cover, bottom LEFT (it used to drift under the title in
+            // narrow windows): it always sits on the picture whatever the card's width.
             Loader {
                 active: card.playable
-                x: parent.width - width - Theme.space.sm
-                y: parent.height - height - Theme.space.sm
-                width: Theme.library.cardPlay
+                anchors.left: parent.left
+                anchors.bottom: parent.bottom
+                anchors.margins: Theme.space.sm
+                width: Math.min(Theme.library.cardPlay, Math.max(0, parent.width - 2 * Theme.space.sm))
                 height: width
                 // G3: shared hover disc (slide + fade + spring scale; pause when this plays).
                 sourceComponent: HoverPlayButton {

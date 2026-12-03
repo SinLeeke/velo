@@ -82,16 +82,22 @@ TestCase {
     function test_ambient_pools() {
         setGlass(true)
         let lib = makeLibrary(false)
-        compare(pools(lib).length, Theme.g5.ambientSpots.length)
+        const lit = () => pools(lib).filter(p => p.on && p.visible)
+        compare(lit().length, 3)            // sidebar, page, player bar
+        // G5a-3: each pool stays inside its footprint (no tint in the window margins).
+        for (const p of lit()) {
+            verify(p.x >= 0 && p.y >= 0, "pool at " + p.x + "," + p.y)
+            verify(p.x + p.width <= lib.width + 0.5 && p.y + p.height <= lib.height + 0.5)
+        }
         // Luminance bounded: dark pools stay darker than ambientLum.
         Theme.mode = "dark"
-        for (const p of pools(lib))
+        for (const p of lit())
             verify(Theme.g5.relLum(p.tone) <= Theme.g5.ambientLum + 1e-4, "pool " + p.tone)
         Theme.mode = "light"
-        for (const p of pools(lib))
+        for (const p of lit())
             verify(Theme.g5.relLum(p.tone) >= Theme.g5.ambientLum - 1e-4, "pool " + p.tone)
         setGlass(false)
-        compare(pools(lib).length, 0)
+        compare(lit().length, 0)
     }
 
     function capture(item, name) {

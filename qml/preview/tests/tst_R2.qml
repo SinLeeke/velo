@@ -298,13 +298,13 @@ TestCase {
         Player.isPlaying = false
         compare(findChild(wave, "bandGlider").running, false)
     }
-    function test_seek_is_straight_without_visualizer_clock() {
+    // G5a-3: the light along the played part needs no visualizer clock; it stops in pause.
+    function test_seek_sheen_follows_playback() {
+        Player.isPlaying = true
         const seek = make(seekComponent)
-        compare(seek.waveMoving, false)
-        seek.clockRunning = true
-        compare(seek.waveMoving, true)
+        compare(seek.sheenMoving, true)
         Player.isPlaying = false
-        compare(seek.waveMoving, false)
+        compare(seek.sheenMoving, false)
     }
     function test_minimum_height_data() {
         return [{tag: "square", style: "normal"}, {tag: "circular", style: "circular"}]

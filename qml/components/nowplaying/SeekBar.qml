@@ -1,14 +1,12 @@
 import QtQuick
-import QtQuick.Shapes
 import "../../theme"
+import "../motion"
+import "../glass"
 
-// Elapsed · track · −remaining. The played part is a wavy line while playing (ref_05) and a
-// straight line when paused. The wave polyline is rebuilt only when the width or the progress
-// changes (positionMs arrives at <= 4 Hz and not at all in pause). While playing the wave drifts
-// (C5): one wavelength more than needed is built once and only its Translate moves, clipped to
-// the played part. It is stepped by an existing clock when there is one (`clock`, the visualizer's
-// bands at the screen's rate, while `clockRunning`). Without that clock (visualizer off, remote
-// device), or with motion off, the played part is deliberately straight. No additional clock.
+// Elapsed · track · −remaining. G5a-3 style: a straight capsule, a white pill thumb at the head
+// (GlassThumb: with Glass it clears into a lens that bends the track while dragged) and, while
+// playing, a band of light running along the played part (TrackSheen, render-thread animator;
+// still in pause, Reducir movimiento and the background). Replaces the drifting wave.
 // Click or drag to seek; Player.seek is called once, on release.
 Item {
     id: root
@@ -19,29 +17,10 @@ Item {
     property bool playing: false
     signal seekRequested(int ms)
 
-    // Any value that changes on an existing clock (NowPlaying passes Visualizer.bands), and
-    // whether that clock is ticking (Visualizer.running).
-    property var clock: null
-    property bool clockRunning: false
-    // Drift of the wave within one wavelength (px), advanced by the real time between ticks.
-    property real waveShift: 0
-    property double lastTick: 0
-    readonly property bool waveMoving: playing && !dragging && visible && clockRunning && onScreen && Theme.motion.scale > 0
     readonly property bool onScreen: Window.window !== null && Window.visibility !== Window.Minimized
                                      && Window.visibility !== Window.Hidden
-                                     && (!Theme.pauseEffectsInBackground || Window.active)
-    readonly property real waveOffset: waveShift % Theme.nowPlaying.waveLength
-    onWaveMovingChanged: lastTick = 0
-    onClockChanged: {
-        if (!waveMoving || !clockRunning) {
-            lastTick = 0
-            return
-        }
-        const now = Date.now()
-        const dt = lastTick > 0 ? Math.min(Theme.feel.waveMaxStep, (now - lastTick) / 1000) : 0
-        lastTick = now
-        waveShift = (waveShift + dt * Theme.feel.waveSpeed) % Theme.nowPlaying.waveLength
-    }
+    // The light runs along the played part while playing (TrackSheen also needs Theme.g5.sheen).
+    readonly property bool sheenMoving: playing && !dragging && onScreen && sheen.running
 
     property bool dragging: false
     property real dragFraction: 0
@@ -137,10 +116,9 @@ Item {
         anchors.leftMargin: Theme.space.md
         anchors.rightMargin: Theme.space.md
         anchors.verticalCenter: parent.verticalCenter
-        height: 2 * Theme.nowPlaying.waveAmplitude + Theme.stroke.progressWave
+        height: Theme.g5.thumbHeight
 
         readonly property real headX: Math.round(width * root.fraction)
-        readonly property bool wavy: root.waveMoving
         readonly property bool pointerActive: root.enabled && root.durationMs > 0 && (seekHover.hovered || root.dragging)
         readonly property real previewFraction: root.dragging ? root.dragFraction
             : Math.max(0, Math.min(1, seekHover.point.position.x / Math.max(1, width)))
@@ -183,7 +161,7 @@ Item {
             id: unplayedRest
             x: track.headX
             width: track.width - x
-            height: Theme.stroke.progress
+            height: Theme.g5.track
             radius: height / 2
             anchors.verticalCenter: parent.verticalCenter
             color: Theme.cover.inkFaint
@@ -194,100 +172,39 @@ Item {
             }
         }
 
-        // A-N2: straight and wavy played parts crossfade (opacity only, `fast`, easeOut) instead
-        // of swapping on pause / drag / clock loss. Both stay built while one fades out; the wave
-        // polyline is only computed while it is on screen (waveShown), so the idle cost is the same.
         // A-N4: while the bar is locked (DJ Livi speaks, nothing to seek) the track dims.
         opacity: root.enabled ? 1 : Theme.library.disabledOpacity
         Behavior on opacity {
             OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
         }
-        readonly property bool waveShown: wavy || waveLayer.opacity > 0
 
-        // Played part, paused / dragging: straight.
-        Rectangle {
-            id: straightPlayed
-            visible: !track.wavy || opacity > 0
-            opacity: track.wavy ? 0 : 1
-            Behavior on opacity {
-                OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-            }
+        // Played part: the ink a little dimmed, so the running light reads brighter over it.
+        Item {
+            id: played
+            objectName: "seekPlayed"
             width: track.headX
-            height: Theme.stroke.progress
-            radius: height / 2
+            height: Theme.g5.track
             anchors.verticalCenter: parent.verticalCenter
-            color: Theme.cover.ink
             transform: Scale {
-                origin.y: straightPlayed.height / 2
+                origin.y: played.height / 2
                 yScale: track.pointerActive ? Theme.v5.seekHoverScale : 1
                 Behavior on yScale { enabled: Theme.motion.scale > 0; NumberAnimation { duration: Math.max(1, Theme.motion.instant); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
             }
-        }
-
-        // Played part, playing: wave. The polyline spans headX + one wavelength and is clipped to
-        // [0, headX]; drifting only moves its Translate (no rebuild, no repaint of the geometry).
-        // The clip cuts the stroke flat, so two dots redraw the round caps where it is cut.
-        Item {
-            id: waveLayer
-            objectName: "seekWaveLayer"
-            anchors.fill: parent
-            visible: track.headX > 0 && (track.wavy || opacity > 0)
-            opacity: track.wavy ? 1 : 0
-            Behavior on opacity {
-                OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-            }
-            Item {
-                width: track.headX
-                height: track.height
-                clip: true
-                Shape {
-                    width: track.headX + Theme.nowPlaying.waveLength
-                    height: track.height
-                    preferredRendererType: Shape.CurveRenderer
-                    transform: Translate { x: root.waveOffset - Theme.nowPlaying.waveLength }
-                    ShapePath {
-                        strokeColor: Theme.cover.ink
-                        strokeWidth: Theme.stroke.progressWave
-                        fillColor: Theme.library.clearPaint
-                        capStyle: ShapePath.RoundCap
-                        joinStyle: ShapePath.RoundJoin
-                        PathPolyline { path: track.wave }
-                    }
-                }
-            }
-            Rectangle {   // cap at the start
-                width: Theme.stroke.progressWave
-                height: width
-                radius: width / 2
+            Rectangle {
+                anchors.fill: parent
+                radius: height / 2
                 color: Theme.cover.ink
-                x: -width / 2
-                y: track.waveY(0) - height / 2
+                opacity: sheen.running ? Theme.g5.playedDim : 1
+                Behavior on opacity { OpacityAnimator { duration: Math.max(1, Theme.motion.fast) } }
             }
-            Rectangle {   // cap at the head
-                width: Theme.stroke.progressWave
-                height: width
-                radius: width / 2
+            TrackSheen {
+                id: sheen
+                anchors.fill: parent
+                span: track.width
+                playing: root.playing && !root.dragging
                 color: Theme.cover.ink
-                x: track.headX - width / 2
-                y: track.waveY(track.headX) - height / 2
+                strength: 0.6
             }
-        }
-        // Height of the drifted wave at x (track coordinates).
-        function waveY(x) {
-            return height / 2 - Theme.nowPlaying.waveAmplitude
-                   * Math.sin(2 * Math.PI / Theme.nowPlaying.waveLength * (x - root.waveOffset))
-        }
-
-        // Rebuilt only when headX (width × progress) changes; the drift is the Translate above.
-        property var wave: {
-            if (!waveShown)
-                return []
-            const mid = height / 2, end = headX + Theme.nowPlaying.waveLength, step = 2, pts = []
-            const k = 2 * Math.PI / Theme.nowPlaying.waveLength
-            for (let x = 0; x < end; x += step)
-                pts.push(Qt.point(x, mid - Theme.nowPlaying.waveAmplitude * Math.sin(k * x)))
-            pts.push(Qt.point(end, mid - Theme.nowPlaying.waveAmplitude * Math.sin(k * end)))
-            return pts
         }
 
         MouseArea {
@@ -311,6 +228,16 @@ Item {
             }
             onCanceled: root.dragging = false
         }
+    }
+
+    // The head: a white pill (with Glass a lens while dragged). Outside `track`, so the lens can bend it.
+    GlassThumb {
+        objectName: "seekThumb"
+        track: track
+        held: root.dragging
+        x: track.x + track.headX - width / 2
+        anchors.verticalCenter: parent.verticalCenter
+        opacity: track.opacity
     }
 
     Accessible.role: Accessible.Slider

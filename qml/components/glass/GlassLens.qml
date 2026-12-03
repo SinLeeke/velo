@@ -30,12 +30,15 @@ Item {
     property bool rest: false                // shows at rest too (glass controls)
     property real radius: Math.min(width, height) / 2
     property url image: ""                   // a picture to bend; empty = the window backdrop
+    property Item texture: null              // or any texture provider (a ShaderEffectSource of a slider's track)
     property rect imageRect: Qt.rect(0, 0, width, height)   // where the picture lies, lens coordinates
     property size imageSize: Qt.size(_decode(imageRect.width), _decode(imageRect.height))   // = LibraryArtwork's: from the cache
-    property bool clearMiddle: image.toString() === ""      // true: only the rim shows the bent picture
+    property bool clearMiddle: image.toString() === "" && !texture   // true: only the rim shows the bent picture
     property bool swell: true                // false: the glass keeps its bounds (cards, covers)
     property point pressAt: Qt.point(width / 2, height / 2)   // where the press light starts (lens coordinates)
     property real refraction: Theme.g5.refraction             // rim pull at full strength, x the short side
+    property real magnify: Theme.g5.magnify                   // centre magnification at full strength
+    property real rimLight: Theme.g5.rimLight
 
     readonly property bool shows: Theme.g5.glass && visible && width > 0 && height > 0
     readonly property bool moves: shows && Theme.g5.lens
@@ -91,7 +94,7 @@ Item {
         sourceComponent: Item {
             id: glass
             readonly property alias effect: shader
-            readonly property bool clear: lens.image.toString() === ""
+            readonly property bool clear: lens.image.toString() === "" && !lens.texture
             readonly property real pad: lens.swell ? Theme.g5.maxGrow + 2 : 0
             readonly property real grow: lens.swell ? Math.min(lens.height * Theme.g5.grow, Theme.g5.maxGrow) : 0
             readonly property real side: Math.min(lens.width, lens.height)
@@ -126,7 +129,7 @@ Item {
             Image {
                 id: picture
                 visible: false
-                source: lens.image
+                source: lens.texture ? "" : lens.image
                 sourceSize: lens.imageSize
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
@@ -140,10 +143,10 @@ Item {
                 y: -glass.pad
                 width: lens.width + 2 * glass.pad
                 height: lens.height + 2 * glass.pad
-                visible: glass.clear ? glass.backdropSource !== null : picture.status === Image.Ready
+                visible: glass.clear ? glass.backdropSource !== null : lens.texture !== null || picture.status === Image.Ready
                 fragmentShader: Qt.resolvedUrl("shaders/glasslens.frag.qsb")
                 readonly property real energy: Math.max(lens.rest ? Theme.g5.restStrength : 0, lens._x)
-                property var source: glass.clear ? glass.backdropSource : picture
+                property var source: lens.texture ? lens.texture : glass.clear ? glass.backdropSource : picture
                 property size itemSize: Qt.size(width, height)
                 property size halfSize: Qt.size(lens.width / 2 + glass.grow * lens._x, lens.height / 2 + glass.grow * lens._y)
                 property rect sourceRect: glass.clear ? glass.backdropRect
@@ -152,11 +155,11 @@ Item {
                 property real radius: lens.radius * halfSize.height / Math.max(1, lens.height / 2)
                 property real refraction: lens.refraction * glass.side * energy * (1 + 0.25 * lens._p)
                 property real band: Theme.g5.band * glass.side
-                property real magnify: Theme.g5.magnify * energy * (1 + 0.5 * lens._p)
+                property real magnify: lens.magnify * energy * (1 + 0.5 * lens._p)
                 property real dispersion: Theme.g5.dispersion
                 property real fill: lens.clearMiddle ? 0 : 1
                 property real strength: Math.min(1, energy)
-                property real rimLight: Theme.g5.rimLight * Math.min(1, energy)
+                property real rimLight: lens.rimLight * Math.min(1, energy)
                 property real glow: Theme.g5.pressLight * Math.max(0, Math.min(1, lens._p))
                 property point glowAt: Qt.point(lens.pressAt.x + glass.pad, lens.pressAt.y + glass.pad)
                 property real glowRadius: Theme.g5.pressLightSize * Math.max(lens.width, lens.height)
