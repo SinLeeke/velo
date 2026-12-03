@@ -45,6 +45,16 @@ impl ConnectDevices {
                         // The answer to our own PUT flags need_full_player_state, but the state
                         // in it is the full one we just sent.
                         cluster.need_full_player_state = false;
+                        // librespot never sets playback_id; decode needs one to tell plays apart.
+                        if let Some(state) = cluster.player_state.as_mut() {
+                            if state.playback_id.is_empty() {
+                                if let Some(track) = state.track.as_ref() {
+                                    let id = if track.uid.is_empty() { &track.uri } else { &track.uid };
+                                    state.playback_id = format!("velo-{id}");
+                                }
+                            }
+                            tracing::debug!(next = state.next_tracks.len(), "cluster: own state");
+                        }
                         Ok(ClusterUpdate { cluster: Some(cluster).into(), ..Default::default() })
                     }
                 };
