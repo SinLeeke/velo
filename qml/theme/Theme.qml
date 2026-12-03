@@ -1465,13 +1465,14 @@ QtObject {
     // Qt's SpringAnimation steps every 16 ms (v += spring * diff - damping * v), so a spring of
     // angular speed w (rad/s) and damping ratio z is spring = w * w / 62.5, damping = 2 * z * w / 62.5.
     readonly property QtObject g5: QtObject {
-        // Glass on, motion allowed (not Reducir movimiento / Modo rendimiento), window in front.
-        readonly property bool lens: theme.g3.glass && theme.motion.scale > 0
+        // Glass shows (resting lenses): Glass on, not high contrast / Modo rendimiento.
+        readonly property bool glass: theme.g3.glass
+        // Lenses move (springs, swell, press): also motion allowed and the window in front.
+        readonly property bool lens: glass && theme.motion.scale > 0
             && theme.windowVisible && theme.windowFocused
-        // Rim pull at full strength, x the glass's short side. The playground's 44 (of 120 units)
-        // is 0.37, but clear glass here also sees the control's own label beneath it: past the
-        // bevel the rim would pick up bits of the label, so the pull stays about the bevel's width.
-        readonly property real refraction: 0.2
+        // Rim pull at full strength, x the glass's short side: the playground's 44 of 120 units.
+        // Clear glass bends the window backdrop (no labels in it), so the full pull is safe.
+        readonly property real refraction: 0.36
         readonly property real coverRefraction: 0.065   // a card's rim pulls 6.5 % towards the centre (docs: Card)
         readonly property real band: 0.22           // bevel where the glass bends, x the short side
         readonly property real magnify: 0.10        // centre magnification at full strength
@@ -1487,5 +1488,41 @@ QtObject {
         readonly property var hoverY: ({ spring: 2.30, damping: 0.131 })   // w 12, z 0.34 (wobbles out of phase)
         readonly property var press: ({ spring: 4.10, damping: 0.307 })    // w 16, z 0.6
         readonly property real epsilon: 0.002
+        // G5a-2: glass that shows at a glance.
+        readonly property real restStrength: 0.6    // a resting glass control shows its bent, lit rim
+        // Ambient pools of colour behind everything (GlassBackdrop): something to bend. Their
+        // luminance is bounded so every text token keeps >= 4.5:1 over them, also under the cover
+        // wash (worst text 4.57:1 over every hue and preset; .orquestar/tareas/G5a2-ambient-check.py).
+        readonly property real ambientLum: theme.dark ? 0.013 : 0.88
+        readonly property real ambientSat: theme.dark ? 0.85 : 0.70
+        // Pools: centre (x, y) and radius as a share of the window, hue offset from the source.
+        readonly property var ambientSpots: [
+            { x: 0.10, y: 0.20, r: 0.55, hue: 0 },
+            { x: 0.80, y: 0.30, r: 0.60, hue: 0.11 },
+            { x: 0.50, y: 1.05, r: 0.55, hue: -0.14 }
+        ]
+        function relLum(c) {
+            const f = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+            return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
+        }
+        // The colour of hue h (0-1), saturation at most ambientSat, whose luminance meets
+        // ambientLum (bisection on lightness).
+        function ambient(h, sat) {
+            const sa = Math.min(ambientSat, sat === undefined ? ambientSat : sat)
+            const hue = ((h % 1) + 1) % 1
+            let lo = 0, hi = 1
+            for (let i = 0; i < 14; ++i) {
+                const mid = (lo + hi) / 2
+                const ok = relLum(Qt.hsla(hue, sa, mid, 1)) <= ambientLum
+                if (ok) lo = mid
+                else hi = mid
+            }
+            return Qt.hsla(hue, sa, theme.dark ? lo : hi, 1)
+        }
+        // Library chrome (sidebar, player bar) over a quiet backdrop (no cover bloom, only bg +
+        // ambient, both bounded): far less tint, so the ambient shows through the frost. With a
+        // cover bloom behind it keeps G3's tint (check_contrast.py, glass.chrome).
+        readonly property real quietChrome: theme.dark ? 0.50 : 0.55
+        readonly property real chromeSaturation: 1.5   // docs (Card): the face saturates 1.5x
     }
 }

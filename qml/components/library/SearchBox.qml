@@ -114,6 +114,13 @@ Item {
                 edge: false
                 hot: field.hovered || field.activeFocus
             }
+            // G5a-2: Liquid Glass rim at rest; swells under the pointer (no press growth: it is a field).
+            GlassLens {
+                anchors.fill: parent
+                radius: parent.radius
+                rest: true
+                hot: field.hovered && !field.activeFocus
+            }
         }
         IconImage {
             x: Theme.searchBox.iconInset

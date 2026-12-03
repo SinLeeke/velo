@@ -38,8 +38,12 @@ Item {
     readonly property bool blurActive: visible && !solidFallback && captureTarget !== null && width > 0 && height > 0
     readonly property bool effectiveLive: blurActive && liveCapture && Theme.glass.liveBlur
     readonly property int effectiveBlurRadius: solidFallback ? 0 : tokens.blurRadius
+    // G5a-2: chrome over a quiet backdrop (no cover bloom: bg + bounded ambient) needs far less tint.
+    readonly property bool quiet: material === "chrome" && !(effectiveBackdrop && effectiveBackdrop.coverWashActive)
     readonly property color effectiveFill: !glassEnabled ? neutralColor
-        : blurActive ? tokens.tint : tokens.solidTint
+        : !blurActive ? tokens.solidTint
+        : quiet ? Qt.rgba(Theme.glass.baseTint.r, Theme.glass.baseTint.g, Theme.glass.baseTint.b, Theme.g5.quietChrome)
+        : tokens.tint
     readonly property real borderWidth: glassEnabled ? Theme.glass.borderWidth : neutralBorderWidth
     readonly property color borderColor: glassEnabled ? tokens.border : neutralBorderColor
     readonly property color highlightColor: glassEnabled ? tokens.highlight : neutralBorderColor
@@ -233,7 +237,7 @@ Item {
                 blurEnabled: true
                 blur: 1.0
                 blurMax: Math.max(10, Math.round(root.tokens.blurRadius * 0.55))
-                saturation: root.material === "chrome" ? root.tokens.saturation : Theme.glass.backdropSaturation
+                saturation: root.material === "chrome" ? Theme.g5.chromeSaturation : Theme.glass.backdropSaturation
                 contrast: root.material === "chrome" ? root.tokens.contrast : Theme.glass.backdropContrast
                 brightness: root.material === "chrome" ? root.tokens.brightness : Theme.glass.backdropBrightness
                 maskEnabled: root.radius > 0

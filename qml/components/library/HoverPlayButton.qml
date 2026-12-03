@@ -1,6 +1,7 @@
 import QtQuick
 import Velo.Backend as Backend
 import "../../theme"
+import "../glass"
 
 // G3 (C): the round accent play disc that comes in over a row's or card's art while it is
 // pointed at or keyboard-focused (`shown`): a short slide + fade and a spring scale
@@ -16,6 +17,10 @@ LibraryPlayButton {
     property string name: ""
     property bool shown: false
     property bool selfPlays: true
+    // G5a-2: with Glass the disc's rim is a Liquid Glass lens. Over a cover, give the cover and
+    // where it lies in the disc's coordinates: the rim bends the cover itself (playground pull).
+    property url lensImage: ""
+    property rect lensImageRect: Qt.rect(0, 0, width, height)
     signal playRequested()
     readonly property bool here: uri !== "" && Backend.Player.contextUri === uri
     readonly property bool pauses: here && Backend.Player.isPlaying
@@ -47,6 +52,18 @@ LibraryPlayButton {
         },
         Scale { origin.x: disc.width / 2; origin.y: disc.height / 2; xScale: disc.pop; yScale: disc.pop }
     ]
+    GlassLens {
+        parent: disc.background
+        anchors.fill: parent
+        radius: height / 2
+        rest: true
+        image: disc.lensImage
+        imageRect: disc.lensImageRect
+        clearMiddle: true
+        hot: disc.hovered && disc.enabled
+        down: disc.down
+        pressAt: Qt.point(disc.pressX, disc.pressY)
+    }
     onClicked: {
         if (pauses || here) Backend.Player.playPause()
         else if (selfPlays) Backend.Library.playContext(uri)

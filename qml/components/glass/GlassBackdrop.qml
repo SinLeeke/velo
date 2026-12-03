@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Shapes
 import Velo.Backend as Backend
 import "../../theme"
 
@@ -52,6 +53,36 @@ Item {
             width: parent.width - x
             height: parent.height
             color: Theme.bg
+        }
+
+        // G5a-2: ambient pools of colour (Glass only): something for the glass to bend. Hues from
+        // the playing cover, or the preset accent; luminance bounded (Theme.g5.ambient) so text
+        // keeps >= 4.5:1. Static shapes: recoloured only when the cover or the theme changes.
+        Repeater {
+            model: Theme.glass.enabled && !Theme.glass.effectiveHighContrast ? Theme.g5.ambientSpots : []
+            delegate: Shape {
+                id: pool
+                objectName: "glassAmbientPool"
+                required property var modelData
+                readonly property color source: root.coverWashActive ? Theme.cover.base : Theme.accent
+                readonly property color tone: Theme.g5.ambient(source.hslHue + modelData.hue, source.hslSaturation)
+                readonly property real r: modelData.r * Math.max(scene.width, scene.height)
+                x: modelData.x * scene.width - r
+                y: modelData.y * scene.height - r
+                width: 2 * r
+                height: 2 * r
+                preferredRendererType: Shape.CurveRenderer
+                ShapePath {
+                    strokeWidth: -1
+                    fillGradient: RadialGradient {
+                        centerX: pool.r; centerY: pool.r; centerRadius: pool.r
+                        focalX: pool.r; focalY: pool.r
+                        GradientStop { position: 0; color: pool.tone }
+                        GradientStop { position: 1; color: Qt.rgba(pool.tone.r, pool.tone.g, pool.tone.b, 0) }
+                    }
+                    PathRectangle { width: pool.width; height: pool.height; radius: pool.r }
+                }
+            }
         }
 
         // Seamless full-window cover wash at `pageWashOpacity` (text stays >= 4.5:1 everywhere,

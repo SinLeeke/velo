@@ -30,7 +30,9 @@ T.Button {
     // scale only.
     // Consumers may bind `scale` themselves (Inicio's quick tiles); the press then stays theirs.
     property real pressFactor: 1
-    scale: pressFactor
+    // G5a-2: with Glass the chip is a Liquid Glass lens (bent, lit rim at rest; swells under the
+    // pointer); the press grows it instead of settling it.
+    scale: chipLens.moves ? chipLens.hostScale : pressFactor
     onDownChanged: {
         release.stop()
         if (down || !Theme.button.springs) pressFactor = down ? Theme.feel.pressScale : 1
@@ -74,6 +76,15 @@ T.Button {
             hoverFrost: !chip.selected
             hot: chip.hoverShown
             down: chip.down
+        }
+        GlassLens {
+            id: chipLens
+            anchors.fill: parent
+            radius: height / 2
+            rest: true
+            hot: chip.hovered && chip.enabled
+            down: chip.down
+            pressAt: Qt.point(chip.pressX, chip.pressY)
         }
         Rectangle {   // keyboard focus ring
             anchors.fill: parent

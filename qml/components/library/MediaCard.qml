@@ -161,6 +161,9 @@ T.AbstractButton {
                     name: card.title
                     shown: card.playShown
                     selfPlays: false
+                    // G5a-2: the disc's glass rim bends the cover under it.
+                    lensImage: card.artSource
+                    lensImageRect: Qt.rect(-parent.x, -parent.y, cardArt.width, cardArt.height)
                     onPlayRequested: card.play()
                 }
             }

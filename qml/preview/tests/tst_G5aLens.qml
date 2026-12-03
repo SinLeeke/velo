@@ -5,6 +5,7 @@ import Velo.Backend as Backend
 import "../../theme"
 import "../../components/controls" as Controls
 import "../../components/library" as Lib
+import "../../components/glass" as Glass
 
 // G5a: the Liquid Glass lens (GlassLens) on its two references, VButton and MediaCard. Nothing at
 // rest; wakes under the pointer, springs, sleeps again once settled; off (and the old press back)
@@ -31,11 +32,8 @@ TestCase {
             property alias accent: accentButton
             property alias plain: plainButton
             property alias card: mediaCard
-            Image {   // the page's cover wash, as GlassBackdrop paints it
+            Glass.GlassBackdrop {   // ambient pools + shared texture the clear lenses bend
                 anchors.fill: parent
-                source: Theme.g3.glass ? test.blurArt : ""
-                fillMode: Image.PreserveAspectCrop
-                opacity: Theme.glass.pageWashOpacity
             }
             Column {
                 x: 32; y: 32
@@ -61,6 +59,7 @@ TestCase {
                 title: "Midnight City"
                 subtitle: "M83"
                 artSource: test.coverArt
+                uri: "spotify:track:g5a"   // playable: its glass play disc shows on hover
             }
         }
     }
@@ -74,6 +73,7 @@ TestCase {
         Theme.windowVisible = true
         Theme.windowFocused = true
         Theme.palette = "lavanda"
+        Backend.Player.canControl = true
     }
     function cleanup() {
         setGlass(false)
@@ -96,16 +96,23 @@ TestCase {
     }
     function lensOf(item) { return findChild(item, "glassLens") }
 
-    function test_rest_draws_nothing() {
+    // G5a-2: a glass control shows its lens at rest (bent, lit rim, static); a card's cover does not.
+    function test_rest_shows_glass_controls() {
         setGlass(true)
         const s = makeScene()
-        for (const it of [s.accent, s.plain, s.card]) {
-            const lens = lensOf(it)
-            verify(lens.allowed)
-            tryVerify(() => !lens.awake, 3000)
-            compare(findChild(it, "glassLensEffect"), null)
+        for (const b of [s.accent, s.plain]) {
+            const lens = lensOf(b)
+            tryVerify(() => lens.awake && !lens._moving(lens._hx), 3000)
+            const fx = findChild(b, "glassLensEffect")
+            tryVerify(() => fx.visible)                    // the backdrop's shared texture is there
+            compare(fx.strength, Theme.g5.restStrength)
+            verify(fx.refraction > 0 && fx.rimLight > 0)
+            compare(fx.halfSize.height, b.height / 2)      // no swell at rest
+            compare(b.scale, 1)
         }
-        compare(s.accent.scale, 1)
+        const cardLens = lensOf(s.card)
+        tryVerify(() => !cardLens.awake, 3000)
+        compare(findChild(s.card, "glassLensEffect"), null)
     }
 
     function test_hover_swells_then_sleeps() {
@@ -118,16 +125,14 @@ TestCase {
         const fx = findChild(b, "glassLensEffect")
         verify(fx)
         compare(fx.fill, 0)                        // clear glass: the button draws its own middle
+        const resting = fx.refraction
         tryVerify(() => Math.abs(b.scale - Theme.g5.hoverScale) < 0.003, 2000)
         tryVerify(() => fx.halfSize.height > b.height / 2 + 1)   // swollen past its bounds
-        // The software backend (offscreen) never takes the snapshot: the clear lens then draws nothing.
-        if (Qt.platform.pluginName !== "offscreen")
-            tryVerify(() => fx.refraction > 0)
-        else
-            compare(fx.refraction, 0)
+        verify(fx.refraction > resting)
         mouseMove(s, 4, s.height - 4)
-        tryVerify(() => !lens.awake, 3000)         // settled: unloaded, nothing redraws
+        tryVerify(() => !lens._moving(lens._hx) && !lens._moving(lens._hy), 3000)   // settled back to rest
         compare(b.scale, 1)
+        verify(lens.awake)                         // a resting glass control keeps its (static) lens
     }
 
     function test_press_grows_and_lights() {
@@ -175,12 +180,17 @@ TestCase {
         const s = makeScene()
         const b = s.plain
         const lens = lensOf(b)
-        verify(!lens.allowed)
+        verify(!lens.moves)
         mouseMove(b, b.width / 2, b.height / 2)
         mousePress(b, b.width / 2, b.height / 2)
         wait(50)
-        verify(!lens.awake)
-        compare(findChild(b, "glassLensEffect"), null)
+        // Without Glass / in Modo rendimiento: no lens. With Reducir movimiento or in the
+        // background the resting glass stays (static, like GlassSurface), but nothing swells.
+        compare(lens.awake, data.glass && data.pref !== "performanceMode")
+        if (lens.awake)
+            compare(findChild(b, "glassLensEffect").halfSize.height, b.height / 2)
+        else
+            compare(findChild(b, "glassLensEffect"), null)
         verify(b.scale < 1)                       // LibraryButton's settle, as before
         mouseRelease(b, b.width / 2, b.height / 2)
         mouseMove(s.card, s.card.width / 2, s.card.width / 3)
@@ -188,15 +198,16 @@ TestCase {
         verify(!lensOf(s.card).awake)
     }
 
-    // Window lost mid-hover: the lens drops at once.
-    function test_background_drops_the_lens() {
+    // Window lost mid-hover: the swell drops at once; the resting glass stays.
+    function test_background_drops_the_swell() {
         setGlass(true)
         const s = makeScene()
         const lens = lensOf(s.plain)
         mouseMove(s.plain, s.plain.width / 2, s.plain.height / 2)
-        tryVerify(() => lens.awake)
+        tryVerify(() => lens._hx > 0.5)
         Theme.windowFocused = false
-        verify(!lens.awake)
+        compare(lens._x, 0)
+        verify(lens.awake)
         compare(s.plain.scale, s.plain.pressFactor)
     }
 
