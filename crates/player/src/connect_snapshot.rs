@@ -260,7 +260,7 @@ pub fn decode(update: &ClusterUpdate, device_id: &str) -> Option<Snapshot> {
     if !playable(&track.uri) || state.playback_id.is_empty() || state.options.is_none() {
         return None;
     }
-    if state.next_tracks.len() > 10_000 || state.next_tracks.iter().any(|t| !playable(&t.uri)) {
+    if state.next_tracks.len() > 10_000 {
         return None;
     }
     Some(Snapshot {
@@ -270,9 +270,12 @@ pub fn decode(update: &ClusterUpdate, device_id: &str) -> Option<Snapshot> {
         shuffle: state.options.as_ref()?.shuffling_context,
         revision: state.queue_revision.clone(),
         timestamp: cluster.changed_timestamp_ms,
+        // Spotify mixes non-song entries into next_tracks (page delimiters, meta rows): skip
+        // them; rejecting the whole snapshot left the queue empty for every context.
         tracks: state
             .next_tracks
             .iter()
+            .filter(|t| playable(&t.uri))
             .map(|t| Occurrence {
                 uri: t.uri.clone(),
                 uid: t.uid.clone(),
@@ -479,6 +482,21 @@ mod tests {
             cluster: Some(c).into(),
             ..Default::default()
         }
+    }
+    #[test]
+    fn non_song_entries_are_skipped_not_fatal() {
+        let mut u = synthetic();
+        let p = u.cluster.as_mut().unwrap().player_state.as_mut().unwrap();
+        p.next_tracks.insert(
+            1,
+            ProvidedTrack {
+                uri: "spotify:delimiter".into(),
+                ..Default::default()
+            },
+        );
+        let snapshot = decode(&u, "local").expect("a delimiter must not drop the queue");
+        let uris: Vec<_> = snapshot.tracks.iter().map(|t| t.uri.as_str()).collect();
+        assert_eq!(uris, [B, B, A]);
     }
     #[test]
     fn cluster_transport_rebases_progress_and_keeps_pause_options_and_duplicates() {
