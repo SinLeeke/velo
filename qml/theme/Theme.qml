@@ -1457,4 +1457,35 @@ QtObject {
         readonly property real sleeveEdge: 0.18
         readonly property real sleevePulse: 0.32
     }
+
+    // G5a
+    // Liquid Glass lens (glass/GlassLens.qml): glass that bends what lies beneath it (or a
+    // cover), most at the rounded rim, with a rim light and a slight colour split; it swells
+    // under the pointer and grows when pressed. Optics and springs after liquid-glass (MIT).
+    // Qt's SpringAnimation steps every 16 ms (v += spring * diff - damping * v), so a spring of
+    // angular speed w (rad/s) and damping ratio z is spring = w * w / 62.5, damping = 2 * z * w / 62.5.
+    readonly property QtObject g5: QtObject {
+        // Glass on, motion allowed (not Reducir movimiento / Modo rendimiento), window in front.
+        readonly property bool lens: theme.g3.glass && theme.motion.scale > 0
+            && theme.windowVisible && theme.windowFocused
+        // Rim pull at full strength, x the glass's short side. The playground's 44 (of 120 units)
+        // is 0.37, but clear glass here also sees the control's own label beneath it: past the
+        // bevel the rim would pick up bits of the label, so the pull stays about the bevel's width.
+        readonly property real refraction: 0.2
+        readonly property real coverRefraction: 0.065   // a card's rim pulls 6.5 % towards the centre (docs: Card)
+        readonly property real band: 0.22           // bevel where the glass bends, x the short side
+        readonly property real magnify: 0.10        // centre magnification at full strength
+        readonly property real dispersion: 0.12     // colour split, share of the pull
+        readonly property real grow: 0.08           // hover swell per side, x the height ...
+        readonly property int maxGrow: theme.px(6)  // ... and never more than this
+        readonly property real hoverScale: 1.04     // the host while pointed at ...
+        readonly property real pressScale: 1.08     // ... and pressed (capped by maxGrow per side)
+        readonly property real rimLight: theme.dark ? 0.55 : 0.85
+        readonly property real pressLight: theme.dark ? 0.16 : 0.30
+        readonly property real pressLightSize: 0.9  // press light radius, x the glass's long side
+        readonly property var hoverX: ({ spring: 4.62, damping: 0.228 })   // w 17, z 0.42
+        readonly property var hoverY: ({ spring: 2.30, damping: 0.131 })   // w 12, z 0.34 (wobbles out of phase)
+        readonly property var press: ({ spring: 4.10, damping: 0.307 })    // w 16, z 0.6
+        readonly property real epsilon: 0.002
+    }
 }

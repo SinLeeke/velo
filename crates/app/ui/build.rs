@@ -5,7 +5,8 @@
 //! - Files declaring `pragma Singleton` are registered as singletons (`Theme`).
 //! - `qml/fonts` and `qml/icons` are added as resources next to the QML files, so
 //!   `Qt.resolvedUrl("../fonts/...")` and `"../../icons/x.svg"` keep working from qrc.
-//! - `.js` files and folder `qmldir` files (e.g. `theme/qmldir`) anywhere in `qml/` are added
+//! - `.js` files, compiled shaders (`.qsb`, see scripts/build_shaders.ps1) and folder `qmldir`
+//!   files (e.g. `theme/qmldir`) anywhere in `qml/` are added
 //!   too, so `import "scallop.js"` and `import "../../theme"` resolve inside qrc as on disk.
 //!
 //! Everything lands under `qrc:/qt/qml/Velo/`, mirroring the `qml/` layout
@@ -92,7 +93,7 @@ fn walk(root: &Path, dir: &Path, qml_files: &mut Vec<String>, resources: &mut Ve
             .unwrap_or_default();
         if ext == "qml" {
             qml_files.push(rel);
-        } else if ext == "js" || (name == "qmldir" && dir != root) {
+        } else if ext == "js" || ext == "qsb" || (name == "qmldir" && dir != root) {
             resources.push(rel);
         } else if let Some((_, exts)) = RESOURCE_DIRS
             .iter()

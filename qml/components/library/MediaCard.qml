@@ -4,6 +4,7 @@ import QtQuick.Templates as T
 import Velo.Backend as Backend
 import "../../theme"
 import "../flight"
+import "../glass"
 
 // Album / playlist / artist card. The art sits Theme.space.sm inside the hover surface, so
 // lists of cards are offset by -Theme.space.sm to keep the art flush with page headings.
@@ -132,6 +133,19 @@ T.AbstractButton {
             source: card.artSource
             portrait: card.portrait
             fallback: card.portrait ? Qt.resolvedUrl("../../icons/person.svg") : Qt.resolvedUrl("../../icons/library_music.svg")
+            // G5a reference: with Glass the cover sits under a Liquid Glass lens that bends its
+            // rim while pointed at and lights up around the press (under the play disc).
+            GlassLens {
+                anchors.fill: parent
+                radius: cardArt.cornerRadius
+                image: card.artSource
+                imageSize: Qt.size(cardArt.decodeSize(width), cardArt.decodeSize(height))
+                swell: false
+                refraction: Theme.g5.coverRefraction
+                hot: card.hovered && card.enabled
+                down: card.down
+                pressAt: cardArt.mapFromItem(card, card.pressX, card.pressY)
+            }
             // Fade + 8 px rise (opacity and Translate only), `fast`, ease-out; leaves the same way.
             Loader {
                 active: card.playable
