@@ -17,15 +17,20 @@ Rectangle {
     property bool lyricsAvailable: true
     property bool queueActive: false
     property bool devicesActive: false
+    // V6: «Efectos» (speed / reverb popover); hidden when the backend has no fx methods.
+    property bool fxAvailable: false
+    property bool fxActive: false
     property bool dark: true
     // True while the press being delivered only closes a popup (the host knows): the devices
     // click that starts that way must not reopen the picker it just closed.
     property bool pressBlocked: false
     readonly property alias devicesButton: devices
+    readonly property alias fxButton: fx
 
     signal devicesClicked()
     signal lyricsClicked()
     signal queueClicked()
+    signal fxClicked()
     signal themeClicked()
     signal settingsClicked()
 
@@ -49,9 +54,9 @@ Rectangle {
         activeInk: Theme.cover.toolActiveInk
     }
 
-    readonly property var actives: [devicesActive, lyricsActive && lyricsAvailable, queueActive, false, false]
-    // The capsules follow the visible buttons (the lyrics one can be hidden).
-    readonly property var slots: [devices, lyrics, queue, themeTool, settingsTool]
+    readonly property var actives: [devicesActive, lyricsActive && lyricsAvailable, queueActive, fxActive && fxAvailable, false, false]
+    // The capsules follow the visible buttons (the lyrics and effects ones can be hidden).
+    readonly property var slots: [devices, lyrics, queue, fx, themeTool, settingsTool]
     Item {
         id: marks
         anchors.fill: row
@@ -131,6 +136,18 @@ Rectangle {
             active: root.queueActive
             Accessible.checkable: true
             onClicked: root.queueClicked()
+        }
+        ToolButton {
+            id: fx
+            visible: root.fxAvailable
+            objectName: "npFxButton"
+            text: qsTr("Efectos")
+            iconSource: Qt.resolvedUrl("../../icons/graphic_eq.svg")
+            active: root.fxActive
+            Accessible.checkable: true
+            property bool armed: true
+            onPressedChanged: if (pressed) armed = !root.pressBlocked
+            onClicked: if (armed) root.fxClicked()
         }
         ToolButton {
             id: themeTool

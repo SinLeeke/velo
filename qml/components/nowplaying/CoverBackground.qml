@@ -163,7 +163,7 @@ Item {
 
     // ------------------------------------------------------------ drift («Deriva lenta»)
     readonly property bool interactionOn: visible && windowShown && Theme.interactionAllowed
-    readonly property bool ambientOn: interactionOn && playing
+    readonly property bool ambientOn: interactionOn && Theme.windowFocused && playing
     onInteractionOnChanged: if (!interactionOn && fade.running) fade.complete()
     Connections {
         target: Theme.motion
@@ -328,21 +328,7 @@ Item {
         // T1: while the art moves the lights are capped (Rust, per cover) so the text keeps 4.5:1.
         opacity: Math.min(1 - (1 - Theme.cover.blobMovingOpacity) * root.movingMix,
                           Theme.nowPlaying.blobAlpha * root.strength + Theme.nowPlaying.beatGlow * root.beat)
-        scale: (1 + Theme.nowPlaying.beatBlobScale * root.beat) * blobsBreath.breathFactor
-        QtObject {
-            id: blobsBreath
-            property real breathFactor: 1
-        }
-        SequentialAnimation {
-            running: root.driftOn && blobs.visible
-            loops: Animation.Infinite
-            NumberAnimation { target: blobsBreath; property: "breathFactor"; from: 1; to: Theme.v5.breathMaxScale; duration: root.period(Theme.v5.breathHalfMs); easing.type: Easing.InOutSine }
-            NumberAnimation { target: blobsBreath; property: "breathFactor"; from: Theme.v5.breathMaxScale; to: 1; duration: root.period(Theme.v5.breathHalfMs); easing.type: Easing.InOutSine }
-        }
-        Connections {
-            target: root
-            function onDriftOnChanged() { if (!root.driftOn) blobsBreath.breathFactor = 1 }
-        }
+        scale: 1 + Theme.nowPlaying.beatBlobScale * root.beat
         Repeater {
             model: root.blobColors.length
             delegate: Item {

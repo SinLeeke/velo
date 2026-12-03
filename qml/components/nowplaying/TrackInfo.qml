@@ -20,6 +20,8 @@ Column {
     property bool showMeta: false
     // V5: height the quality line adds when shown (spacing is 0), so NowPlaying can size without a loop.
     readonly property real metaHeight: Theme.space.xs + qualityLine.implicitHeight
+    readonly property real baseHeight: titleLine.implicitHeight + Theme.space.sm + artistRow.height
+                                       + Theme.space.xxs + albumLine.implicitHeight
     readonly property string qualityLabel: {
         const base = Player.remote && Player.deviceName !== ""
             ? Player.deviceName
@@ -108,6 +110,7 @@ Column {
     }
 
     FadeText {
+        id: titleLine
         objectName: "trackInfoTitle"
         width: root.width
         text: root.title
@@ -123,6 +126,7 @@ Column {
 
     // Artist centered on its own text; the "more" button hangs off its right edge.
     Item {
+        id: artistRow
         width: root.width
         height: Theme.size.iconButton - Theme.space.sm
         FadeText {
@@ -211,6 +215,7 @@ Column {
     Item { width: 1; height: Theme.space.xxs }
 
     FadeText {
+        id: albumLine
         objectName: "trackInfoAlbum"
         width: root.width
         text: root.album

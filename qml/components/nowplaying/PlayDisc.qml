@@ -19,12 +19,14 @@ T.AbstractButton {
     property bool playing: false
 
     readonly property real popScale: Theme.feel.discPop
-    readonly property int haloHalf: Theme.motion.haloHalf
     readonly property real haloMaxScale: Theme.feel.haloMaxScale
-    readonly property real haloPeak: Theme.feel.haloPeak
-    readonly property bool haloOn: playing && enabled && visible && Theme.effectsAllowed
+    readonly property bool haloOn: playing && enabled && visible && Theme.effectsAllowed && Theme.windowFocused
         && Theme.motion.scale > 0 && Window.window !== null && Window.window.visible
         && Window.window.visibility !== Window.Minimized
+    // V6: with the visualizer's bands flowing (Theme.v6.live) the disc thumps on the beat and
+    // its ring follows the kick instead of the timed breath (same ring look, the music's clock).
+    readonly property bool beatOn: haloOn && Theme.v6.live
+    readonly property real kick: beatOn ? Theme.v6.kick : 0
     readonly property bool animatable: visible && Window.window !== null && Window.window.visible
         && Window.window.visibility !== Window.Minimized && Window.window.visibility !== Window.Hidden
 
@@ -48,50 +50,31 @@ T.AbstractButton {
         id: mouseHover
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
     }
+    // V6: the same spring as every IconButton/LibraryButton (Theme.button): down at once, back
+    // with one small overshoot.
     scale: pressed ? Theme.feel.pressScale : mouseHover.hovered && enabled ? Theme.feel.hoverLift : 1
     Behavior on scale {
-        enabled: control.animatable
-        ScaleAnimator {
-            duration: Math.max(1, control.pressed ? Theme.motion.instant : Theme.motion.fast)
-            easing.type: Easing.Bezier
-            easing.bezierCurve: Theme.motion.easeOut
+        enabled: control.animatable && Theme.button.springs
+        SpringAnimation {
+            spring: control.pressed ? Theme.button.spring * 4 : Theme.button.spring
+            damping: control.pressed ? 1 : Theme.button.damping
+            epsilon: Theme.button.epsilon
         }
     }
 
     onPlayingChanged: if (playing && animatable && Theme.motion.scale > 0) facePop.restart()
 
     background: Item {
-        // Halo: a ring that breathes (scale + opacity, looping) only while music plays. Its own
-        // wrapper fades out when the breath stops, so it never freezes half-way on screen.
-        Item {
-            id: halo
+        Rectangle {
+            objectName: "playBeatRing"
             anchors.fill: parent
-            opacity: control.haloOn ? 1 : 0
-            visible: opacity > 0
-            Behavior on opacity {
-                OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-            }
-            Rectangle {
-                id: ring
-                anchors.fill: parent
-                radius: width / 2
-                color: Theme.library.clearPaint
-                border.width: Theme.stroke.focus
-                border.color: Theme.cover.control
-                opacity: 0
-                SequentialAnimation {
-                    running: control.haloOn
-                    loops: Animation.Infinite
-                    ParallelAnimation {
-                        ScaleAnimator { target: ring; from: 1; to: control.haloMaxScale; duration: control.haloHalf; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
-                        OpacityAnimator { target: ring; from: 0; to: control.haloPeak; duration: control.haloHalf; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
-                    }
-                    ParallelAnimation {
-                        ScaleAnimator { target: ring; from: control.haloMaxScale; to: 1; duration: control.haloHalf; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
-                        OpacityAnimator { target: ring; from: control.haloPeak; to: 0; duration: control.haloHalf; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
-                    }
-                }
-            }
+            visible: control.beatOn
+            radius: width / 2
+            color: Theme.library.clearPaint
+            border.width: Theme.stroke.focus
+            border.color: Theme.cover.control
+            opacity: control.kick * Theme.v6.playRingPeak
+            scale: 1 + control.kick * (control.haloMaxScale - 1)
         }
 
         // The face (disc + shadow + glyphs) owns the pop; the control itself owns press/hover.
@@ -110,6 +93,7 @@ T.AbstractButton {
             Rectangle {
                 id: disc
                 anchors.fill: parent
+                scale: 1 + control.kick * Theme.v6.playKick
                 radius: width / 2
                 color: control.enabled ? Theme.cover.control : Theme.cover.inkFaint
             }

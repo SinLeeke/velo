@@ -4,6 +4,7 @@ import QtQuick.Effects
 import QtQuick.Templates as T
 import Velo.Backend
 import "../../theme"
+import "../motion"
 import "../motion/morph.js" as Morph
 
 // Cover art in two modes:
@@ -46,6 +47,11 @@ Item {
     property bool playing: Player.isPlaying
     property bool retainEmpty: true
     property real ringReveal: 1          // S1-NP entrance of the circular visualizer
+    // V6: the art breathes with the bass and a halo in its own colour glows under it (Theme.v6;
+    // still when the music, the window or the motion settings say so). The host turns it off
+    // while the cover flies.
+    property bool reactive: true
+    readonly property real beat: reactive && Theme.v6.live ? Theme.v6.bass : 0
     // A face shows a decoded image (false while the first image loads, or with no image).
     readonly property bool hasArt: front.status === Image.Ready
     signal artClicked()
@@ -149,6 +155,17 @@ Item {
         blur: e.blur
         spread: e.spread
         color: Qt.rgba(0, 0, 0, e.alpha)
+    }
+
+    BeatGlow {
+        objectName: "npCoverGlow"
+        anchors.fill: art
+        visible: root.reactive && root.hasArt
+        radius: art.cornerRadius
+        transform: Translate {
+            x: root.aimX * Theme.v5.parallaxArt
+            y: root.aimY * Theme.v5.parallaxArt
+        }
     }
 
     // ------------------------------------------------------------ faces (A/B crossfade)
@@ -279,7 +296,7 @@ Item {
         anchors.centerIn: parent
         width: root.artSize
         height: root.artSize
-        scale: root.lift
+        scale: root.lift * (1 + Theme.v6.coverBreath * root.beat)
         // Perspective tilt + subtle pointer parallax: transform only, no offscreen layer.
         transform: [
             Matrix4x4 { matrix: root.tiltMatrix },

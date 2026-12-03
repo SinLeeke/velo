@@ -9,6 +9,8 @@ import "../components"
 import "../components/nowplaying"
 import "../components/library"
 import "../components/devices"
+import "../components/fx"
+import "../components/glass"
 import "../nav"
 import "../components/motion/morph.js" as Morph
 
@@ -233,7 +235,7 @@ FocusScope {
     readonly property bool nextUpWanted: !idle && nextTrackTitle !== "" && !Player.djSpeaking
     // V5: trackInfo's meta line follows `compact`, so its height is taken out here; measuring it
     // made compact flip-flop forever (hang with a non-empty queue).
-    readonly property real baseControlsHeight: trackInfo.implicitHeight - (trackInfo.showMeta ? trackInfo.metaHeight : 0)
+    readonly property real baseControlsHeight: trackInfo.baseHeight
                                                + seekBar.implicitHeight + transport.implicitHeight + volumeSlider.implicitHeight
     readonly property real roomyExtras: trackInfo.metaHeight + (nextUpWanted ? Theme.v5.nextUpHeight + Theme.space.md : 0)
     readonly property bool compact: columnRoom < baseControlsHeight + gaps(false) + Theme.size.coverMin * slotRatio
@@ -267,6 +269,14 @@ FocusScope {
     }
     Binding { target: Theme; property: "drift"; value: Settings.drift; restoreMode: Binding.RestoreNone }
 
+    Loader {
+        id: glassRoom
+        anchors.fill: parent
+        active: Theme.glass.enabled
+        opacity: root.enterStep(Theme.motion.npWinBackdrop, Theme.motion.easeInOut)
+        sourceComponent: GlassBackdrop {}
+    }
+
     // S1-NP: the blurred room blooms in (opacity + scale 1.15 → 1) over the sinking library.
     CoverBackground {
         objectName: "npBackground"
@@ -274,18 +284,13 @@ FocusScope {
         anchors.fill: parent
         source: Player.blurUrl
         speed: Settings.hypnoticSpeed
-        // The bass (first bands), at the volume the user hears; only while the visualizer runs.
-        pulse: {
-            const b = Visualizer.bands
-            if (Theme.reduceMotion || !Visualizer.running || !b || b.length < 4)
-                return 0
-            return (Math.max(0, b[0]) + Math.max(0, b[1]) + Math.max(0, b[2]) + Math.max(0, b[3])) / 4 * root.vizGain
-        }
+        pulse: visible ? Theme.v6.bass : 0
         intensity: Settings.hypnoticIntensity
         blurOn: Settings.coverBlur
         playing: Player.isPlaying
         retainEmpty: Player.hasSession
         opacity: root.enterStep(Theme.motion.npWinBackdrop, Theme.motion.easeInOut)
+                 * (Theme.glass.canBlur ? Theme.v6.npGlassVeil : 1)
         scale: Morph.mix(Theme.motion.npBloom, 1, root.enterStep(Theme.motion.npWinBackdrop, Theme.motion.npEase))
     }
 
@@ -406,6 +411,9 @@ FocusScope {
         lyricsAvailable: root.lyricsReliable
         queueActive: root.queueOpen
         devicesActive: devicePicker.opened
+        fxAvailable: !root.idle && fxCard.supported
+        fxActive: fxPopup.opened
+        onFxClicked: fxPopup.opened ? fxPopup.close() : fxPopup.open()
         dark: Theme.dark
         onDevicesClicked: devicePicker.opened ? devicePicker.close() : devicePicker.open()
         onLyricsClicked: {
@@ -436,6 +444,28 @@ FocusScope {
     }
 
     // ------------------------------------------------------------ left column
+    T.Popup {
+        id: fxPopup
+        objectName: "npFxPopup"
+        width: Math.min(Theme.v6.fxPopupWidth, root.width - 2 * Theme.space.lg)
+        height: contentItem.implicitHeight + topPadding + bottomPadding
+        x: Math.max(Theme.space.lg, Math.min(root.width - width - Theme.space.lg,
+                    toolPill.x + toolPill.fxButton.x + toolPill.fxButton.width - width))
+        y: toolPill.y + toolPill.height + Theme.space.sm
+        padding: Theme.v6.fxPad
+        focus: true
+        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
+        onAboutToHide: root.notePopupClose()
+        background: GlassSurface {
+            material: "thick"
+            backdrop: glassRoom.item
+            neutralColor: Theme.surface2
+            neutralBorderWidth: Theme.stroke.hairline
+            neutralShadow: true
+        }
+        contentItem: FxCard { id: fxCard }
+    }
+
     // Lyrics toggle: the column is re-centred at once (layout) and a Translate that starts at the
     // old centre glides it to the new one (transform only). Retargets from where it is.
     // The binding settles once while the view is being built: only a real toggle slides.
@@ -511,6 +541,7 @@ FocusScope {
                 circular: root.circular
                 frame: root.coverReactive && !root.circular
                 tiltEnabled: !root.morphing
+                reactive: !root.morphing && !root.idle
                 ringReveal: root.enterStep(Theme.motion.npWinRing, Theme.motion.npEase)
                 // v0.9.2: a click on the art toggles circle ↔ square.
                 artName: root.circular ? qsTr("Carátula: cambiar a cuadrada")
@@ -634,7 +665,8 @@ FocusScope {
                 id: trackInfo
                 visible: !root.idle
                 showMeta: root.roomy
-                width: parent.width
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: leftArea.width - 2 * Theme.space.gutter
                 opacity: root.riseIn(0)
                 transform: Translate { y: (1 - root.riseIn(0)) * Theme.motion.npControlsRise }
                 title: Player.title
@@ -709,7 +741,10 @@ FocusScope {
                 objectName: "npNextUp"
                 visible: root.roomy && root.nextUpWanted
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: Math.min(parent.width, nextUpRow.implicitWidth + 2 * Theme.space.lg)
+                leftPadding: Theme.space.lg
+                rightPadding: Theme.space.lg
+                width: Math.min(parent.width, nextUpLabel.implicitWidth + Theme.icon.sm + Theme.space.xs
+                                + leftPadding + rightPadding)
                 height: Theme.v5.nextUpHeight
                 hoverEnabled: true
                 focusPolicy: Qt.TabFocus
@@ -734,8 +769,6 @@ FocusScope {
                     border.color: Theme.cover.ink
                 }
                 contentItem: Row {
-                    id: nextUpRow
-                    anchors.centerIn: parent
                     spacing: Theme.space.xs
                     IconImage {
                         anchors.verticalCenter: parent.verticalCenter
@@ -744,8 +777,9 @@ FocusScope {
                         color: Theme.coverInkSecondary
                     }
                     Text {
+                        id: nextUpLabel
                         anchors.verticalCenter: parent.verticalCenter
-                        width: Math.min(implicitWidth, nextUpPill.width - Theme.icon.sm - 2 * Theme.space.lg - Theme.space.xs)
+                        width: Math.max(0, nextUpPill.availableWidth - Theme.icon.sm - Theme.space.xs)
                         text: root.nextTrackArtist !== ""
                               ? qsTr("Siguiente · %1 — %2").arg(root.nextTrackTitle).arg(root.nextTrackArtist)
                               : qsTr("Siguiente · %1").arg(root.nextTrackTitle)
@@ -766,7 +800,7 @@ FocusScope {
     RectangularShadow {
         objectName: "npLyricsScrim"
         readonly property real pad: Theme.nowPlaying.scrimBlur / 2
-        visible: rightStage.visible && Theme.cover.scrimOpacity > 0 && root.scrimShown > 0
+        visible: !Theme.glass.enabled && rightStage.visible && Theme.cover.scrimOpacity > 0 && root.scrimShown > 0
         x: rightStage.x - pad
         y: rightStage.y - pad
         width: rightStage.width + 2 * pad
@@ -812,9 +846,27 @@ FocusScope {
             }
         }
 
+        Loader {
+            anchors.fill: parent
+            anchors.margins: -Theme.space.sm
+            active: Theme.glass.enabled && rightStage.visible
+            sourceComponent: GlassSurface {
+                material: "regular"
+                backdrop: glassRoom.item
+                Rectangle {
+                    anchors.fill: parent
+                    anchors.margins: Theme.glass.borderWidth
+                    radius: parent.radius
+                    color: Theme.cover.veil
+                    opacity: Theme.v6.npGlassVeil
+                }
+            }
+        }
+
         StageTabs {
             id: stageTabs
-            x: Theme.space.sm
+            x: Theme.glass.enabled ? Theme.space.lg : Theme.space.sm
+            y: Theme.glass.enabled ? Theme.space.md : 0
             width: Math.min(parent.width - 2 * Theme.space.sm, Theme.v5.tabBarWidth)
             currentTab: root.effectiveRightTab
             lyricsAvailable: root.lyricsReliable
@@ -827,6 +879,8 @@ FocusScope {
             id: stageViewport
             anchors.left: parent.left
             anchors.right: parent.right
+            anchors.leftMargin: Theme.glass.enabled ? Theme.space.md : 0
+            anchors.rightMargin: anchors.leftMargin
             anchors.top: stageTabs.bottom
             anchors.topMargin: Theme.space.md
             anchors.bottom: parent.bottom

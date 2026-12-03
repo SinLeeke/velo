@@ -62,6 +62,15 @@ QtObject {
     property string contextTitle: ""
     readonly property bool mixAvailable: !remote && Settings.gapless && !djActive
     property var transitionEdits: ({})
+    // V6 «Efectos» (contract: .orquestar/tareas/V6.md). fxSpeed 0.7–1.25 (1 = normal; below 1 is
+    // "slowed": pitch and tempo drop together like a vinyl), fxReverb 0–1. fxAvailable is false
+    // with Connect on another device or without Velo's own engine (the UI greys the card out).
+    property real fxSpeed: 1.0
+    property real fxReverb: 0.0
+    readonly property bool fxAvailable: hasSession && Account.audioReady && !remote && !djSpeaking
+    function setFxSpeed(v) { if (fxAvailable && Number.isFinite(v)) fxSpeed = Math.max(0.7, Math.min(1.25, v)) }
+    function setFxReverb(v) { if (fxAvailable && Number.isFinite(v)) fxReverb = Math.max(0, Math.min(1, v)) }
+    function resetFx() { fxSpeed = 1.0; fxReverb = 0.0 }
 
     // E5b: DJ Livi in Velo (contract: docs/CONTRATO.md). While Livi speaks the real backend
     // sets title/artist ("DJ Livi") and the cover to Livi's logo; the mock imitates it.

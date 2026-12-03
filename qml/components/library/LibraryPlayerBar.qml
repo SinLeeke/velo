@@ -430,6 +430,16 @@ Rectangle {
                     xScale: 1
                     yScale: 1
                 }
+                // V6: halo in the cover's colour that breathes with the bass (Theme.v6; still
+                // while paused, in Modo rendimiento, with Reducir movimiento or in the background).
+                BeatGlow {
+                    objectName: "playerBarCoverGlow"
+                    anchors.fill: parent
+                    visible: Backend.Player.hasSession
+                    radius: Theme.radius.md
+                    blur: Theme.v6.glowBlurTile
+                    rest: 0
+                }
                 Rectangle {
                     id: landingWave
                     objectName: "playerBarLandingWave"

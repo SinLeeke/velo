@@ -7,6 +7,9 @@ import "../../theme"
 import "../../nav"
 import ".."
 import "../nowplaying"
+import "../fx"
+import "../glass"
+import "../motion"
 import "creditsMemo.js" as CreditsMemo
 
 // T5: «Reproduciendo» side panel of the library (as in Spotify's right column): the album (the
@@ -223,6 +226,14 @@ Item {
                         target: coverSlot.back
                         function onStatusChanged() { coverSlot.showCover() }
                     }
+                    BeatGlow {
+                        objectName: "sidePanelCoverGlow"
+                        anchors.fill: parent
+                        visible: Backend.Player.hasSession
+                        radius: Theme.radius.md
+                        blur: Theme.v6.glowBlurPanel
+                        rest: 0
+                    }
                     LibraryArtwork { id: artA; anchors.fill: parent }
                     LibraryArtwork { id: artB; anchors.fill: parent; opacity: 0 }
                     ParallelAnimation {
@@ -281,6 +292,24 @@ Item {
                             target: Backend.Actions
                             function onSavedChanged(uri, saved) { if (saved && uri === root.trackUri) heart.pop() }
                         }
+                    }
+                }
+
+                // ------------------------------------------------ V6: «Efectos» (speed / reverb)
+                GlassSurface {
+                    id: fxPanel
+                    objectName: "sidePanelFx"
+                    visible: fxCard.supported
+                    width: parent.width
+                    height: visible ? fxCard.implicitHeight + 2 * Theme.v6.fxPad : 0
+                    radius: Theme.radius.lg
+                    neutralColor: Theme.surface2
+                    shadowEnabled: false
+                    FxCard {
+                        id: fxCard
+                        x: Theme.v6.fxPad
+                        y: Theme.v6.fxPad
+                        width: parent.width - 2 * Theme.v6.fxPad
                     }
                 }
 

@@ -1324,4 +1324,79 @@ QtObject {
         readonly property int cascadeLimit: 6
         readonly property int cascadeRise: theme.px(6)
     }
+
+    // V6
+    // Rust only publishes changed bands. One shared frame clock lets the last hit decay
+    // even when silence produces no more notifications. It sleeps once the envelope settles.
+    readonly property QtObject v6: QtObject {
+        id: v6
+        readonly property bool live: theme.windowFocused && theme.effectsAllowed
+            && !theme.reduceMotion && !theme.performanceMode && Backend.Player.isPlaying
+            && Backend.Visualizer.running
+        property real bass: 0          // 0..1 low-band energy at the heard volume (fast attack, slow release)
+        property real kick: 0          // 0..1 bass above its own running average: the beat
+        property real _avg: 0
+        readonly property real energy: {
+            const b = live ? Backend.Visualizer.bands : null
+            if (!b || b.length < 4) {
+                return 0
+            }
+            const vol = Math.max(0, Math.min(100, Backend.Player.volume)) / 100
+            const low = (b[0] + b[1] + b[2] + b[3]) / 4
+            return Math.max(0, Math.min(1, low * Math.pow(vol, theme.vizStyle.volumeCurve)))
+        }
+        onLiveChanged: if (!live) { bass = 0; kick = 0; _avg = 0 }
+        function approach(value, target, dt, tau) {
+            const delta = (value - target) * Math.exp(-dt / tau)
+            return Math.abs(delta) < 0.001 ? target : target + delta
+        }
+        readonly property FrameAnimation clock: FrameAnimation {
+            running: v6.live && (v6.bass !== v6.energy || v6._avg !== v6.energy || v6.kick > 0)
+            onTriggered: {
+                const dt = Math.min(0.1, frameTime)
+                const raw = v6.energy
+                v6.bass = v6.approach(v6.bass, raw, dt, raw > v6.bass ? v6.attackTau : v6.releaseTau)
+                v6._avg = v6.approach(v6._avg, raw, dt, v6.averageTau)
+                const onset = Math.min(1, Math.max(0, raw - v6._avg) * v6.kickGain)
+                v6.kick = Math.max(onset, v6.approach(v6.kick, 0, dt, v6.kickTau))
+            }
+        }
+        // Envelope (seconds).
+        readonly property real attackTau: 0.035
+        readonly property real releaseTau: 0.22
+        readonly property real averageTau: 0.6
+        readonly property real kickTau: 0.14
+        readonly property real kickGain: 3.2
+
+        // Cover halo (motion/BeatGlow): a soft shadow in the cover's own colour that breathes
+        // with the bass. Opacity + scale only (one SDF quad, fixed blur).
+        readonly property color glowColor: theme.dark ? theme.cover.glow : theme.cover.base
+        readonly property real glowRest: theme.dark ? 0.22 : 0.16      // alpha while still (music paused, motion off)
+        readonly property real glowPeak: theme.dark ? 0.62 : 0.42      // alpha at full bass
+        readonly property real glowBreath: 0.05                         // extra scale at full bass
+        readonly property int glowBlurNp: theme.px(72)                  // Now Playing cover
+        readonly property int glowBlurTile: theme.px(14)                // player bar tile
+        readonly property int glowBlurPanel: theme.px(24)               // side panel cover
+        readonly property real coverBreath: 0.012                       // the art itself swells this much
+        readonly property real playKick: 0.045                          // play disc grows this much on a beat
+        readonly property real playRingPeak: 0.42                       // beat ring alpha
+
+        // «Efectos» (components/fx/FxCard). Contract fx*: speed 0.7–1.25 (1 normal), reverb 0–1.
+        readonly property real fxSpeedMin: 0.7
+        readonly property real fxSpeedMax: 1.25
+        readonly property real fxSpeedStep: 0.01
+        readonly property real fxReverbStep: 0.01
+        readonly property real fxMatch: 0.005                           // preset counts as chosen within this
+        readonly property var fxPresets: [
+            { key: "normal", speed: 1.0, reverb: 0.0 },
+            { key: "slowed", speed: 0.85, reverb: 0.0 },
+            { key: "slowedReverb", speed: 0.8, reverb: 0.45 },
+            { key: "nightcore", speed: 1.15, reverb: 0.0 }
+        ]
+        readonly property int fxPopupWidth: theme.px(340)
+        readonly property int fxPad: theme.space.lg
+        // Now Playing with Glass: the cover veil washed over the frosted plate (keeps the
+        // cover's hue; it only moves the plate toward the veil Rust measured the ink against).
+        readonly property real npGlassVeil: 0.55
+    }
 }
