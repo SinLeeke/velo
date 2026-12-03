@@ -4,7 +4,6 @@ import QtQuick.Effects
 import QtQuick.Templates as T
 import Velo.Backend
 import "../../theme"
-import "../motion"
 import "../motion/morph.js" as Morph
 
 // Cover art in two modes:
@@ -14,11 +13,8 @@ import "../motion/morph.js" as Morph
 // The art is painted by a Shape whose ShapePath.fillItem samples the Image texture (Qt 6.8+),
 // so the clipping costs no shader or layer: the circle is the same PathRectangle as the square
 // with its radius at half the side (PathRectangle clamps it), so both modes share one path.
-// The whole item is the slot; in circular mode `ringSlot` (the full slot) is left free for the
-// circular visualizer (VisualizerRing, loaded by NowPlaying) and the circle sits centered inside
-// it; the ring's inner radius is artSize / 2, the circle's own radius.
-// v0.9.2: `frame` (square mode with a visualizer): the art shrinks to squareArtRatio of the slot
-// and `ringSlot` stays free for the square reactive frame around it (VisualizerRing, square).
+// The larger layout slot leaves room for hover tilt. The reactive rim sits directly on the art
+// in both shapes so it follows that tilt and the cover flight.
 // T4: the art itself is a button (`artButton`, round in circular mode): a click, Enter or Space
 // emits artClicked() (v0.9.2: NowPlaying toggles circle ↔ square). Clicks on the slot around the
 // art fall through to whatever is behind.
@@ -47,9 +43,7 @@ Item {
     property bool playing: Player.isPlaying
     property bool retainEmpty: true
     property real ringReveal: 1          // S1-NP entrance of the circular visualizer
-    // V6: the art breathes with the bass and a halo in its own colour glows under it (Theme.v6;
-    // still when the music, the window or the motion settings say so). The host turns it off
-    // while the cover flies.
+    // The sleeve and its rim share the bass envelope. Both rest during the flight.
     property bool reactive: true
     readonly property real beat: reactive && Theme.v6.live ? Theme.v6.bass : 0
     // A face shows a decoded image (false while the first image loads, or with no image).
@@ -68,21 +62,6 @@ Item {
                                                                : frame ? Theme.nowPlaying.squareArtRatio : 1)
     readonly property real artCorner: art.cornerRadius
 
-    // Visualizer ring/blob (circle) or reactive frame (square) goes here, behind the art.
-    Item {
-        id: ring
-        objectName: "vizRingSlot"
-        anchors.fill: parent
-        visible: (root.circular || root.frame) && opacity > 0
-        opacity: root.ringReveal
-        scale: Morph.mix(Theme.motion.npRingFrom, 1, root.ringReveal)
-        // The square frame does not turn: the art it hugs never does.
-        rotation: root.circular ? (1 - root.ringReveal) * Theme.motion.npRingTurn : 0
-        transform: Translate {
-            x: root.aimX * Theme.v5.parallaxRing
-            y: root.aimY * Theme.v5.parallaxRing
-        }
-    }
 
     // ------------------------------------------------------------ tilt
     readonly property bool interactionOn: visible && root.Window.window !== null && Theme.interactionAllowed
@@ -155,17 +134,6 @@ Item {
         blur: e.blur
         spread: e.spread
         color: Qt.rgba(0, 0, 0, e.alpha)
-    }
-
-    BeatGlow {
-        objectName: "npCoverGlow"
-        anchors.fill: art
-        visible: root.reactive && root.hasArt
-        radius: art.cornerRadius
-        transform: Translate {
-            x: root.aimX * Theme.v5.parallaxArt
-            y: root.aimY * Theme.v5.parallaxArt
-        }
     }
 
     // ------------------------------------------------------------ faces (A/B crossfade)
@@ -323,6 +291,16 @@ Item {
 
         Face { id: faceA }
         Face { id: faceB; opacity: 0 }
+
+        // The reactive rim tilts with the sleeve, inside its silhouette.
+        Item {
+            id: ring
+            objectName: "vizRingSlot"
+            anchors.fill: parent
+            z: 3
+            visible: root.hasArt && (root.circular || root.frame)
+            opacity: root.ringReveal
+        }
 
         // Specular glare shifts opposite the tilt so light glides across the sleeve on hover.
         Shape {

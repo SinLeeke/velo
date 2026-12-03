@@ -21,7 +21,7 @@ Rectangle {
     implicitWidth: Theme.v5.tabBarWidth
     implicitHeight: Theme.v5.tabBarHeight
     radius: height / 2
-    color: Theme.cover.pill
+    color: "transparent"
     Accessible.role: Accessible.PageTabList
     Accessible.name: qsTr("Vista lateral de Reproduciendo")
 
@@ -36,12 +36,12 @@ Rectangle {
     Rectangle {
         id: indicator
         objectName: "npTabIndicator"
-        x: bar.pad
-        y: bar.pad
-        width: bar.slotWidth
-        height: bar.height - 2 * bar.pad
+        x: bar.pad + Theme.space.md
+        anchors.bottom: parent.bottom
+        width: bar.slotWidth - 2 * Theme.space.md
+        height: Theme.stroke.focus
         radius: height / 2
-        color: Theme.cover.toolActive
+        color: Theme.cover.ink
         readonly property real targetX: bar.currentTab === "queue" ? bar.slotWidth : 0
         transform: Translate {
             id: indicatorShift
@@ -96,7 +96,7 @@ Rectangle {
         contentItem: Text {
             text: tabBtn.text
             color: !tabBtn.enabled ? Theme.cover.inkFaint
-                 : tabBtn.selectedTab ? Theme.cover.toolActiveInk : Theme.cover.ink
+                 : tabBtn.selectedTab ? Theme.cover.ink : Theme.coverInkSecondary
             font.family: Theme.family
             font.pixelSize: Theme.type.body
             font.weight: tabBtn.selectedTab ? Theme.type.bold : Theme.type.semibold

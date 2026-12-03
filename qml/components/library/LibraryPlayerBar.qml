@@ -72,7 +72,6 @@ Rectangle {
     onNowPlayingVisibleChanged: Qt.callLater(reportSurfaces)
     // Modo rendimiento keeps the visualizer only with «Mantener el visualizador» (G5).
     readonly property bool vizAllowed: !Theme.performanceMode || Backend.Settings.performanceKeepVisualizer
-    readonly property real vizOpacity: Theme.playerViz.opacity
     TapHandler {
         acceptedButtons: Qt.RightButton
         onTapped: point => vizMenu.popup(bar, point.position.x, point.position.y)
@@ -138,41 +137,23 @@ Rectangle {
     Loader {
         id: vizLoader
         objectName: "playerBarViz"
-        anchors.left: barGlass.left
-        anchors.right: barGlass.right
-        anchors.bottom: barGlass.bottom
-        anchors.leftMargin: Theme.glass.enabled ? Theme.space.md : 0
-        anchors.rightMargin: Theme.glass.enabled ? Theme.space.md : 0
-        height: barGlass.height - Theme.stroke.hairline
-        // G4: the drawing stays inside the bar (VisualizerBand bends its crests under the top
-        // edge); the clip is a cheap scissor that also guarantees it for any overshoot.
-        clip: true
-        active: bar.visible && bar.vizMode !== "off" && bar.vizAllowed
+        // The spectrum rises from the seek rail, inside the transport's own gutter.
+        parent: seek
+        z: -2
+        x: seek.leftPadding + Theme.space.xxs
+        width: Math.max(0, seek.availableWidth - 2 * Theme.space.xxs)
+        height: Theme.space.md
+        y: (seek.height - Theme.stroke.progress) / 2 - height
+        active: bar.visible && bar.vizMode !== "off" && bar.vizAllowed && Backend.Visualizer.running
+        Accessible.ignored: true
         sourceComponent: VisualizerBand {
-            id: band
-            readonly property real gap: Theme.space.xs
             shape: bar.vizMode === "wave" ? "wave" : "bars"
-            bands: Backend.Visualizer.bands
-            color: Backend.Player.hasSession ? Theme.coverVizColor : Theme.accent
-            barCount: Math.max(0, Math.floor(width / (barWidth + gap)))
-            outline: true
-            // S1: appears when cycled (or when its sound starts): fades in to its low resting
-            // opacity while it grows from its baseline (Scale, base, easeOut); a pause fades it
-            // out (fast) and leaves it still. Only opacity/transform, one-shot animations.
-            property bool shown: false
-            opacity: shown && Backend.Visualizer.running ? bar.vizOpacity : 0
-            Behavior on opacity {
-                OpacityAnimator { duration: Math.max(1, band.opacity > 0 ? Theme.motion.fast : Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-            }
-            transform: Scale { id: grow; origin.y: band.height; yScale: 1 }
-            NumberAnimation {
-                id: growIn
-                target: grow; property: "yScale"; from: Theme.motion.npBandFrom; to: 1
-                duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut
-            }
-            function enter() { if (Theme.motion.base > 0) growIn.restart() }
-            onShapeChanged: enter()
-            Component.onCompleted: { shown = true; enter() }
+            running: Theme.v7.live
+            bands: Theme.v7.bands
+            color: Theme.accent
+            barCount: Math.max(1, Math.floor(width / (barWidth + Theme.space.xs)))
+            crestAlpha: Theme.v7.spectrumCrest
+            baseAlpha: Theme.v7.spectrumBase
         }
     }
 
@@ -430,16 +411,6 @@ Rectangle {
                     xScale: 1
                     yScale: 1
                 }
-                // V6: halo in the cover's colour that breathes with the bass (Theme.v6; still
-                // while paused, in Modo rendimiento, with Reducir movimiento or in the background).
-                BeatGlow {
-                    objectName: "playerBarCoverGlow"
-                    anchors.fill: parent
-                    visible: Backend.Player.hasSession
-                    radius: Theme.radius.md
-                    blur: Theme.v6.glowBlurTile
-                    rest: 0
-                }
                 Rectangle {
                     id: landingWave
                     objectName: "playerBarLandingWave"
@@ -453,6 +424,15 @@ Rectangle {
                 }
                 LibraryArtwork { id: artA; anchors.fill: parent }
                 LibraryArtwork { id: artB; anchors.fill: parent; opacity: 0 }
+                Rectangle {
+                    objectName: "playerBarCoverGlow"
+                    anchors.fill: parent
+                    radius: Theme.radius.md
+                    color: "transparent"
+                    border.width: Theme.stroke.hairline
+                    border.color: Theme.hairline
+                    Accessible.ignored: true
+                }
             }
             Item {
                 anchors.verticalCenter: parent.verticalCenter
@@ -492,7 +472,7 @@ Rectangle {
         anchors.leftMargin: Theme.space.lg + bar.trackSlotWidth + Theme.space.xl
         anchors.rightMargin: Theme.space.xl
         anchors.verticalCenter: barGlass.verticalCenter
-        spacing: Theme.space.xs
+        spacing: Theme.space.sm
         Row {
             id: transportButtons
             anchors.horizontalCenter: parent.horizontalCenter

@@ -162,7 +162,11 @@ Item {
                 anchors.fill: parent
                 opacity: line.active ? 1 : 0     // at 0 the renderer skips it
                 radius: Theme.radius.lg
-                color: Theme.cover.pill
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: Theme.cover.pill }
+                    GradientStop { position: 1; color: Qt.alpha(Theme.cover.pill, 0) }
+                }
                 Behavior on opacity {
                     enabled: root.interactionOn
                     OpacityAnimator { duration: Math.max(1, Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }

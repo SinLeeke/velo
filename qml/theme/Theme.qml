@@ -1443,4 +1443,18 @@ QtObject {
         readonly property int playShift: theme.px(6)
         readonly property real playFrom: 0.82
     }
+
+    // V7
+    readonly property QtObject v7: QtObject {
+        readonly property bool live: theme.v6.live
+        // Keep the last spectrum still while motion is suspended.
+        property var restingBands: []
+        readonly property var bands: live ? Backend.Visualizer.bands : restingBands
+        Component.onCompleted: restingBands = Backend.Visualizer.bands
+        onLiveChanged: if (!live) restingBands = Backend.Visualizer.bands
+        readonly property real spectrumCrest: 0.70
+        readonly property real spectrumBase: 0.20
+        readonly property real sleeveEdge: 0.18
+        readonly property real sleevePulse: 0.32
+    }
 }

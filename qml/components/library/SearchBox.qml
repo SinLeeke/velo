@@ -60,8 +60,9 @@ Item {
     function openRow(row) {
         if (row.kind === "track") submit(row.subtitle !== "" ? row.title + " " + row.subtitle : row.title)
         else {
+            const kind = row.kind, id = row.objectId, owner = kind === "playlist" ? row.subtitle : ""
             closeSuggestions()
-            navigate(row.kind, row.objectId, row.kind === "playlist" ? row.subtitle : "")
+            navigate(kind, id, owner)
         }
     }
 
@@ -192,7 +193,7 @@ Item {
         }
         onAccepted: {
             if (box.canChoose && box.suggestIndex >= 0 && box.suggestIndex < box.front.count)
-                box.openRow(box.front.model[box.suggestIndex])
+                box.openRow(box.front.model.get(box.suggestIndex))
             else box.submit()
         }
     }
@@ -209,7 +210,7 @@ Item {
     readonly property ListView back: secondFront ? first : second
     readonly property bool canChoose: suggestionsWanted && !awaiting && displayedQuery === query
     readonly property string selectionText: canChoose && suggestIndex >= 0 && suggestIndex < front.count
-        ? qsTr("%1, %2").arg(front.model[suggestIndex].title).arg(kindLabel(front.model[suggestIndex].kind)) : ""
+        ? qsTr("%1, %2").arg(front.model.get(suggestIndex).title).arg(kindLabel(front.model.get(suggestIndex).kind)) : ""
     onSelectionTextChanged: if (selectionText) field.Accessible.announce(selectionText, Accessible.Polite)
     function resumeSuggestions() {
         if (suggestionsWanted && Backend.Library.searchSuggestionQuery !== query)
@@ -227,10 +228,16 @@ Item {
             rows.push({kind: r.kind, objectId: r.objectId, uri: r.uri, title: r.title,
                        subtitle: r.subtitle, imageUrl: r.imageUrl})
         }
-        if (displayedQuery === query && JSON.stringify(rows) === JSON.stringify(front.model)) return
+        // A late thumbnail updates the role on the delegate already on screen.
+        if (displayedQuery === query && rows.length === front.model.count
+                && rows.every((row, i) => row.uri === front.model.get(i).uri)) {
+            rows.forEach((row, i) => front.model.set(i, row))
+            return
+        }
         const incoming = front.count ? back : front
         incoming.cascade = rows.length > 0 && firstBatch
-        incoming.model = rows
+        incoming.model.clear()
+        for (const row of rows) incoming.model.append(row)
         incoming.positionViewAtBeginning()
         secondFront = incoming === second
         displayedQuery = query
@@ -277,8 +284,8 @@ Item {
             if (box.suggestionsWanted) box.closeSuggestions()
             box.suggestIndex = -1
             box.displayedQuery = ""
-            first.model = []
-            second.model = []
+            first.model.clear()
+            second.model.clear()
         }
         // P2-1: lifted off the page like the menus (one RectangularShadow, no layer).
         background: Rectangle {
@@ -338,7 +345,7 @@ Item {
         Accessible.ignored: !enabled
         interactive: contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
-        model: []
+        model: ListModel {}
         currentIndex: inFront ? box.suggestIndex : -1
         highlightMoveDuration: Theme.motion.fast
         highlightMoveVelocity: -1
@@ -347,13 +354,12 @@ Item {
         delegate: ItemDelegate {
             id: suggestion
             required property int index
-            required property var modelData
-            readonly property string kind: modelData.kind
-            readonly property string objectId: modelData.objectId
-            readonly property string uri: modelData.uri
-            readonly property string title: modelData.title
-            readonly property string subtitle: modelData.subtitle
-            readonly property string imageUrl: modelData.imageUrl
+            required property string kind
+            required property string objectId
+            required property string uri
+            required property string title
+            required property string subtitle
+            required property string imageUrl
             readonly property bool current: suggestionList.inFront && index === box.suggestIndex
             readonly property bool isSong: kind === "track"
             readonly property bool saved: isSong && box.savedSongs[uri] === true
@@ -370,7 +376,7 @@ Item {
             Accessible.name: qsTr("%1, %2").arg(title).arg(box.kindLabel(kind))
             Accessible.selected: current
             Accessible.description: isSong ? qsTr("Ver resultados de esta canción") : qsTr("Abrir %1").arg(box.kindLabel(kind))
-            Accessible.onPressAction: if (suggestionList.enabled) box.openRow(modelData)
+            Accessible.onPressAction: if (suggestionList.enabled) box.openRow(suggestion)
             SequentialAnimation {
                 id: reveal
                 PauseAnimation { duration: Math.min(suggestion.index, 4) * Theme.entrance.stagger / 2 }
@@ -448,7 +454,7 @@ Item {
                     Accessible.ignored: true
                 }
             }
-            onClicked: box.openRow(modelData)
+            onClicked: box.openRow(suggestion)
         }
     }
 }

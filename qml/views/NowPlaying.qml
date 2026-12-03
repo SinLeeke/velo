@@ -343,8 +343,8 @@ FocusScope {
             anchors.fill: parent
             active: root.bandShown
             sourceComponent: VisualizerBand {
-                bands: Visualizer.bands
-                running: Visualizer.running
+                bands: Theme.v7.bands
+                running: Theme.v7.live
                 gain: root.vizGain
                 shape: Visualizer.shape
                 color: Theme.coverVizColor
@@ -352,20 +352,19 @@ FocusScope {
         }
     }
 
-    // The cover's reactive: ring behind the circle, or frame around the square (v0.9.2).
+    // The cover catches a little light at its edge on a beat.
     Loader {
         parent: cover.ringSlot
         anchors.fill: parent
         active: root.coverReactive
-        sourceComponent: VisualizerRing {
-            square: !root.circular
-            cornerRadius: cover.artCorner
-            bands: Visualizer.bands
-            running: Visualizer.running
-            gain: root.vizGain
-            shape: Visualizer.shape
-            color: Theme.coverVizColor
-            innerRadius: cover.artSize / 2
+        sourceComponent: Rectangle {
+            objectName: "npCoverGlow"
+            radius: cover.artCorner
+            color: "transparent"
+            border.width: Theme.stroke.hairline
+            border.color: Theme.cover.ink
+            opacity: Theme.v7.sleeveEdge + Theme.v7.sleevePulse * cover.beat
+            Accessible.ignored: true
         }
     }
 
@@ -691,8 +690,8 @@ FocusScope {
                 playing: Player.isPlaying
                 // C5: only draw a moving wave while its existing clock runs; otherwise use a
                 // deliberate straight progress line (no extra clock for remote playback).
-                clock: Visualizer.bands
-                clockRunning: !Theme.reduceMotion && Visualizer.running
+                clock: Theme.v7.bands
+                clockRunning: Theme.v7.live
                 onSeekRequested: ms => Player.seek(ms)
             }
 
@@ -797,22 +796,18 @@ FocusScope {
     // ------------------------------------------------------------ right stage (Letra / Cola)
     // Shown: fades in while sliding lyricsShift px from the right (base, easeOut). Hidden: the
     // reverse, shorter (fast, easeIn). Stays visible only until the fade-out ends.
-    RectangularShadow {
+    Rectangle {
         objectName: "npLyricsScrim"
-        readonly property real pad: Theme.nowPlaying.scrimBlur / 2
-        visible: !Theme.glass.enabled && rightStage.visible && Theme.cover.scrimOpacity > 0 && root.scrimShown > 0
-        x: rightStage.x - pad
-        y: rightStage.y - pad
-        width: rightStage.width + 2 * pad
-        height: rightStage.height + 2 * pad
-        radius: Theme.radius.xl
-        blur: Theme.nowPlaying.scrimBlur
+        anchors.fill: parent
+        visible: rightStage.visible && Theme.cover.scrimOpacity > 0 && root.scrimShown > 0
         color: Theme.cover.veil
         opacity: Theme.cover.scrimOpacity * rightStage.opacity * root.scrimShown
-        Behavior on x { enabled: root.scrimGlide; NumberAnimation { duration: Theme.motion.slow; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut } }
-        Behavior on y { enabled: root.scrimGlide; NumberAnimation { duration: Theme.motion.slow; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut } }
-        Behavior on width { enabled: root.scrimGlide; NumberAnimation { duration: Theme.motion.slow; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut } }
-        Behavior on height { enabled: root.scrimGlide; NumberAnimation { duration: Theme.motion.slow; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut } }
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: Qt.alpha(Theme.cover.veil, 0) }
+            GradientStop { position: rightStage.x / Math.max(1, root.width); color: Theme.cover.veil }
+        }
+        Accessible.ignored: true
     }
     Item {
         id: rightStage
@@ -821,7 +816,7 @@ FocusScope {
         visible: opacity > 0
         enabled: root.rightColumnShown
         x: Math.round(root.contentWidth * Theme.nowPlaying.lyricsStartRatio)
-        y: Theme.size.titleBar + Theme.space.xl
+        y: Theme.size.titleBar + (root.compact ? Theme.space.xl : Theme.space.xxxl)
         width: root.contentWidth - x - Theme.space.xxxl
         height: root.height - y - Theme.space.xxxl - root.bandReserve
         Behavior on opacity {
@@ -846,27 +841,9 @@ FocusScope {
             }
         }
 
-        Loader {
-            anchors.fill: parent
-            anchors.margins: -Theme.space.sm
-            active: Theme.glass.enabled && rightStage.visible
-            sourceComponent: GlassSurface {
-                material: "regular"
-                backdrop: glassRoom.item
-                Rectangle {
-                    anchors.fill: parent
-                    anchors.margins: Theme.glass.borderWidth
-                    radius: parent.radius
-                    color: Theme.cover.veil
-                    opacity: Theme.v6.npGlassVeil
-                }
-            }
-        }
-
         StageTabs {
             id: stageTabs
-            x: Theme.glass.enabled ? Theme.space.lg : Theme.space.sm
-            y: Theme.glass.enabled ? Theme.space.md : 0
+            x: Theme.space.lg
             width: Math.min(parent.width - 2 * Theme.space.sm, Theme.v5.tabBarWidth)
             currentTab: root.effectiveRightTab
             lyricsAvailable: root.lyricsReliable
@@ -879,7 +856,7 @@ FocusScope {
             id: stageViewport
             anchors.left: parent.left
             anchors.right: parent.right
-            anchors.leftMargin: Theme.glass.enabled ? Theme.space.md : 0
+            anchors.leftMargin: Theme.space.md
             anchors.rightMargin: anchors.leftMargin
             anchors.top: stageTabs.bottom
             anchors.topMargin: Theme.space.md

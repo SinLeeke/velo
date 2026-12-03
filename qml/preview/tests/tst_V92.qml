@@ -248,9 +248,9 @@ TestCase {
         verify(loader !== null)
         tryVerify(function () { return loader.item !== null })
         const ring = loader.item
-        compare(ring.square, !np.circular)
-        compare(ring.innerRadius, np.coverArt.artSize / 2)
-        compare(ring.cornerRadius, np.coverArt.artCorner)
+        compare(ring.radius, np.coverArt.artCorner)
+        compare(ring.width, np.coverArt.artSize)
+        compare(ring.height, np.coverArt.artSize)
         compare(np.coverArt.frame, !np.circular)
         near(np.coverArt.artSize, np.coverArt.width * (np.circular
              ? Theme.nowPlaying.cookieRatio : Theme.nowPlaying.squareArtRatio))
@@ -262,7 +262,7 @@ TestCase {
         compare(np.coverArt.frame, false)
         Visualizer.enabled = true
         tryVerify(function () { return loader.item !== null })
-        compare(loader.item.square, !np.circular)
+        compare(loader.item.radius, np.coverArt.artCorner)
     }
 
     function test_player_bar_shuffle_reflects_mock() {

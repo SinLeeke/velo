@@ -116,9 +116,9 @@ Column {
         text: root.title
         color: Theme.cover.ink
         font.family: Theme.family
-        font.pixelSize: Theme.type.display
-        font.weight: Theme.type.heavy
-        font.letterSpacing: Theme.type.tracking(Theme.type.display)
+        font.pixelSize: Theme.type.lyric
+        font.weight: Theme.type.semibold
+        font.letterSpacing: Theme.type.tracking(Theme.type.lyric)
         Accessible.role: Accessible.Heading
     }
 
