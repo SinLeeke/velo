@@ -9,6 +9,7 @@ import ".."
 import "../nowplaying"
 import "../fx"
 import "../glass"
+import "../queue"
 import "../motion"
 import "creditsMemo.js" as CreditsMemo
 
@@ -133,21 +134,22 @@ Item {
     // ---------------------------------------------------------------- card
     RectangularShadow {
         anchors.fill: panel
+        visible: !panel.glassEnabled
         radius: Theme.radius.lg
         offset.y: Theme.elevation.raised.offsetY
         blur: Theme.elevation.raised.blur
         spread: Theme.elevation.raised.spread
         color: Qt.rgba(0, 0, 0, Theme.elevation.raised.alpha)
     }
-    Rectangle {
+    RightPanelSurface {
         id: panel
+        objectName: "sidePanelSurface"
         anchors.fill: parent
         anchors.rightMargin: Theme.queue.inset
         radius: Theme.radius.lg
-        color: Theme.surface1
-        border.width: Theme.stroke.hairline
-        border.color: Theme.hairline
-        clip: true
+        neutralColor: Theme.surface1
+        neutralBorderWidth: Theme.stroke.hairline
+        neutralBorderColor: Theme.hairline
 
         Accessible.role: Accessible.Pane
         Accessible.name: qsTr("Reproduciendo")
@@ -160,7 +162,10 @@ Item {
             contentHeight: column.implicitHeight + 2 * Theme.space.lg
             boundsBehavior: Flickable.StopAtBounds
             clip: true
-            T.ScrollBar.vertical: LibraryScrollBar {}
+            T.ScrollBar.vertical: LibraryScrollBar {
+                topPadding: panel.glassEnabled ? panel.radius : padding
+                bottomPadding: topPadding
+            }
 
             Column {
                 id: column
@@ -296,7 +301,7 @@ Item {
                 }
 
                 // ------------------------------------------------ V6: «Efectos» (speed / reverb)
-                GlassSurface {
+                RightPanelSurface {
                     id: fxPanel
                     objectName: "sidePanelFx"
                     visible: fxCard.supported
@@ -314,7 +319,7 @@ Item {
                 }
 
                 // ------------------------------------------------ lyrics card (the cover's colour)
-                Rectangle {
+                RightPanelSurface {
                     id: lyricsCard
                     objectName: "sidePanelLyrics"
                     visible: root.lyricsAvailable
@@ -322,10 +327,19 @@ Item {
                     width: parent.width
                     height: visible ? Theme.sidePanel.lyricsHeight : 0
                     radius: Theme.radius.lg
-                    // The veil is the backdrop Rust computed the ink's contrast against.
-                    color: Theme.cover.veil
+                    neutralColor: Theme.cover.veil
+                    shadowEnabled: false
                     Accessible.role: Accessible.Pane
                     Accessible.name: qsTr("Letra")
+                    // Keep the lyrics ink on its cover veil, as in the Now Playing room.
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: Theme.glass.borderWidth
+                        radius: Math.max(0, lyricsCard.radius - anchors.margins)
+                        visible: lyricsCard.glassEnabled
+                        color: Theme.cover.veil
+                        opacity: lyricsCard.solidFallback ? 1 : Theme.v6.npGlassVeil
+                    }
                     Text {
                         id: lyricsTitle
                         x: Theme.space.lg
@@ -351,6 +365,7 @@ Item {
                         objectName: "sidePanelLyricsView"
                         anchors.fill: parent
                         anchors.topMargin: lyricsTitle.y + lyricsTitle.height + Theme.space.xs
+                        anchors.bottomMargin: lyricsCard.glassEnabled ? lyricsCard.radius : 0
                         lyricSize: Theme.sidePanel.lyricSize
                         model: Backend.Lyrics.model
                         activeIndex: Backend.Lyrics.activeIndex
@@ -575,6 +590,13 @@ Item {
             color: Theme.library.clearPaint
             border.width: Theme.stroke.focus
             border.color: link.visualFocus ? Theme.focusRing : Theme.library.clearPaint
+            GlassSheen {
+                anchors.fill: parent
+                anchors.margins: link.visualFocus ? Theme.stroke.focus : 0
+                radius: Math.max(0, parent.radius - anchors.margins)
+                hot: link.hovered
+                down: link.down
+            }
         }
     }
 }

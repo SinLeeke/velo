@@ -11,6 +11,7 @@ import "../../theme"
 import "../"
 import "../library"
 import "../nowplaying"
+import "../glass"
 
 // Queue panel, docked at the right edge between the 44 px title strip and the player bar.
 // It is laid out, not floated: the container gives the view a matching `queueInset` so the
@@ -758,12 +759,20 @@ FocusScope {
         background: Item {
             Rectangle {   // hover fill (idle pills only)
                 anchors.fill: parent
+                visible: !Theme.g3.glass
                 radius: height / 2
                 color: Theme.surface3
                 opacity: pill.hovered && !pill.selected ? 1 : 0
                 Behavior on opacity {
                     OpacityAnimator { duration: Math.max(1, pill.hovered ? root.instantDuration : root.fastDuration); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
                 }
+            }
+            GlassSheen {
+                anchors.fill: parent
+                rest: pill.selected ? "glint" : "frost"
+                hot: pill.hovered
+                down: pill.down
+                hoverFrost: !pill.selected
             }
             Rectangle {   // keyboard focus ring
                 anchors.fill: parent
@@ -991,6 +1000,7 @@ FocusScope {
 
     RectangularShadow {
         anchors.fill: panel
+        visible: !panel.glassEnabled
         radius: Theme.radius.lg
         offset.y: Theme.elevation.raised.offsetY
         blur: Theme.elevation.raised.blur
@@ -998,17 +1008,18 @@ FocusScope {
         color: Qt.rgba(0, 0, 0, Theme.elevation.raised.alpha)
     }
 
-    Rectangle {
+    RightPanelSurface {
         id: panel
+        objectName: "queuePanelSurface"
         anchors.fill: parent
         anchors.rightMargin: Theme.queue.inset
         radius: Theme.radius.lg
         // User 2026-10-10: over Now Playing it takes the room's colour (the cover's veil, almost
         // opaque: the text keeps the contrast Rust picked for that veil) instead of a grey card.
-        color: root.onCover ? Qt.rgba(Theme.cover.veil.r, Theme.cover.veil.g, Theme.cover.veil.b, Theme.queue.coverAlpha)
-                            : Theme.surface1
-        border.width: Theme.stroke.hairline
-        border.color: root.onCover ? Theme.cover.pill : Theme.hairline
+        neutralColor: root.onCover ? Qt.rgba(Theme.cover.veil.r, Theme.cover.veil.g, Theme.cover.veil.b, Theme.queue.coverAlpha)
+                                   : Theme.surface1
+        neutralBorderWidth: Theme.stroke.hairline
+        neutralBorderColor: root.onCover ? Theme.cover.pill : Theme.hairline
 
         // Swallows clicks so they do not reach the view underneath.
         MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }

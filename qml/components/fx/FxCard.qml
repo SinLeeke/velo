@@ -2,6 +2,7 @@ import QtQuick
 import Velo.Backend as Backend
 import "../../theme"
 import "../controls"
+import "../glass"
 import "../library"
 
 // V6 «Efectos»: playback speed («slowed»: pitch and tempo drop together, like a vinyl) and
@@ -112,11 +113,34 @@ Column {
         }
     }
 
+    component FxSlider: VSlider {
+        id: slider
+        GlassSheen {
+            parent: slider.background
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width
+            height: Theme.stroke.progress
+            rest: "glint"
+            hot: slider.hovered
+            down: slider.pressed
+            hoverFrost: false
+        }
+        GlassSheen {
+            parent: slider.handle
+            anchors.fill: parent
+            radius: width / 2
+            rest: "glint"
+            hot: slider.hovered
+            down: slider.pressed
+            hoverFrost: false
+        }
+    }
+
     Column {
         width: parent.width
         spacing: 0
         ValueRow { label: qsTr("Velocidad"); value: root.speedText(root.speed) }
-        VSlider {
+        FxSlider {
             id: speedSlider
             objectName: "fxSpeedSlider"
             width: parent.width
@@ -136,7 +160,7 @@ Column {
         width: parent.width
         spacing: 0
         ValueRow { label: qsTr("Reverb"); value: root.reverbText(root.reverb) }
-        VSlider {
+        FxSlider {
             id: reverbSlider
             objectName: "fxReverbSlider"
             width: parent.width
