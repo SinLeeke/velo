@@ -20,6 +20,9 @@ import ".."
 // otherwise covered it. No Timer bridges anything: the hover areas touch.
 Item {
     id: root
+    property bool glassLensEnabled: true
+    readonly property bool hovered: button.hovered
+    readonly property bool down: button.down
 
     readonly property int step: Theme.sliderInput.volumeStep
     // B1: `volume` is what the controls show and accumulate on: the user's own latest value
@@ -98,6 +101,7 @@ Item {
             anchors.fill: parent
             anchors.margins: Theme.audioOutput.volumeHoverSlop
             objectName: "volumeMuteToggle"
+            glassLensEnabled: root.glassLensEnabled
             text: root.volume === 0 ? qsTr("Quitar silencio") : qsTr("Silenciar")
             Accessible.description: qsTr("Volumen: %1%").arg(root.volume)
             Accessible.checkable: true

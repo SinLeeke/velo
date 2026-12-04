@@ -7,6 +7,7 @@ import Velo.Backend as Backend
 import "../../theme"
 import "../glass"
 import "../motion"
+import "../controls"
 import ".."
 
 // S9/N3: the library sidebar as in Spotifast / the official app. Fixed Inicio / Buscar, then the
@@ -177,13 +178,27 @@ Item {
         property string kind: "playlist"
         property string imageUrl: ""
         property bool liked: false
+        property bool hot: false
+        property bool down: false
         readonly property bool round: kind === "artist"
         LibraryArtwork {
             anchors.fill: parent
             visible: slot.imageUrl !== "" && !slot.liked
             source: visible ? slot.imageUrl : ""
+            id: slotArt
             portrait: slot.round
             fallback: sidebar.iconFor(slot.kind)
+            GlassLens {
+                anchors.fill: parent
+                visible: slot.imageUrl !== ""
+                radius: slotArt.cornerRadius
+                image: slot.imageUrl
+                imageSize: Qt.size(slotArt.decodeSize(width), slotArt.decodeSize(height))
+                swell: false
+                refraction: Theme.g5.coverRefraction
+                hot: slot.hot
+                down: slot.down
+            }
         }
         Rectangle {
             anchors.fill: parent
@@ -251,10 +266,13 @@ Item {
                     font.weight: Theme.type.semibold
                 }
             }
+            GlassGroup { members: [searchTool, createTool, compactTool] }
             Row {
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 IconButton {
+                    id: searchTool
+                    glassLensEnabled: false
                     objectName: "sidebarSearchButton"
                     text: qsTr("Buscar en tu biblioteca")
                     iconSource: Qt.resolvedUrl("../../icons/search.svg")
@@ -268,6 +286,8 @@ Item {
                     }
                 }
                 IconButton {
+                    id: createTool
+                    glassLensEnabled: false
                     objectName: "sidebarCreateButton"
                     text: qsTr("Crear playlist")
                     iconSource: Qt.resolvedUrl("../../icons/add.svg")
@@ -276,6 +296,8 @@ Item {
                     onClicked: { sidebar.creating = !sidebar.creating; if (sidebar.creating) playlistName.forceActiveFocus() }
                 }
                 IconButton {
+                    id: compactTool
+                    glassLensEnabled: false
                     objectName: "sidebarCompactButton"
                     text: sidebar.compact ? qsTr("Mostrar carátulas en la biblioteca") : qsTr("Vista compacta de la biblioteca")
                     iconSource: Qt.resolvedUrl("../../icons/queue_music.svg")
@@ -346,11 +368,56 @@ Item {
             flickableDirection: Flickable.HorizontalFlick
             boundsBehavior: Flickable.StopAtBounds
             clip: true
+            Item {
+                anchors.fill: chipRow
+                enabled: false
+                readonly property Item selectedChip: {
+                    for (let i = 0; i < filterChips.count; ++i) {
+                        const chip = filterChips.itemAt(i)
+                        if (chip && chip.selected && chip.visible)
+                            return chip
+                    }
+                    return null
+                }
+                VSegmented.TravelLens {
+                    id: filterLens
+                    readonly property bool canSlide: Theme.g5.lens && parent.selectedChip !== null
+                    targetX: parent.selectedChip ? parent.selectedChip.x : 0
+                    targetWidth: parent.selectedChip ? parent.selectedChip.width : 0
+                    x: targetX
+                    width: targetWidth
+                    height: chipRow.height
+                    radius: height / 2
+                    Behavior on x {
+                        enabled: filterLens.canSlide
+                        SpringAnimation {
+                            spring: Theme.g5.slide.spring
+                            damping: Theme.g5.slide.damping
+                            epsilon: Theme.g5.epsilon
+                        }
+                    }
+                    Behavior on width {
+                        enabled: filterLens.canSlide
+                        SpringAnimation {
+                            spring: Theme.g5.slide.spring
+                            damping: Theme.g5.slide.damping
+                            epsilon: Theme.g5.epsilon
+                        }
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        radius: parent.radius
+                        color: Theme.accentSoft
+                        z: -1
+                    }
+                }
+            }
             Row {
                 id: chipRow
                 spacing: Theme.space.xs
                 IconButton {
                     objectName: "sidebarClearFilter"
+                    glassLensEnabled: false
                     visible: Backend.Library.sidebarFilter !== "all"
                     width: Theme.library.chipHeight
                     height: width
@@ -362,6 +429,7 @@ Item {
                     onClicked: Backend.Library.setSidebarFilter("all")
                 }
                 Repeater {
+                    id: filterChips
                     model: [
                         { kind: "playlist", label: qsTr("Playlists") },
                         { kind: "album", label: qsTr("Álbumes") },
@@ -370,6 +438,8 @@ Item {
                     ]
                     delegate: LibraryChip {
                         required property var modelData
+                        glassLensEnabled: false
+                        travellingSelection: filterLens.visible
                         objectName: "sidebarChip_" + modelData.kind
                         // Podcasts only when the library could read them (showsStatus).
                         visible: modelData.kind !== "show" || Backend.Library.showsStatus !== "unavailable"
@@ -403,10 +473,11 @@ Item {
     Menu {
         id: sortMenu
         objectName: "sidebarSortMenu"
-        transformOrigin: Popup.Top
+        transformOrigin: entrance.origin
         enter: null
-        exit: null
-        property PopupEntrance entrance: PopupEntrance { popup: sortMenu; fromScale: Theme.entrance.menuScale; duration: Theme.motion.instant }
+        exit: entrance.exitTransition
+        property LibraryMenu.MenuMotion entrance: LibraryMenu.MenuMotion { popup: sortMenu }
+        property LibraryMenu.MenuHighlight travelHighlight: LibraryMenu.MenuHighlight { menu: sortMenu; fill: Theme.surface3 }
         implicitWidth: Theme.trackList.menuWidth
         padding: Theme.space.xs
         font.family: Theme.family
@@ -503,6 +574,9 @@ Item {
             contentItem: Row {
                 spacing: Theme.space.md
                 EntryArt {
+                    id: entryArt
+                    hot: entry.hovered || more.hovered
+                    down: entry.down
                     visible: !sidebar.compact
                     anchors.verticalCenter: parent.verticalCenter
                     width: sidebar.artSize
@@ -512,6 +586,7 @@ Item {
                     // G3 (C): play / pause this playlist, album or artist from the row.
                     HoverPlayButton {
                         objectName: "sidebarHoverPlay"
+                        overlayLensEnabled: entryArt.imageUrl === ""
                         anchors.centerIn: parent
                         size: "sm"
                         implicitWidth: Theme.g3.playRow

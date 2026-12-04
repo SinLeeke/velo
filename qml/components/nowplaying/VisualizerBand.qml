@@ -27,6 +27,46 @@ import "vizshape.js" as Viz
 Item {
     id: root
 
+    // Now Playing uses this GPU path; the compact Library player keeps the geometry below.
+    component Spectrum: ShaderEffect {
+        id: spectrum
+        objectName: "npSpectrum"
+
+        property var bands: []
+        property real gain: 1
+        property string shape: "wave"
+        property Item source
+        property rect sourceRect
+
+        readonly property size itemSize: Qt.size(width, height)
+        readonly property real spectrumBase: Theme.vz2.haloRoom + Theme.vz2.bandHeight
+        readonly property real maxHeight: Theme.vz2.bandHeight
+        readonly property real bars: shape === "bars" ? 1 : 0
+        readonly property real glass: source ? 1 : 0
+        readonly property color ink: Theme.coverVizColor
+
+        // Rust supplies the already smoothed display-rate spectrum. Bindings only pack it;
+        // the shader samples the bands and draws both silhouettes without a UI animation clock.
+        function pack(offset: int): vector4d {
+            return Qt.vector4d(bands[offset] || 0, bands[offset + 1] || 0,
+                               bands[offset + 2] || 0, bands[offset + 3] || 0)
+        }
+        readonly property vector4d bins0: pack(0)
+        readonly property vector4d bins1: pack(4)
+        readonly property vector4d bins2: pack(8)
+        readonly property vector4d bins3: pack(12)
+        readonly property vector4d bins4: pack(16)
+        readonly property vector4d bins5: pack(20)
+        readonly property vector4d bins6: pack(24)
+        readonly property vector4d bins7: pack(28)
+        readonly property vector4d bins8: pack(32)
+        readonly property vector4d bins9: pack(36)
+        readonly property vector4d bins10: pack(40)
+        readonly property vector4d bins11: pack(44)
+
+        fragmentShader: Qt.resolvedUrl("shaders/spectrum.frag.qsb")
+    }
+
     property var bands: []
     property real gain: 1                  // multiplies every level (the volume the user hears)
     property string shape: "wave"          // "bars" | "wave"

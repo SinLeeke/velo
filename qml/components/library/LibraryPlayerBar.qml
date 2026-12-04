@@ -492,6 +492,7 @@ Rectangle {
             readonly property bool roomy: transport.width >= fullWidth
             IconButton {
                 id: shuffleBtn
+                glassLensEnabled: false
                 objectName: "playerBarShuffle"
                 visible: transportButtons.roomy
                 text: qsTr("Aleatorio")
@@ -550,7 +551,7 @@ Rectangle {
                     }
                 }
             }
-            IconButton { id: prevButton; text: qsTr("Anterior"); iconSource: Qt.resolvedUrl("../../icons/skip_previous.svg"); enabled: Backend.Player.canControl; onClicked: Backend.Player.previous() }
+            IconButton { id: prevButton; glassLensEnabled: false; text: qsTr("Anterior"); iconSource: Qt.resolvedUrl("../../icons/skip_previous.svg"); enabled: Backend.Player.canControl; onClicked: Backend.Player.previous() }
             LibraryPlayButton {
                 id: playButton
                 objectName: "playerBarPlay"
@@ -560,22 +561,12 @@ Rectangle {
                 enabled: Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium
                          && !Backend.Account.audioReady && !Backend.Player.hasSession)
                 onClicked: Backend.Player.playPause()
-                scale: playLens.moves ? playLens.hostScale : pressFactor
-                GlassLens {
-                    id: playLens
-                    objectName: "playerBarPlayLens"
-                    parent: playButton.background
-                    anchors.fill: parent
-                    radius: height / 2
-                    rest: true
-                    hot: playButton.hovered && playButton.enabled
-                    down: playButton.down
-                    pressAt: Qt.point(playButton.pressX, playButton.pressY)
-                }
+                glassLensName: "playerBarPlayLens"
             }
-            IconButton { id: nextButton; text: qsTr("Siguiente"); iconSource: Qt.resolvedUrl("../../icons/skip_next.svg"); enabled: Backend.Player.canControl; onClicked: Backend.Player.next() }
+            IconButton { id: nextButton; glassLensEnabled: false; text: qsTr("Siguiente"); iconSource: Qt.resolvedUrl("../../icons/skip_next.svg"); enabled: Backend.Player.canControl; onClicked: Backend.Player.next() }
             IconButton {
                 id: repeatBtn
+                glassLensEnabled: false
                 objectName: "playerBarRepeat"
                 visible: transportButtons.roomy
                 text: Backend.Player.repeatMode === 0 ? qsTr("Repetir")
@@ -895,6 +886,7 @@ Rectangle {
         // turning it off from the keyboard); otherwise in «Más».
         IconButton {
             id: mixButton
+            glassLensEnabled: false
             objectName: "playerBarMix"
             readonly property bool available: Backend.Player.mixAvailable && /^spotify:(playlist:|collection|user:[^:]+:collection)/.test(Backend.Player.contextUri)
             readonly property bool wanted: available && (Backend.Library.mixPlaying || activeFocus)
@@ -911,6 +903,7 @@ Rectangle {
         // whose lyrics card then shows them. Active = lyrics on (shape + colour confirm the state).
         IconButton {
             id: lyricsButton
+            glassLensEnabled: false
             objectName: "playerBarLyrics"
             visible: actions.lyricsFits
             text: qsTr("Letra")   // stable name: as a toggle the screen reader already announces on/off
@@ -923,6 +916,7 @@ Rectangle {
         }
         IconButton {
             id: queueButton
+            glassLensEnabled: false
             objectName: "playerBarQueue"
             visible: actions.queueFits
             text: qsTr("Cola de reproducción"); iconSource: Qt.resolvedUrl("../../icons/queue_music.svg"); onClicked: bar.queueRequested()
@@ -931,6 +925,7 @@ Rectangle {
         // must not reopen it (PopupPressGuard, as for the free taps).
         IconButton {
             id: devicesButton
+            glassLensEnabled: false
             objectName: "playerBarDevices"
             visible: actions.devicesFits
             text: qsTr("Conectar a un dispositivo"); iconSource: Qt.resolvedUrl("../../icons/devices.svg")
@@ -939,10 +934,11 @@ Rectangle {
             onClicked: if (armed) bar.devicesRequested()
         }
         // E5b: DJ Livi (start / «Elige tú, Livi»); absent without DJ on the account.
-        DjButton { id: djButton }
-        VolumeButton { id: volumeButton; objectName: "playerBarVolume" }
+        DjButton { id: djButton; groupedGlass: true }
+        VolumeButton { id: volumeButton; glassLensEnabled: false; objectName: "playerBarVolume" }
         IconButton {
             id: moreButton
+            glassLensEnabled: false
             objectName: "playerBarMore"
             text: qsTr("Más opciones")
             iconSource: Qt.resolvedUrl("../../icons/more_horiz.svg")
@@ -998,6 +994,21 @@ Rectangle {
                 text: moreItem.text
                 color: moreItem.enabled ? Theme.text : Theme.textDisabled
                 font.weight: moreItem.active ? Theme.type.semibold : Theme.type.regular
+            }
+            GlassLens {
+                id: checkLens
+                anchors.centerIn: moreMark
+                width: moreMark.width
+                height: moreMark.height
+                visible: moreItem.toggle
+                down: moreItem.down
+                property real heldScale: Theme.g5.lens && down ? Theme.g5.checkScale : 1
+                scale: Theme.g5.lens ? heldScale : 1
+                Behavior on heldScale {
+                    enabled: Theme.g5.lens
+                    SpringAnimation { spring: Theme.g5.press.spring; damping: Theme.g5.press.damping; epsilon: Theme.g5.epsilon }
+                }
+                swell: false
             }
             IconImage {
                 id: moreMark

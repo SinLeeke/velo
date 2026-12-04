@@ -5,6 +5,7 @@ import Velo.Backend as Backend
 import "../../theme"
 import ".."
 import "../mix"
+import "../glass"
 import "../flight"
 import "../../nav"
 
@@ -344,6 +345,17 @@ FocusScope {
             height: width
             anchors.verticalCenter: parent.verticalCenter
             source: row.compact ? "" : row.imageUrl
+            GlassLens {
+                anchors.fill: parent
+                visible: rowArt.source.toString() !== ""
+                radius: rowArt.cornerRadius
+                image: rowArt.source.toString()
+                imageSize: Qt.size(rowArt.decodeSize(width), rowArt.decodeSize(height))
+                swell: false
+                refraction: Theme.g5.coverRefraction
+                hot: pointer.containsMouse
+                down: pointer.pressed
+            }
             // Búsqueda (sin «#»): al pasar el puntero la carátula muestra reproducir/pausar.
             Rectangle {
                 objectName: "trackArtPlay"

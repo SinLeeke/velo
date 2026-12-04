@@ -12,6 +12,8 @@ import "../glass"
 // Motion off (Reducir movimiento, Modo rendimiento, hidden window): it just appears.
 LibraryPlayButton {
     id: disc
+    glassLensEnabled: false
+    property bool overlayLensEnabled: true
     objectName: "hoverPlay"
     property string uri: ""
     property string name: ""
@@ -52,8 +54,19 @@ LibraryPlayButton {
         },
         Scale { origin.x: disc.width / 2; origin.y: disc.height / 2; xScale: disc.pop; yScale: disc.pop }
     ]
-    GlassLens {
+    GlassSheen {
         parent: disc.background
+        anchors.fill: parent
+        visible: Theme.g3.glass && !disc.overlayLensEnabled
+        radius: height / 2
+        rest: "glint"
+        hot: disc.hovered && disc.enabled
+        down: disc.down
+    }
+    GlassLens {
+        id: overlayLens
+        parent: disc.background
+        visible: disc.overlayLensEnabled
         anchors.fill: parent
         radius: height / 2
         rest: true
@@ -64,6 +77,7 @@ LibraryPlayButton {
         down: disc.down
         pressAt: Qt.point(disc.pressX, disc.pressY)
     }
+    scale: overlayLens.moves ? overlayLens.hostScale : pressFactor
     onClicked: {
         if (pauses || here) Backend.Player.playPause()
         else if (selfPlays) Backend.Library.playContext(uri)

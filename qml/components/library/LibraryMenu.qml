@@ -6,6 +6,8 @@ import Velo.Backend as Backend
 import "../../theme"
 import "../../nav"
 import "../glass"
+import "../controls"
+import QtQuick.Templates as T
 import "../motion"
 
 Menu {
@@ -50,13 +52,11 @@ Menu {
     padding: Theme.space.xs
     font.family: Theme.family
     font.pixelSize: Theme.type.body
-    // Motion (S1-2): opened tens of times a day (also with Shift+F10), so almost imperceptible:
-    // fade + scale 0.98 -> 1 from its top edge (where the pointer or the "…" button is), `instant`.
-    // Closing is immediate. Action state changes stay instant.
-    transformOrigin: Popup.Top
+    transformOrigin: entrance.origin
     enter: null
-    property PopupEntrance entrance: PopupEntrance { popup: libraryMenu; fromScale: Theme.entrance.menuScale; duration: Theme.motion.instant }
-    exit: null
+    property MenuMotion entrance: MenuMotion { popup: libraryMenu }
+    property MenuHighlight travelHighlight: MenuHighlight { menu: libraryMenu; fill: Theme.glass.itemHoverFill }
+    exit: entrance.exitTransition
     delegate: MenuItem {
         id: entry
         implicitHeight: Theme.size.titleBar
@@ -100,7 +100,7 @@ Menu {
         }
         background: Rectangle {
             radius: Theme.radius.sm
-            color: entry.highlighted
+            color: entry.highlighted && !libraryMenu.travelHighlight.shown
                 ? (Theme.glass.enabled ? Theme.glass.itemHoverFill : Theme.surface3)
                 : (Theme.glass.enabled ? Theme.library.clearPaint : Theme.surface2)
         }
@@ -116,5 +116,89 @@ Menu {
         neutralBorderColor: Theme.hairline
         neutralShadow: true
         neutralShadowColor: Theme.library.contextMenuShadow
+    }
+
+    component MenuMotion: PopupEntrance {
+        id: motion
+        fromScale: Theme.entrance.menuScale
+        duration: Theme.g5.glass ? 0 : Theme.motion.instant
+        property int origin: T.Popup.Top
+        property Transition exitTransition: Transition {
+            enabled: Theme.g5.lens
+            NumberAnimation {
+                property: "opacity"
+                to: 0
+                duration: Theme.g5.menuExitMs
+            }
+            NumberAnimation {
+                property: "scale"
+                to: Theme.g5.menuExitScale
+                duration: Theme.g5.menuExitMs
+                easing.type: Easing.Bezier
+                easing.bezierCurve: Theme.motion.easeOut
+            }
+        }
+        property SpringAnimation spring: SpringAnimation {
+            target: motion.item
+            property: "scale"
+            from: Theme.g5.menuEnterScale
+            to: 1
+            spring: Theme.g5.press.spring
+            damping: Theme.g5.press.damping
+            epsilon: Theme.g5.epsilon
+        }
+        property Connections glassHook: Connections {
+            target: motion.popup
+            function onOpened() {
+                if (!Theme.g5.lens || !motion.item)
+                    return
+                const popup = motion.popup
+                const anchor = popup.parent
+                if (anchor) {
+                    const edge = anchor.mapToItem(motion.item, anchor.width / 2, anchor.height / 2)
+                    const left = edge.x < motion.item.width / 3
+                    const right = edge.x > motion.item.width * 2 / 3
+                    if (edge.y > motion.item.height / 2)
+                        motion.origin = left ? T.Popup.BottomLeft : right ? T.Popup.BottomRight : T.Popup.Bottom
+                    else
+                        motion.origin = left ? T.Popup.TopLeft : right ? T.Popup.TopRight : T.Popup.Top
+                }
+                motion.spring.restart()
+            }
+            function onAboutToHide() { motion.spring.stop() }
+            function onClosed() { motion.origin = T.Popup.Top }
+        }
+        property Connections glassGate: Connections {
+            target: Theme.g5
+            function onLensChanged() { if (!Theme.g5.lens) motion.spring.complete() }
+        }
+    }
+
+    component MenuHighlight: Rectangle {
+        id: highlight
+        objectName: "menuTravelHighlight"
+        required property T.Menu menu
+        required property color fill
+        readonly property Item entry: menu.currentIndex >= 0 ? menu.itemAt(menu.currentIndex) : null
+        readonly property bool shown: Theme.g5.lens && menu.visible && entry !== null && entry.highlighted === true
+        parent: menu.contentItem.contentItem
+        z: -1
+        visible: shown
+        readonly property real targetY: entry ? entry.y : 0
+        y: targetY
+        width: entry ? entry.width : 0
+        height: entry ? entry.height : 0
+        color: fill
+        radius: Theme.radius.sm
+        Behavior on y {
+            enabled: Theme.g5.lens && menu.opened
+            SpringAnimation { spring: Theme.g5.slide.spring; damping: Theme.g5.slide.damping; epsilon: Theme.g5.epsilon }
+        }
+        VSegmented.TravelLens {
+            width: highlight.width
+            height: highlight.height
+            radius: highlight.radius
+            targetY: highlight.targetY - highlight.y
+        }
     }
 }

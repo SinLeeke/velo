@@ -7,6 +7,8 @@ import "../glass"
 // soft fill with accent ink; idle = surface2. Keyboard focus draws the focus ring.
 T.Button {
     id: chip
+    property bool glassLensEnabled: true
+    property bool travellingSelection: false
     property bool selected: false
     readonly property bool live: enabled && (hovered || down)
     implicitHeight: Theme.library.chipHeight
@@ -62,23 +64,29 @@ T.Button {
             }
         }
         Rectangle {   // selected fill
+            visible: !chip.travellingSelection
             anchors.fill: parent
             radius: height / 2
             color: Theme.accentSoft
-            opacity: chip.selected ? 1 : 0
+            opacity: chip.selected && !chip.travellingSelection ? 1 : 0
             Behavior on opacity {
                 OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
             }
         }
-        GlassSheen {
+        Item {
+            visible: !chip.travellingSelection
             anchors.fill: parent
-            rest: chip.selected ? "glint" : "frost"
-            hoverFrost: !chip.selected
-            hot: chip.hoverShown
-            down: chip.down
+            GlassSheen {
+                anchors.fill: parent
+                rest: chip.selected ? "glint" : "frost"
+                hoverFrost: !chip.selected
+                hot: chip.hoverShown
+                down: chip.down
+            }
         }
         GlassLens {
             id: chipLens
+            visible: chip.glassLensEnabled
             anchors.fill: parent
             radius: height / 2
             rest: true

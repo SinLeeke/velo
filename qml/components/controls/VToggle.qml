@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Templates as T
 import QtQuick.Controls.impl
 import "../../theme"
+import "../glass"
 
 // Switch (ref_02: green pill with a round knob). Space/Enter toggle when focused.
 // `text` is the accessible name and must be a qsTr() string.
@@ -65,6 +66,12 @@ T.AbstractButton {
             id: knob
             width: control.height - 2 * Theme.control.toggleKnobInset
             height: width
+            property real heldScale: Theme.g5.lens && control.down ? Theme.g5.thumbHeldScale : 1
+            scale: Theme.g5.lens ? heldScale : 1
+            Behavior on heldScale {
+                enabled: Theme.g5.lens
+                SpringAnimation { spring: Theme.g5.toggle.spring; damping: Theme.g5.toggle.damping; epsilon: Theme.g5.epsilon }
+            }
             y: Theme.control.toggleKnobInset
             x: control.checked ? control.width - width - Theme.control.toggleKnobInset : Theme.control.toggleKnobInset
             Behavior on x {
@@ -83,6 +90,13 @@ T.AbstractButton {
                 Behavior on opacity {
                     OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
                 }
+            }
+            GlassLens {
+                objectName: "toggleLens"
+                anchors.fill: parent
+                radius: width / 2
+                refraction: Theme.g5.toggleRefraction
+                down: control.down
             }
             // Regla 7: on is confirmed by shape too, not only by colour: a check mark in the knob.
             // It grows in from dotFrom when the switch turns ON; turning OFF it only fades.

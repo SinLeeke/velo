@@ -1,5 +1,6 @@
 import QtQuick
 import "../../theme"
+import "../glass"
 
 // Segmented choice (ref_02: "Normal | Circular"). One tab stop; Left/Right (mirrored in RTL),
 // Home and End change the choice.
@@ -49,6 +50,20 @@ FocusScope {
     }
     onActiveFocusChanged: if (!activeFocus) mouseFocus = false
 
+    component TravelLens: GlassLens {
+        objectName: "travelLens"
+        readonly property bool travelling: Math.abs(x - targetX) > Theme.g5.epsilon
+                                        || Math.abs(width - targetWidth) > Theme.g5.epsilon
+                                        || Math.abs(y - targetY) > Theme.g5.epsilon
+        property real targetX: x
+        property real targetY: y
+        property real targetWidth: width
+        hot: travelling
+        visible: Theme.g5.lens && travelling
+        refraction: Theme.g5.slideRefraction
+        magnify: Theme.g5.slideMagnify
+    }
+
     Rectangle {
         id: track
         anchors.fill: parent
@@ -58,25 +73,50 @@ FocusScope {
         border.width: root.activeFocus && !root.mouseFocus ? Theme.stroke.focus : 0
         border.color: Theme.focusRing
 
-        // One pill for the selected segment, under the labels. It slides between segments
-        // (XAnimator, base, easeInOut); its width takes the new segment's at once (no width
-        // animation). Armed by a pick so the first layout does not slide in. Its controlBorder
-        // edge keeps the choice readable (>= 3:1) without relying on the fill alone.
+        // One selected pill under the labels, with a lens only while travelling.
         property bool armed: false
-        readonly property Item selectedSeg: repeater.count > 0 && root.currentIndex >= 0 ? repeater.itemAt(root.currentIndex) : null
+        readonly property Item selectedSeg: root.currentIndex >= 0 ? repeater.itemAt(root.currentIndex) : null
         Rectangle {
+            id: pill
             visible: track.selectedSeg !== null
-            x: row.x + (track.selectedSeg ? track.selectedSeg.x : 0)
+            readonly property real targetX: row.x + (track.selectedSeg ? track.selectedSeg.x : 0)
+            readonly property real targetWidth: track.selectedSeg ? track.selectedSeg.width : 0
+            property real glassX: targetX
+            x: Theme.g5.glass && Theme.g5.lens ? glassX : targetX
             y: row.y
-            width: track.selectedSeg ? track.selectedSeg.width : 0
+            width: targetWidth
             height: row.height
             radius: Theme.radius.segmentInner
             color: Theme.dark ? Theme.surface3 : Theme.surface1
             border.width: Theme.stroke.hairline
             border.color: Theme.controlBorder
+            Behavior on glassX {
+                enabled: track.armed && Theme.g5.lens
+                SpringAnimation {
+                    spring: Theme.g5.slide.spring
+                    damping: Theme.g5.slide.damping
+                    epsilon: Theme.g5.epsilon
+                }
+            }
             Behavior on x {
-                enabled: track.armed
+                enabled: track.armed && !Theme.g5.glass
                 XAnimator { duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
+            }
+            Behavior on width {
+                enabled: track.armed && Theme.g5.lens
+                SpringAnimation {
+                    spring: Theme.g5.slide.spring
+                    damping: Theme.g5.slide.damping
+                    epsilon: Theme.g5.epsilon
+                }
+            }
+            TravelLens {
+                width: pill.width
+                x: 0
+                height: pill.height
+                radius: pill.radius
+                targetX: pill.targetX - pill.x
+                targetWidth: pill.targetWidth
             }
         }
 

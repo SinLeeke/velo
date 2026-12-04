@@ -66,6 +66,7 @@ MediaCard {
             leftPadding: Theme.space.md
             rightPadding: Theme.space.md
             restFill: Theme.surface1
+            glassLensEnabled: true
             text: qsTr("Pedir")
             Accessible.name: qsTr("Pedirle algo al DJ")
             onClicked: panel.toggleFrom(ask, false)

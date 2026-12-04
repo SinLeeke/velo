@@ -17,6 +17,7 @@ import "glass"
 T.AbstractButton {
     id: control
 
+    property bool glassLensEnabled: true
     property url iconSource
     property int iconSize: Theme.icon.md
     property color ink: Theme.text
@@ -60,7 +61,7 @@ T.AbstractButton {
     readonly property bool hot: !active && enabled && (hovered || pressed)
     // Consumers may bind `scale` themselves (Inicio's quick tiles); the press then stays theirs.
     property real pressFactor: 1
-    scale: pressFactor
+    scale: lens.moves ? lens.hostScale : pressFactor
     onPressedChanged: {
         if (pressed) tipSuppressed = true   // v0.9.2, see below
         release.stop()
@@ -155,6 +156,16 @@ T.AbstractButton {
             rest: control.active ? "glint" : "none"
             hot: control.hot
             down: control.pressed && control.enabled
+        }
+        GlassLens {
+            id: lens
+            anchors.fill: parent
+            radius: control.active ? control.activeRadius : control.fillRadius
+            rest: true
+            hot: control.hovered && control.enabled
+            down: control.down
+            pressAt: Qt.point(control.pressX, control.pressY)
+            visible: control.glassLensEnabled && control.opacity > 0
         }
         Rectangle {   // keyboard focus ring
             anchors.fill: parent

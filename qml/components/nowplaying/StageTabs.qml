@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Templates as T
 import "../../theme"
+import "../controls"
 
 // V5: Letra / Cola segmented tabs in Now Playing's right stage, with a spring-driven sliding
 // capsule indicator (Translate only; zero layout animation, instant when motion.scale is 0).
@@ -38,16 +39,41 @@ Rectangle {
         objectName: "npTabIndicator"
         x: bar.pad + Theme.space.md
         anchors.bottom: parent.bottom
-        width: bar.slotWidth - 2 * Theme.space.md
+        readonly property real targetWidth: bar.slotWidth - 2 * Theme.space.md
+        width: targetWidth
+        Behavior on width {
+            enabled: Theme.g5.lens
+            SpringAnimation {
+                spring: Theme.g5.slide.spring
+                damping: Theme.g5.slide.damping
+                epsilon: Theme.g5.epsilon
+            }
+        }
         height: Theme.stroke.focus
         radius: height / 2
         color: Theme.cover.ink
         readonly property real targetX: bar.currentTab === "queue" ? bar.slotWidth : 0
+        property real glassX: targetX
+        Behavior on glassX {
+            enabled: Theme.g5.lens
+            SpringAnimation {
+                spring: Theme.g5.slide.spring
+                damping: Theme.g5.slide.damping
+                epsilon: Theme.g5.epsilon
+            }
+        }
+        VSegmented.TravelLens {
+            width: indicator.width
+            height: indicator.height
+            radius: indicator.radius
+            targetX: indicator.targetX - indicatorShift.x
+            targetWidth: indicator.targetWidth
+        }
         transform: Translate {
             id: indicatorShift
-            x: indicator.targetX
+            x: Theme.g5.lens ? indicator.glassX : indicator.targetX
             Behavior on x {
-                enabled: bar.interactionOn
+                enabled: bar.interactionOn && !Theme.g5.glass
                 SpringAnimation {
                     spring: Theme.v5.tabSpring
                     damping: Theme.v5.tabDamping

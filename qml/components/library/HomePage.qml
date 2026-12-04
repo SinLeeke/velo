@@ -175,9 +175,9 @@ Item {
             enabled: page.interactionAllowed
             OpacityAnimator { id: arrowFade; duration: Math.max(1, arrow.shown ? Theme.motion.fast : Theme.motion.instant); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
         }
-        scale: !page.effectsAllowed ? 1 : pressed ? Theme.feel.pressScale : hovered ? Theme.h1.shelfHoverScale : 1
+        scale: arrowLens.moves ? arrowLens.hostScale : !page.effectsAllowed ? 1 : pressed ? Theme.feel.pressScale : hovered ? Theme.h1.shelfHoverScale : 1
         Behavior on scale {
-            enabled: page.effectsAllowed
+            enabled: page.effectsAllowed && !arrowLens.moves
             ScaleAnimator { id: arrowScale; duration: Math.max(1, arrow.pressed ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
         }
         Connections {
@@ -202,6 +202,16 @@ Item {
                 spread: Theme.elevation.raised.spread
                 color: Theme.library.popoverShadow
             }
+        }
+        GlassLens {
+            id: arrowLens
+            parent: arrow.background
+            anchors.fill: parent
+            radius: parent.radius
+            rest: arrow.shown
+            hot: arrow.hovered && arrow.enabled
+            down: arrow.down
+            pressAt: Qt.point(arrow.pressX, arrow.pressY)
         }
         contentItem: Item {
             IconImage {
@@ -570,6 +580,7 @@ Item {
                         // (it used to sit at the tile's end, over the title).
                         HoverPlayButton {
                             objectName: "homeQuickPlay"
+                            overlayLensEnabled: false
                             x: tile.leftPadding + (Theme.home.quickTile - width) / 2
                             anchors.verticalCenter: parent.verticalCenter
                             implicitWidth: Theme.g3.playTile

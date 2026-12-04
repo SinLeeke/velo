@@ -26,6 +26,7 @@ Item {
 
     component TransportButton: IconButton {
         id: transportButton
+        glassLensEnabled: false
         Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()

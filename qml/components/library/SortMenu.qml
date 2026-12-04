@@ -10,12 +10,11 @@ import "../motion"
 // current key again flips the direction (Rust decides; this menu only reflects the state).
 Menu {
     id: menu
-    // Motion (S1-2): like LibraryMenu, a near-imperceptible fade + scale 0.98 -> 1 from the top
-    // edge (the sort button); closing is immediate.
-    transformOrigin: Popup.Top
+    transformOrigin: entrance.origin
     enter: null
-    property PopupEntrance entrance: PopupEntrance { popup: menu; fromScale: Theme.entrance.menuScale; duration: Theme.motion.instant }
-    exit: null
+    property LibraryMenu.MenuMotion entrance: LibraryMenu.MenuMotion { popup: menu }
+    property LibraryMenu.MenuHighlight travelHighlight: LibraryMenu.MenuHighlight { menu: menu; fill: Theme.surface3 }
+    exit: entrance.exitTransition
     implicitWidth: Theme.trackList.menuWidth
     padding: Theme.space.xs
     font.family: Theme.family
@@ -103,7 +102,8 @@ Menu {
         }
         background: Rectangle {
             radius: Theme.radius.sm
-            color: choice.highlighted ? Theme.surface3 : Theme.surface2
+            readonly property var travel: choice.menu ? choice.menu.travelHighlight : null
+            color: travel && travel.shown ? Theme.library.clearPaint : choice.highlighted ? Theme.surface3 : Theme.surface2
         }
     }
 

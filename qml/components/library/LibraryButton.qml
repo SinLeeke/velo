@@ -18,6 +18,7 @@ import "../glass"
 T.Button {
     id: control
     property url iconSource
+    property bool glassLensEnabled: kind !== "ghost"
     property bool primary: false
     property bool selected: false
     property string variant: "ghost"                  // "primary" | "secondary" | "ghost"
@@ -56,7 +57,7 @@ T.Button {
     readonly property bool hoverShown: live && (accentFill || !selected)
     // Consumers may bind `scale` themselves (Inicio's quick tiles); the press then stays theirs.
     property real pressFactor: 1
-    scale: pressFactor
+    scale: lens.moves ? lens.hostScale : pressFactor
     onDownChanged: {
         release.stop()
         if (down || !Theme.button.springs)
@@ -96,6 +97,16 @@ T.Button {
             hoverFrost: !control.accentFill
             hot: control.hoverShown
             down: control.down
+        }
+        GlassLens {
+            id: lens
+            anchors.fill: parent
+            radius: parent.radius
+            rest: true
+            hot: control.hovered && control.enabled
+            down: control.down
+            pressAt: Qt.point(control.pressX, control.pressY)
+            visible: control.glassLensEnabled
         }
         Rectangle {   // keyboard focus ring on neutral fills
             anchors.fill: parent

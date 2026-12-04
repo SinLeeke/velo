@@ -4,6 +4,7 @@ import Velo.Backend as Backend
 import "../../theme"
 import "../motion"
 import "../dj"
+import "../glass"
 import ".."
 
 // E5b: DJ Livi in the player bar. Without a DJ session it starts one in Velo (Actions.startDj
@@ -13,6 +14,9 @@ import ".."
 // The whole button is absent when the account cannot use DJ.
 Item {
     id: root
+    property bool groupedGlass: false
+    readonly property bool hovered: button.hovered || ask.hovered
+    readonly property bool down: button.down || ask.down
     visible: Backend.Player.djAvailable
     implicitWidth: button.implicitWidth + ask.implicitWidth
     implicitHeight: button.implicitHeight
@@ -21,9 +25,11 @@ Item {
     readonly property string line: speaking ? Backend.Player.djLine : ""
 
     DjPanel { id: panel }
+    GlassGroup { members: root.groupedGlass ? [] : [button, ask] }
     DjHalo { anchors.fill: button }
     IconButton {
         id: button
+        glassLensEnabled: false
         objectName: "playerBarDj"
         anchors.verticalCenter: parent.verticalCenter
         text: root.live ? qsTr("Cambiar de onda") : qsTr("Escuchar al DJ")
@@ -40,6 +46,7 @@ Item {
     }
     IconButton {
         id: ask
+        glassLensEnabled: false
         objectName: "playerBarDjRequest"
         focusPolicy: Qt.StrongFocus
         anchors.left: button.right

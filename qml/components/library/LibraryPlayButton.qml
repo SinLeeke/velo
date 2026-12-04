@@ -4,6 +4,7 @@ import QtQuick.Templates as T
 import QtQuick.Controls.impl
 import "../../theme"
 import "../skeleton"
+import "../glass"
 
 // Round accent play/pause disc of the library player bar.
 // Disabled: neutral disc, no hover, whole control at Theme.library.disabledOpacity.
@@ -14,6 +15,8 @@ import "../skeleton"
 // Theme.button.play; `busy` swaps the glyph for three dots and ignores presses.
 T.AbstractButton {
     id: control
+    property bool glassLensEnabled: true
+    property string glassLensName: "glassLens"
     property url iconSource
     property string size: "sm"
     property bool busy: false
@@ -50,7 +53,7 @@ T.AbstractButton {
     // opacity only.
     // Consumers may bind `scale` themselves (Inicio's quick tiles); the press then stays theirs.
     property real pressFactor: 1
-    scale: pressFactor
+    scale: lens.moves ? lens.hostScale : pressFactor
     onDownChanged: {
         release.stop()
         if (down || !Theme.button.springs) pressFactor = down ? Theme.feel.pressScale : 1
@@ -68,6 +71,17 @@ T.AbstractButton {
             Behavior on opacity {
                 OpacityAnimator { duration: Math.max(1, control.live ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
             }
+        }
+        GlassLens {
+            id: lens
+            anchors.fill: parent
+            radius: parent.radius
+            rest: true
+            hot: control.hovered && control.enabled
+            down: control.down
+            pressAt: Qt.point(control.pressX, control.pressY)
+            objectName: control.glassLensEnabled ? control.glassLensName : ""
+            visible: control.glassLensEnabled
         }
         Rectangle {
             anchors.fill: parent

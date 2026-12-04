@@ -336,33 +336,28 @@ FocusScope {
         }
     }
 
-    // Bottom visualizer band (bars/wave), drawn under the content. The Loader means that with the
-    // visualizer disabled (or the circular style) nothing is created at all. It spans the content
-    // width: with the queue docked it ends at the panel instead of running under it.
+    // Bottom visualizer band (bars/wave), drawn under the content across the full window.
     Item {
         id: band
         objectName: "vizBandSlot"
         anchors.left: parent.left
         anchors.right: parent.right
-        // The docked queue ends above the band's reserve, so the band runs the full width under
-        // it (user 2026-10-10: ending it at the panel's edge looked cut off).
         anchors.bottom: parent.bottom
-        height: Theme.viz.bandHeight
+        anchors.bottomMargin: Theme.vz2.bottomMargin - Theme.vz2.reflection
+        height: Theme.vz2.haloRoom + Theme.vz2.bandHeight + Theme.vz2.reflection
         visible: root.bandShown && opacity > 0
-        // S1-NP: grows from its baseline.
-        readonly property real reveal: root.enterStep(Theme.motion.npWinBand, Theme.motion.npEase)
-        opacity: reveal
-        transform: Scale { origin.y: band.height; yScale: Morph.mix(Theme.motion.npBandFrom, 1, band.reveal) }
+        opacity: root.enterStep(Theme.motion.npWinBand, Theme.motion.npEase)
 
         Loader {
             anchors.fill: parent
             active: root.bandShown
-            sourceComponent: VisualizerBand {
+            sourceComponent: VisualizerBand.Spectrum {
                 bands: Theme.v7.bands
-                running: Theme.v7.live
                 gain: root.vizGain
                 shape: Visualizer.shape
-                color: Theme.coverVizColor
+                // LavaLamp already exposes its low-resolution layer as a texture provider.
+                source: npLava.visible ? npLava : null
+                sourceRect: Qt.rect(-band.x, -band.y, npLava.width, npLava.height)
             }
         }
     }

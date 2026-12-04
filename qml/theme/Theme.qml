@@ -1487,6 +1487,16 @@ QtObject {
         readonly property var hoverX: ({ spring: 4.62, damping: 0.228 })   // w 17, z 0.42
         readonly property var hoverY: ({ spring: 2.30, damping: 0.131 })   // w 12, z 0.34 (wobbles out of phase)
         readonly property var press: ({ spring: 4.10, damping: 0.307 })    // w 16, z 0.6
+        readonly property var slide: ({ spring: 3.14, damping: 0.336 })
+        readonly property real slideRefraction: 0.20
+        readonly property real slideMagnify: 0.10
+        readonly property var toggle: ({ spring: press.spring, damping: 0.154 })
+        readonly property real toggleRefraction: 0.22
+        readonly property real sliderRefraction: 0.20
+        readonly property real checkScale: 1.18
+        readonly property real menuEnterScale: 0.94
+        readonly property real menuExitScale: 0.97
+        readonly property int menuExitMs: 120
         readonly property real epsilon: 0.002
         // G5a-2: glass that shows at a glance.
         readonly property real restStrength: 0.6    // a resting glass control shows its bent, lit rim
@@ -1575,5 +1585,13 @@ QtObject {
             }
             return relLum(Qt.rgba(theme.dark ? lo : hi, theme.dark ? lo : hi, theme.dark ? lo : hi, 1))
         }
+    }
+
+    // VZ2
+    readonly property QtObject vz2: QtObject {
+        readonly property int bandHeight: 72
+        readonly property int bottomMargin: 24
+        readonly property int haloRoom: 10
+        readonly property int reflection: 16
     }
 }
