@@ -219,11 +219,11 @@ impl Default for SettingsRust {
             mascot_enabled: s.playback.mascot_enabled,
             color_theme: QString::from(s.playback.color_theme.as_str()),
             dj_voice_ids: std::iter::once("auto")
-                .chain(velo_domain::DJ_VOICES.iter().map(|(id, _)| *id))
+                .chain(velo_domain::DJ_VOICES.iter().map(|&(id, _)| id))
                 .map(QString::from)
                 .collect(),
             dj_voice_names: std::iter::once("Automática")
-                .chain(velo_domain::DJ_VOICES.iter().map(|(_, name)| *name))
+                .chain(velo_domain::DJ_VOICES.iter().map(|&(_, name)| name))
                 .map(QString::from)
                 .collect(),
             audio_cache_enabled: s.cache.audio_enabled,

@@ -1,20 +1,22 @@
 //! Prueba manual: qué voces de DJ manda Spotify y cuáles acepta client-tts.
 //! Usa el login de audio del keyring. Máximo 25 peticiones TTS. Nunca imprime tokens, URLs
 //! firmadas ni SSML. Las muestras de voz se mantienen en memoria.
-//! `--profile` reproduce cuatro muestras en memoria para escuchar el acento y estima su F0.
+//! `--profile` barre los IDs 1–200 y guarda muestras de los idiomas solicitados en el temporal.
 use anyhow::{Result, anyhow};
 use serde_json::Value;
-use std::{collections::BTreeSet, time::Duration};
+use std::{collections::BTreeSet, io::Write, time::Duration};
 use velo_player::{
     Engine, EngineConfig,
-    dj::{DjError, Narration, fetch_voice, parse_block},
+    dj::{
+        DjError, Narration, decode_voice, fetch_voice, fetch_voice_mp3, parse_block,
+        preferred_locale, tts_request,
+    },
     extras::DJ_LIVI_URI,
 };
 
 const MAX_TTS_REQUESTS: usize = 25;
 const PROFILE_RATE: usize = 44_100;
-const PROFILE_PHRASE: &str =
-    "<speak xml:lang=\"es-MX\">Hola, ¿cómo estás? Hoy te traigo música para bailar.</speak>";
+const PROFILE_PHRASE: &str = "Hola, ¿cómo estás? Hoy te traigo música para bailar.";
 /// Tras las voces observadas se prueban estas, hasta completar el máximo.
 const SWEEP: [u64; 22] = [
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 25, 30, 35, 36, 40,
@@ -33,12 +35,28 @@ async fn main() -> Result<()> {
 }
 
 async fn profile(engine: &Engine) -> Result<()> {
+    let locale = preferred_locale();
+    let comparison = if locale.starts_with("en") {
+        "es-MX"
+    } else {
+        "en-US"
+    };
+    let dir = std::env::temp_dir().join("velo-voces");
+    std::fs::create_dir_all(&dir)?;
+    let mut report = std::fs::File::create(dir.join("voces.md"))?;
+    writeln!(
+        report,
+        "# Voces de Spotify\n\nSolicitud principal: {locale}. Comparación: {comparison}.\n\n\
+         Una diferencia de audio puede deberse a la pronunciación. El género y la identidad requieren escuchar las muestras.\n\n\
+         | ID | Idioma solicitado | F0 | Género estimado | Nombre | Comparación |\n\
+         | --- | --- | --- | --- | --- | --- |"
+    )?;
     let mut pcm = engine.take_pcm().ok_or_else(|| anyhow!("sin salida PCM"))?;
     engine.set_pcm_enabled(true);
-    let mut measured = 0;
-    for voice in [1, 33, 35, 40] {
-        let narration = Narration {
-            ssml: PROFILE_PHRASE.into(),
+    let mut accepted = 0;
+    for voice in 1..=200 {
+        let mut narration = Narration {
+            ssml: format!("<speak xml:lang=\"{locale}\">{PROFILE_PHRASE}</speak>"),
             voice,
             provider: 6,
             sample_rate: PROFILE_RATE as u32,
@@ -49,22 +67,18 @@ async fn profile(engine: &Engine) -> Result<()> {
             artist: String::new(),
             album: String::new(),
         };
-        let clip = match tokio::time::timeout(
-            Duration::from_secs(15),
-            fetch_voice(engine.session(), &narration),
-        )
-        .await
-        {
-            Ok(Ok(clip)) => clip,
-            Ok(Err(error)) => {
-                println!("VOICE{voice}: {error}");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let mp3 = match fetch_voice_mp3(engine.session(), tts_request(&narration)).await {
+            Ok(mp3) => mp3,
+            Err(DjError::Tts(status @ (400 | 404 | 422))) => {
+                println!("VOICE{voice}: TTS {status}");
                 continue;
             }
-            Err(_) => {
-                println!("VOICE{voice}: tiempo de espera agotado");
-                continue;
-            }
+            Err(error) => return Err(anyhow!("VOICE{voice}: {error}")),
         };
+        let clip = decode_voice(&mp3, 1.0)?;
+        accepted += 1;
+        std::fs::write(dir.join(format!("{voice}.mp3")), &mp3)?;
         let frames = clip.frames();
         let duration_ms = clip.duration_ms();
         while pcm.try_recv().is_ok() {}
@@ -81,14 +95,39 @@ async fn profile(engine: &Engine) -> Result<()> {
         })
         .await;
         samples.truncate(frames);
-        if let Some(hz) = median_f0(&samples) {
-            measured += 1;
-            println!("VOICE{voice}: F0 mediana {hz:.0} Hz");
+        let f0 =
+            median_f0(&samples).map_or_else(|| "Sin estimación".into(), |hz| format!("{hz:.0} Hz"));
+        narration.ssml = format!("<speak xml:lang=\"{comparison}\">{PROFILE_PHRASE}</speak>");
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let comparison_result =
+            match fetch_voice_mp3(engine.session(), tts_request(&narration)).await {
+                Ok(other) => {
+                    let same = decode_voice(&other, 1.0)? == decode_voice(&mp3, 1.0)?;
+                    std::fs::write(dir.join(format!("{voice}.{comparison}.mp3")), &other)?;
+                    if same {
+                        "PCM idéntico".into()
+                    } else {
+                        "PCM distinto, revisar audio".into()
+                    }
+                }
+                Err(DjError::Tts(status @ (400 | 404 | 422))) => format!("TTS {status}"),
+                Err(error) => return Err(anyhow!("VOICE{voice} ({comparison}): {error}")),
+            };
+        let name = if voice == 1 && locale.starts_with("es") {
+            "Livi".into()
         } else {
-            println!("VOICE{voice}: F0 sin estimación fiable");
-        }
+            format!("Voz {voice}")
+        };
+        writeln!(
+            report,
+            "| {voice} | {locale} | {f0} | Pendiente | {name} | {comparison_result} |"
+        )?;
     }
-    anyhow::ensure!(measured == 4, "muestras con F0: {measured}/4");
+    writeln!(
+        report,
+        "\nBarrido completo: 1–200 · {accepted} voces aceptadas."
+    )?;
+    anyhow::ensure!(accepted > 0, "ninguna voz aceptada para {locale}");
     Ok(())
 }
 

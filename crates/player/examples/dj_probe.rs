@@ -1,9 +1,9 @@
 //! Prueba manual E5b; usa el login de audio del keyring. Nunca guarda audio ni imprime tokens.
 use anyhow::{Result, bail};
-use std::{sync::Arc, time::Duration};
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
 use velo_player::{
     Engine, EngineConfig, EngineState,
-    dj::{fetch_block, fetch_voice},
+    dj::{fetch_block, fetch_voice, narration_locale, preferred_locale},
     extras::{DJ_LIVI_URI, start_dj},
 };
 
@@ -80,6 +80,17 @@ async fn probe(engine: &Arc<Engine>, mode: &str, args: &[String], seconds: u64) 
                 block.tracks.iter().filter(|t| t.intro.is_some()).count(),
                 block.tracks.iter().filter(|t| t.outro.is_some()).count(),
                 block.next_page_url.is_some()
+            );
+            let languages: BTreeSet<_> = block
+                .tracks
+                .iter()
+                .flat_map(|track| [&track.intro, &track.outro])
+                .flatten()
+                .map(|n| narration_locale(&n.ssml))
+                .collect();
+            println!(
+                "Locale solicitado: {} · xml:lang recibido: {languages:?}",
+                preferred_locale()
             );
             Ok(())
         }

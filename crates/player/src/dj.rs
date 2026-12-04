@@ -24,7 +24,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use http::{Method, Request};
+use http::{HeaderMap, HeaderValue, Method, Request, header::ACCEPT_LANGUAGE};
 use librespot_core::Session;
 use serde_json::{Value, json};
 use tokio::{
@@ -56,6 +56,52 @@ const MAX_BLOCK_TRACKS: usize = 100;
 /// Volumen de referencia de la normalización de Spotify (LUFS) al que se lleva la voz.
 const TARGET_LUFS: f32 = -14.0;
 const OUTPUT_RATE: u32 = librespot_playback::SAMPLE_RATE;
+
+fn locale_tag(tag: &str) -> Option<String> {
+    let tag = tag.split(['.', '@']).next()?.replace('_', "-");
+    let mut parts = tag.split('-');
+    let language = parts.next()?;
+    ((2..=3).contains(&language.len())
+        && language.bytes().all(|b| b.is_ascii_alphabetic())
+        && parts.all(|part| {
+            (1..=8).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_alphanumeric())
+        }))
+    .then_some(tag)
+}
+
+/// Preferencia regional del sistema para las peticiones del DJ.
+pub fn preferred_locale() -> String {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetUserDefaultLocaleName(name: *mut u16, capacity: i32) -> i32;
+        }
+        let mut name = [0; 85];
+        // La API devuelve la longitud con el terminador incluido, o cero si falla.
+        let length = unsafe { GetUserDefaultLocaleName(name.as_mut_ptr(), name.len() as i32) };
+        if length > 1
+            && let Some(locale) =
+                locale_tag(&String::from_utf16_lossy(&name[..length as usize - 1]))
+        {
+            return locale;
+        }
+    }
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .find_map(|value| locale_tag(&value))
+        .unwrap_or_else(|| "es-MX".into())
+}
+
+/// Idioma declarado en la apertura de una narración SSML.
+pub fn narration_locale(ssml: &str) -> Option<String> {
+    let opening = ssml.split_once("<speak")?.1.split_once('>')?.0;
+    let value = opening.split_once("xml:lang")?.1.trim_start();
+    let value = value.strip_prefix('=')?.trim_start();
+    let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    locale_tag(value.strip_prefix(quote)?.split_once(quote)?.0)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum DjError {
@@ -317,7 +363,15 @@ async fn fetch_page(session: &Session, url: &str) -> Result<DjBlock, DjError> {
     if !valid_page_url(url) {
         return Err(DjError::Unavailable);
     }
-    let body = tokio::time::timeout(TIMEOUT, session.spclient().get_next_page(url))
+    let mut headers = HeaderMap::new();
+    if let Ok(locale) = HeaderValue::from_str(&preferred_locale()) {
+        headers.insert(ACCEPT_LANGUAGE, locale);
+    }
+    let endpoint = url.trim_start_matches("hm:/");
+    let request = session
+        .spclient()
+        .request_as_json(&Method::GET, endpoint, Some(headers), None);
+    let body = tokio::time::timeout(TIMEOUT, request)
         .await
         .map_err(|_| DjError::Timeout)?
         .map_err(|e| {
@@ -470,8 +524,8 @@ pub fn set_voice_override(voice: Option<u64>) {
     );
 }
 
-/// `spotify.narration.proto.TtsRequest`: ssml = 2, audio_format = 3 (MP3 = 5), tts_voice = 5,
-/// tts_provider = 6, sample_rate_hz = 7. librespot-protocol trae el .proto pero no lo compila.
+/// `spotify.narration.proto.TtsRequest`: ssml = 2, audio_format = 3, language = 4,
+/// tts_voice = 5, tts_provider = 6, sample_rate_hz = 7.
 pub fn tts_request(narration: &Narration) -> Vec<u8> {
     tts_request_with(narration, VOICE_OVERRIDE.load(Ordering::Relaxed))
 }
@@ -482,6 +536,10 @@ fn tts_request_with(narration: &Narration, chosen: u64) -> Vec<u8> {
     let mut body = vec![0x12];
     varint(&mut body, narration.ssml.len() as u64);
     body.extend_from_slice(narration.ssml.as_bytes());
+    let language = narration_locale(&narration.ssml).unwrap_or_else(preferred_locale);
+    body.push(0x22);
+    varint(&mut body, language.len() as u64);
+    body.extend_from_slice(language.as_bytes());
     for (tag, value) in [
         (0x18, 5),
         (0x28, voice),
@@ -635,6 +693,15 @@ async fn session_send(
 
 /// La voz de una narración, decodificada a PCM en memoria (sin tocar el disco).
 pub async fn fetch_voice(session: &Session, narration: &Narration) -> Result<VoiceClip, DjError> {
+    let mp3 = fetch_voice_mp3(session, tts_request(narration)).await?;
+    let gain = voice_gain(narration.loudness_db, narration.true_peak_db);
+    tokio::task::spawn_blocking(move || decode_voice(&mp3, gain))
+        .await
+        .map_err(|_| DjError::Decode)?
+}
+
+/// MP3 original, también usado por el probe para guardar la muestra sin recodificar.
+pub async fn fetch_voice_mp3(session: &Session, request: Vec<u8>) -> Result<Bytes, DjError> {
     let spclient = session.spclient();
     let base = spclient
         .base_url()
@@ -648,18 +715,14 @@ pub async fn fetch_voice(session: &Session, narration: &Narration) -> Result<Voi
     let authorization = format!("{} {}", token.token_type, token.access_token);
     let client_token = spclient.client_token().await.ok();
     let http = session.http_client();
-    let mp3 = fulfill(
+    fulfill(
         &format!("{base}/client-tts/v1/fulfill"),
         &authorization,
         client_token.as_deref(),
-        tts_request(narration),
+        request,
         |request| session_send(http, request),
     )
-    .await?;
-    let gain = voice_gain(narration.loudness_db, narration.true_peak_db);
-    tokio::task::spawn_blocking(move || decode_voice(&mp3, gain))
-        .await
-        .map_err(|_| DjError::Decode)?
+    .await
 }
 
 /// Sintetiza una frase de Velo con la misma preferencia de voz que las narraciones de Livi.
@@ -668,8 +731,18 @@ pub async fn fetch_phrase_voice(session: &Session, phrase: &str) -> Result<Voice
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;");
+    let locale = preferred_locale();
+    let language = if locale
+        .split('-')
+        .next()
+        .is_some_and(|lang| lang.eq_ignore_ascii_case("es"))
+    {
+        locale.as_str()
+    } else {
+        "es-MX"
+    };
     let narration = Narration {
-        ssml: format!("<speak xml:lang=\"es-MX\">{text}</speak>"),
+        ssml: format!("<speak xml:lang=\"{language}\">{text}</speak>"),
         voice: 1,
         provider: 6,
         sample_rate: 44_100,
@@ -1595,7 +1668,7 @@ mod tests {
     #[test]
     fn tts_request_is_encoded_byte_by_byte() {
         let narration = Narration {
-            ssml: "<speak>Hola</speak>".into(),
+            ssml: "<speak xml:lang='es-MX'>Hola</speak>".into(),
             voice: 35,
             provider: 6,
             sample_rate: 44_100,
@@ -1606,8 +1679,9 @@ mod tests {
             artist: "DJ".into(),
             album: "DJ".into(),
         };
-        let mut expected = vec![0x12, 19];
-        expected.extend_from_slice(b"<speak>Hola</speak>");
+        let mut expected = vec![0x12, 36];
+        expected.extend_from_slice(b"<speak xml:lang='es-MX'>Hola</speak>");
+        expected.extend_from_slice(b"\x22\x05es-MX");
         // audio_format=MP3, voice=35, provider=SONANTIC_FAST, 44100 = 0xAC44 → C4 D8 02.
         expected.extend_from_slice(&[0x18, 5, 0x28, 35, 0x30, 6, 0x38, 0xC4, 0xD8, 0x02]);
         assert_eq!(tts_request(&narration), expected);
