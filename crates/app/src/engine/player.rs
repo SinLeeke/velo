@@ -28,6 +28,7 @@ use velo_services::transitions::Transition;
 pub mod history;
 
 use super::audio::audio_message;
+use super::volume_memory::{VOLUME_ECHO_WINDOW, VOLUME_HOLD, VolumeEchoes};
 
 use super::clock::{Clock, PositionGate, TICK, should_tick};
 use super::images::{Generation, Thumbnailer};
@@ -46,11 +47,10 @@ use crate::model::ModelOp;
 const MIX_REORDER_MAX: usize = 400;
 /// Canciones siguientes cuyo análisis se pide por adelantado.
 const ANALYSIS_AHEAD: usize = 2;
-/// Pause between volume requests while the slider is being dragged.
+/// Pause between volume requests while the slider is being dragged. Velo's engine keeps a single
+/// request in flight by itself (`velo_player` volume gate).
 const VOLUME_COALESCE: Duration = Duration::from_millis(150);
 const VOLUME_COALESCE_LOCAL: Duration = Duration::from_millis(16);
-/// After the user moves the volume, source reports do not overwrite it for this long.
-const VOLUME_HOLD: Duration = Duration::from_millis(1500);
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PlayerView {
@@ -148,6 +148,8 @@ struct Inner {
     cover_task: Option<AbortHandle>,
     liked_uri: Option<String>,
     volume_set_at: Option<Instant>,
+    /// Lo que se mandó desde entonces, para reconocer sus ecos tardíos.
+    volume_echoes: VolumeEchoes,
     /// Hay una tarea de un solo disparo esperando el fin del hold de volumen.
     volume_recheck: bool,
     devices_available: bool,
@@ -603,6 +605,7 @@ impl PlayerCtl {
                 cover_task: None,
                 liked_uri: None,
                 volume_set_at: None,
+                volume_echoes: VolumeEchoes::default(),
                 volume_recheck: false,
                 devices_available: false,
                 queue_identity: (
@@ -795,6 +798,9 @@ impl PlayerCtl {
                 self.env.account.queue_revision(),
             );
             st.device_available |= i.devices_available;
+            if i.active != idx || i.queue_identity.2 != identity.2 {
+                i.volume_echoes.forget();
+            }
             i.active = idx;
             let track_changed = match (&i.track, &st.track) {
                 (Some(old), Some(new)) => !old.same_track(new),
@@ -846,9 +852,12 @@ impl PlayerCtl {
         });
 
         let volume_guard = self.lock();
-        let hold_volume = volume_guard
+        let volume_idle = volume_guard
             .volume_set_at
-            .is_some_and(|t| now.saturating_duration_since(t) < VOLUME_HOLD);
+            .map(|t| now.saturating_duration_since(t));
+        let volume = st
+            .volume
+            .filter(|v| volume_guard.volume_echoes.accepts(*v, volume_idle));
         let can_control = can_control(
             &st,
             account.signed_in,
@@ -881,7 +890,7 @@ impl PlayerCtl {
             next.is_playing = st.is_playing;
             next.shuffle = st.shuffle;
             next.repeat = repeat_to_i32(st.repeat);
-            if let (Some(volume), false) = (st.volume, hold_volume) {
+            if let Some(volume) = volume {
                 next.volume = i32::from(volume);
                 next.volume_memory.observe(next.volume);
             }
@@ -1508,7 +1517,12 @@ impl PlayerCtl {
         }
         let v = volume.clamp(0, 100) as u8;
         let mut guard = self.lock();
-        guard.volume_set_at = Some(Instant::now());
+        let now = Instant::now();
+        let idle = guard
+            .volume_set_at
+            .map(|t| now.saturating_duration_since(t));
+        guard.volume_echoes.sent(v, idle);
+        guard.volume_set_at = Some(now);
         self.view.send_modify(|view| {
             view.volume = i32::from(v);
             view.volume_memory.observe(view.volume);
@@ -1522,36 +1536,45 @@ impl PlayerCtl {
     }
 
     /// Al vencer el hold se reconcilia una vez con el volumen real (si la orden falló, se
-    /// revierte el valor optimista). Tarea de un solo disparo: sin timer en reposo.
+    /// revierte el valor optimista). Si la fuente todavía repite un valor viejo de Velo, se
+    /// vuelve a mirar al cerrarse el plazo de los ecos. Sin timer en reposo.
     fn recheck_volume_after_hold(self: &Arc<Self>) {
         let this = self.clone();
         self.env.rt.spawn(async move {
             loop {
-                let remaining = {
+                let wait = {
                     let mut g = this.lock();
-                    let left = g.volume_set_at.map_or(Duration::ZERO, |t| {
-                        (t + VOLUME_HOLD).saturating_duration_since(Instant::now())
-                    });
-                    if left.is_zero() {
-                        g.volume_recheck = false;
-                        break;
+                    let idle = g
+                        .volume_set_at
+                        .map(|t| Instant::now().saturating_duration_since(t));
+                    match idle {
+                        Some(idle) if idle < VOLUME_HOLD => Some(VOLUME_HOLD - idle),
+                        _ => {
+                            let pending = !this.recompute_volume(&g.volume_echoes, idle);
+                            let wait = idle
+                                .filter(|_| pending)
+                                .map(|idle| VOLUME_ECHO_WINDOW.saturating_sub(idle));
+                            if wait.is_none() {
+                                g.volume_recheck = false;
+                            }
+                            wait
+                        }
                     }
-                    left
                 };
-                tokio::time::sleep(remaining.max(Duration::from_millis(10))).await;
+                let Some(wait) = wait else { break };
+                tokio::time::sleep(wait.max(Duration::from_millis(10))).await;
             }
-            this.recompute_volume();
         });
     }
 
-    fn recompute_volume(&self) {
-        let held = self
-            .lock()
-            .volume_set_at
-            .is_some_and(|t| Instant::now().saturating_duration_since(t) < VOLUME_HOLD);
-        let Some(volume) = self.media_state.borrow().volume.filter(|_| !held) else {
-            return;
+    /// Pasa a la vista el volumen de la fuente activa. `false`: era un eco y quedó fuera.
+    fn recompute_volume(&self, echoes: &VolumeEchoes, idle: Option<Duration>) -> bool {
+        let Some(volume) = self.media_state.borrow().volume else {
+            return true;
         };
+        if !echoes.accepts(volume, idle) {
+            return false;
+        }
         self.view.send_if_modified(|v| {
             if v.volume == i32::from(volume) {
                 return false;
@@ -1560,6 +1583,7 @@ impl PlayerCtl {
             v.volume_memory.observe(v.volume);
             true
         });
+        true
     }
 
     pub fn toggle_shuffle(self: &Arc<Self>) {
@@ -2234,7 +2258,7 @@ impl PlayerCtl {
                     !saved
                 }
                 (Err(e), None) => {
-                    this.env.report(&e);
+                    this.env.report_background(&e);
                     return;
                 }
             };
@@ -2604,7 +2628,7 @@ impl PlayerCtl {
         if !account.signed_in {
             return Err(VeloError::NotAuthenticated);
         }
-        if !account.is_premium {
+        if account.premium_missing() {
             return Err(VeloError::PremiumRequired);
         }
         let other_active = self.sources.iter().any(|s| {
@@ -3790,7 +3814,7 @@ mod tests {
         let rt = runtime();
         let (_dir, env) = super::super::test_env(&rt);
         rt.block_on(async {
-            let _manual = ManualTime::start().await;
+            let _manual = ManualTime::new();
             env.account.view.send_modify(|v| {
                 v.signed_in = true;
                 v.is_premium = true;

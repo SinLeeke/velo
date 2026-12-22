@@ -45,7 +45,10 @@ pub fn cluster_updates(session: &Session) -> Option<watch::Receiver<Option<Clust
 }
 pub fn cluster_state(session: &Session) -> Option<ClusterState> {
     let Some(rx) = cluster_updates(session) else {
-        tracing::debug!(invalid = session.is_invalid(), "cluster: no channel for this session");
+        tracing::debug!(
+            invalid = session.is_invalid(),
+            "cluster: no channel for this session"
+        );
         return None;
     };
     let state = rx.borrow().clone();

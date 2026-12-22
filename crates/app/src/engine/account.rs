@@ -137,8 +137,9 @@ pub struct AccountView {
 }
 
 impl AccountView {
+    /// Sin Premium, y ya lo dijo el perfil (antes de que llegue no se sabe).
     pub fn premium_missing(&self) -> bool {
-        self.signed_in && !self.is_premium
+        self.signed_in && !self.user_id.is_empty() && !self.is_premium
     }
 }
 
@@ -368,16 +369,14 @@ impl Account {
                 let (Some(this), Some(provider)) = (this.upgrade(), provider.upgrade()) else {
                     break;
                 };
-                if this
-                    .current_provider()
-                    .is_some_and(|p| Arc::ptr_eq(&p, &provider))
+                // El cupo agotado no es un cartel: no hay nada que el usuario pueda hacer.
+                if reason != "quota"
+                    && this
+                        .current_provider()
+                        .is_some_and(|p| Arc::ptr_eq(&p, &provider))
                 {
                     this.view.send_modify(|v| {
-                        v.app_warning = sign_in_message(&if reason == "quota" {
-                            VeloError::RateLimited(Duration::ZERO)
-                        } else {
-                            VeloError::Other("invalid_client".into())
-                        })
+                        v.app_warning = sign_in_message(&VeloError::Other("invalid_client".into()))
                     });
                 }
             }

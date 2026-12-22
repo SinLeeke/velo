@@ -314,6 +314,7 @@ impl AudioCtl {
         }
         let result = self.launch_if_current(false, Some(ticket)).await;
         if let Err(e) = &result {
+            self.view.send_modify(|v| v.needs_login = true);
             self.fail(e);
         }
         result
@@ -345,20 +346,43 @@ impl AudioCtl {
         let this = self.clone();
         self.rt.spawn(async move {
             if !login::has_stored_login(login::keyring_store()).await {
+                this.view.send_modify(|v| v.needs_login = true);
                 return;
             }
-            if let Err(e) = this.launch(false).await {
-                tracing::warn!(error = %e, "audio engine unavailable at startup");
-            }
+            let generation = this.generation.load(Ordering::SeqCst);
+            let connector = this.clone();
+            let mut retry = None;
+            this.connect_stored(generation, &STARTUP_DELAYS, move || {
+                let this = connector.clone();
+                let expected = retry.replace(generation);
+                async move { this.launch_if_current(false, expected).await }
+            })
+            .await;
         });
     }
 
-    async fn connect_stored<F, Fut>(&self, _generation: u64, _delays: &[Duration], mut launch: F)
+    /// Conecta con el login guardado sin molestar: reintenta con backoff y solo al rendirse
+    /// marca que hace falta el usuario.
+    async fn connect_stored<F, Fut>(&self, generation: u64, delays: &[Duration], mut launch: F)
     where
         F: FnMut() -> Fut,
         Fut: std::future::Future<Output = Result<(), PlayerError>>,
     {
-        let _ = launch().await;
+        for delay in delays {
+            tokio::time::sleep(*delay).await;
+            // Cerrar sesión o «Activar» a mano ya lo resolvieron.
+            if self.generation.load(Ordering::SeqCst) != generation || self.engine().is_some() {
+                return;
+            }
+            match launch().await {
+                Ok(()) => return,
+                Err(PlayerError::NotSignedIn) => break,
+                Err(e) => tracing::warn!(error = %e, "audio engine unavailable at startup"),
+            }
+        }
+        if self.generation.load(Ordering::SeqCst) == generation && self.engine().is_none() {
+            self.view.send_modify(|v| v.needs_login = true);
+        }
     }
 
     /// `Account.enableAudio()`: the one-time browser login, then the engine.
@@ -379,7 +403,10 @@ impl AudioCtl {
                 tracing::warn!(error = %e, "enabling audio failed");
                 this.fail(&e);
             }
-            this.view.send_modify(|v| v.busy = false);
+            this.view.send_modify(|v| {
+                v.busy = false;
+                v.needs_login |= !v.ready;
+            });
         });
     }
 
@@ -541,6 +568,7 @@ impl AudioCtl {
                     .send_modify(|v| v.playback_error = true);
                 if matches!(e, PlayerError::NotSignedIn) {
                     let _ = login::forget_login(durable).await;
+                    self.view.send_modify(|v| v.needs_login = true);
                 }
                 if !interactive {
                     self.view.send_modify(|v| v.busy = false);
@@ -590,7 +618,10 @@ impl AudioCtl {
         let mut stopped = engine.stopped();
         let availability = Arc::downgrade(&engine);
         *slot = Some(engine);
-        self.view.send_modify(|v| v.ready = true);
+        self.view.send_modify(|v| {
+            v.ready = true;
+            v.needs_login = false;
+        });
         drop(slot);
         self.rt.spawn(async move {
             if let Some(engine) = availability.upgrade() {
@@ -670,6 +701,7 @@ impl AudioCtl {
             .record(std::time::Instant::now())
         {
             let message = "La sesión de audio se desconecta repetidamente. Reactiva la reproducción en Ajustes.".to_string();
+            self.view.send_modify(|v| v.needs_login = true);
             let _ = self.failures.send(message.clone());
             let _ = self.errors.send(message);
             return;
@@ -688,6 +720,7 @@ impl AudioCtl {
             }
         }
         if self.generation.load(Ordering::SeqCst) == generation && self.engine().is_none() {
+            self.view.send_modify(|v| v.needs_login = true);
             self.fail(&PlayerError::Stopped);
         }
     }
@@ -737,7 +770,10 @@ impl AudioCtl {
     pub fn sign_out(self: &Arc<Self>) {
         let detached = self.detach();
         self.cancellation.send_modify(|v| *v = v.wrapping_add(1));
-        self.view.send_replace(AudioView::default());
+        self.view.send_replace(AudioView {
+            needs_login: true,
+            ..AudioView::default()
+        });
         let this = self.clone();
         self.rt.spawn(async move {
             let _operation = this.operation.lock().await;
