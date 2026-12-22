@@ -159,14 +159,14 @@ function world(trio, dark) {
 
     out.text = make(dark ? 0.975 : 0.185, n * 0.35, A.h)
     out.textSecondary = readable(dark ? 0.815 : 0.415, n * 0.9, A.h, worst, 4.6, dark)
-    out.textTertiary = readable(dark ? 0.700 : 0.480, n * 0.9, A.h, worst, 4.55, dark)
+    out.textTertiary = readable(dark ? 0.700 : 0.480, n * 0.9, A.h, worst, dark ? 4.8 : 4.55, dark)
     out.textDisabled = make(dark ? 0.47 : 0.72, n, A.h)
     out.controlBorder = readable(dark ? 0.55 : 0.60, n * 1.2, A.h, worst, 3.1, dark)
     // Between a neutral grey and white: legible and calm on every ground.
     out.danger = readable(dark ? 0.72 : 0.52, 0.17, 22, worst, 4.55, dark)
 
     // The one that stands out: `accent` also reads as small text, `accentFill` is its vivid tone.
-    const cp = Math.max(!dark && warmth(P.h) > 0 ? 0.17 : 0.105, Math.min(0.19, P.c * 1.2))
+    const cp = Math.max(!dark && warmth(P.h) > 0 ? 0.17 : 0.125, Math.min(0.19, P.c * 1.2))
     // On paper a yellow can only be mustard: there it burns to orange, as far as it still stands
     // apart from the other two.
     let hp = P.h
@@ -175,11 +175,12 @@ function world(trio, dark) {
         while (hp < P.h && Math.min(ca < 0.012 ? 180 : apart(hp, A.h), cb < 0.012 ? 180 : apart(hp, hb)) < STANDS_OUT + 2) hp += 2
         hp = mixHue(P.h, hp, warmth(P.h))
     }
-    out.accent = readable(dark ? vivid(cp, hp, 0.72, 0.85) : 0.50, cp, hp, worst, 4.6, dark)
+    out.accent = readable(dark ? vivid(cp, hp, 0.72, 0.85) : 0.50, cp, hp, worst, dark ? 4.8 : 4.6, dark)
     out.accentFill = dark ? out.accent : readable(vivid(cp, hp, 0.50, 0.66), cp, hp, out.surface3, 3.1, false)
-    // On paper a cool pop carries white ink, so it goes a little deeper; amber keeps its dark ink.
-    if (!dark && warmth(hp) < 0.5)
-        for (let l = 0.62; l > 0.3 && ratio(Qt.rgba(1, 1, 1, 1), out.accentFill) < 5.2; l -= 0.01) out.accentFill = make(l, cp, hp)
+    // On paper a cool pop carries white ink, so it goes a little deeper; amber keeps its dark ink
+    // while it is light enough for it.
+    if (!dark && (warmth(hp) < 0.5 || ratio(make(0.17, 0.035, P.h), out.accentFill) < 4.6))
+        for (let l = 0.62; l > 0.3 && ratio(Qt.rgba(1, 1, 1, 1), out.accentFill) < 5.35; l -= 0.01) out.accentFill = make(l, cp, hp)
     const af = lch(out.accentFill), at = lch(out.accent)
     out.accentHover = make(at.l + (dark ? 0.045 : -0.05), at.c, at.h)
     out.accentFillHover = make(af.l + (dark ? 0.04 : 0.02), af.c, af.h)

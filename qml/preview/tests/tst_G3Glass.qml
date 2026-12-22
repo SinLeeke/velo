@@ -135,15 +135,16 @@ TestCase {
     function test_glass_controls() {
         setGlass(true)
         const chip = createTemporaryObject(chipComponent, test)
-        const sheen = findChild(chip, "glassSheenCatch").parent
-        verify(sheen.visible)
-        compare(sheen.rest, "frost")
+        // One body, two finishes (ButtonBody): a lens with Glass, a satin piece without it, and a
+        // plain bordered pill in Modo rendimiento.
+        const relief = () => findChild(chip, "buttonRelief")
+        compare(relief().glass, 1)
         Theme.performanceMode = true
         verify(!Theme.g3.glass)
-        verify(!sheen.visible)
+        tryVerify(() => relief() === null)
         Theme.performanceMode = false
         setGlass(false)
-        verify(!sheen.visible)
+        tryVerify(() => relief() !== null && relief().glass === 0)
     }
 
     // B: the search box is centered on the window, whatever the page or the sidebar's width.

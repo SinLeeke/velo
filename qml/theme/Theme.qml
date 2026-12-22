@@ -578,7 +578,7 @@ QtObject {
         readonly property int compact: Math.max(theme.px(28), theme.size.minimumHitTarget)   // inside a list header
         readonly property color fill: theme._paint.satin
         readonly property color fillHover: theme._paint.satinHover
-        readonly property color border: theme.dark ? Qt.rgba(theme.blendText.r, theme.blendText.g, theme.blendText.b, 0.60) : Qt.rgba(theme.blendA.r, theme.blendA.g, theme.blendA.b, 0.80)
+        readonly property color border: theme.dark ? Qt.rgba(theme.blendText.r, theme.blendText.g, theme.blendText.b, 0.60) : theme.controlBorder
         readonly property color borderHover: theme.dark ? theme.blendText : theme.blendA
         function wash(share) { return Qt.tint(theme.bg, Qt.rgba(theme.blendA.r, theme.blendA.g, theme.blendA.b, share)) }
     }
@@ -1880,7 +1880,7 @@ QtObject {
         // Library chrome (sidebar, player bar) over a quiet backdrop (no cover bloom, only bg +
         // ambient, both bounded): far less tint, so the ambient shows through the frost. With a
         // cover bloom behind it keeps G3's tint (check_contrast.py, glass.chrome).
-        readonly property real quietChrome: theme.dark ? 0.58 + 0.09 * theme.light.gold : 0.55
+        readonly property real quietChrome: theme.dark ? 0.63 + 0.06 * theme.light.gold : 0.55
         readonly property real chromeSaturation: 1.5   // docs (Card): the face saturates 1.5x
         // G5a-3: Liquid Glass slider (docs: Slider). A white pill at rest (restFrost 1) that clears
         // into a lens bending the track while held (refraction 37 of 120 units, dispersion 0.12,
