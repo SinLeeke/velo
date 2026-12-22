@@ -69,7 +69,11 @@ Scene {
     property bool spreads: false
     property bool byNight: Theme.dark
     readonly property var trio: Theme.trio
-    onTrioChanged: Qt.callLater(recolor)     // one palette arrives as several changes
+    // One palette arrives as several changes, and so does a layout: both wait for the event loop
+    // (timers and not Qt.callLater, which would still call a scene that is being taken away).
+    onTrioChanged: recolorSoon.restart()
+    Timer { id: recolorSoon; interval: 0; onTriggered: scene.recolor() }
+    Timer { id: pourSoon; interval: 0; onTriggered: scene.pour() }
     function recolor() {
         const a = Theme.trio.a, b = Theme.trio.b, pop = Theme.trio.pop
         if (Qt.colorEqual(a, tintA) && Qt.colorEqual(b, tintB) && Qt.colorEqual(pop, tintPop))
@@ -171,7 +175,7 @@ Scene {
         lastCover = Qt.point(cover.x, cover.y)
         redraw()
     }
-    function repour() { if (seed > 0) Qt.callLater(pour) }
+    function repour() { if (seed > 0) pourSoon.restart() }
     onCoverChanged: repour()
     onAspectChanged: repour()
     Component.onCompleted: {
