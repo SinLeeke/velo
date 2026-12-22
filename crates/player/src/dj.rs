@@ -91,6 +91,16 @@ pub fn preferred_locale() -> String {
         .unwrap_or_else(|| "es-MX".into())
 }
 
+/// Idioma en que hablará el DJ: el de su última narración (lo decide Spotify, no Windows); si
+/// aún no sonó ninguna, el del sistema.
+pub fn expected_language(last: &str) -> String {
+    if last.is_empty() {
+        preferred_locale()
+    } else {
+        last.to_owned()
+    }
+}
+
 /// Idioma declarado en la apertura de una narración SSML.
 pub fn narration_locale(ssml: &str) -> Option<String> {
     let opening = ssml.split_once("<speak")?.1.split_once('>')?.0;

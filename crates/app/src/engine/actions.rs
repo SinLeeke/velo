@@ -563,12 +563,11 @@ impl ActionsCtl {
             if speaking(&engine) {
                 return;
             }
+            let language =
+                velo_player::dj::expected_language(&this.env.prefs.settings().playback.dj_language);
             let clip = tokio::time::timeout(
                 Duration::from_secs(8),
-                velo_player::dj::fetch_phrase_voice(
-                    engine.session(),
-                    "Hola, así sueno yo cuando soy tu DJ.",
-                ),
+                velo_player::dj::fetch_sample_voice(engine.session(), &language),
             )
             .await;
             if !current() || speaking(&engine) {

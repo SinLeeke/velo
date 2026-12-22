@@ -674,8 +674,21 @@ impl AudioCtl {
                     let _ = self.errors.send(error.to_string());
                 }
             }
+            if let Some(language) = &state.dj.language {
+                self.remember_dj_language(language);
+            }
             self.state.send_replace(state);
         })
+    }
+
+    /// Se guarda para nombrar bien las voces también antes de que el DJ vuelva a hablar.
+    fn remember_dj_language(&self, language: &str) {
+        let preferences = self.preferences.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(prefs) = preferences.as_ref()
+            && prefs.settings().playback.dj_language != language
+        {
+            prefs.update_settings(|s| s.playback.dj_language = language.to_owned());
+        }
     }
 
     fn with_current_engine(&self, generation: u64, publish: impl FnOnce()) -> bool {
@@ -908,6 +921,23 @@ mod tests {
         audio.stopped(0).await;
         assert!(audio.view.borrow().needs_login);
         assert!(toasts.try_recv().is_ok(), "rendirse sí se avisa");
+    }
+
+    #[tokio::test]
+    async fn the_language_the_dj_spoke_is_kept_for_the_voice_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefs = super::super::prefs::Prefs::for_test(
+            tokio::runtime::Handle::current(),
+            dir.path().to_path_buf(),
+        );
+        let audio = AudioCtl::new(
+            tokio::runtime::Handle::current(),
+            broadcast::channel(1).0,
+            "Velo",
+        );
+        audio.bind_settings(prefs.clone());
+        audio.remember_dj_language("en-US");
+        assert_eq!(prefs.settings().playback.dj_language, "en-US");
     }
 
     #[tokio::test]

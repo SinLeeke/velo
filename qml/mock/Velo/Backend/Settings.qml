@@ -51,7 +51,10 @@ QtObject {
     property bool mixAuto: false                 // Mixear: always mix consecutive songs (hot)
     property string djVoice: "auto"              // DJ voice: "auto" (Spotify's) or an id of djVoiceIds
     readonly property var djVoiceIds: ["auto", "1", "33", "35", "40"]
-    readonly property var djVoiceNames: ["Automática", "Livi", "Nico", "Fabi", "Luna"]
+    readonly property var djVoiceNames: ["Automática", "Livi", "Voz de hombre", "Mujer · tono alto", "Mujer · tono medio"]
+    // Who speaks each voice (gender / tone), same order as djVoiceIds.
+    readonly property var djVoiceDescriptions: ["La que elige Spotify", "Mujer · la DJ de Spotify en español",
+        "Hombre · tono grave", "Mujer · tono alto", "Mujer · tono medio"]
     property bool audioCacheEnabled: true
     property int audioCacheLimitMb: 1024         // 512 | 1024 | 4096
     property bool sidebarCompact: false

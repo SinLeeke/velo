@@ -1199,6 +1199,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_dj_voice_is_named_after_who_speaks_that_language() {
+        assert_eq!(dj_voice_label("1", "es-CL").0, "Livi");
+        assert_eq!(dj_voice_label("1", "en-US").0, "X");
+        for language in ["es-MX", "en-US"] {
+            let mut names: Vec<_> = DJ_VOICES
+                .iter()
+                .map(|id| dj_voice_label(id, language).0)
+                .collect();
+            assert!(
+                names
+                    .iter()
+                    .all(|n| !n.is_empty() && !n.starts_with("Voz 2"))
+            );
+            names.sort_unstable();
+            names.dedup();
+            assert_eq!(names.len(), DJ_VOICES.len(), "{language}");
+        }
+    }
+
+    #[test]
     fn s9_defaults_and_engine_boundary() {
         let s = Settings::default();
         assert_eq!(s.visualizer.player_bar_mode, "off");
