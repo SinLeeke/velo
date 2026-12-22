@@ -1,4 +1,5 @@
 import QtQuick
+import Velo.Backend as Backend
 import "../theme"
 import "library"
 import "settings"
@@ -10,6 +11,8 @@ import "settings"
 Column {
     id: root
     property string mood: "sleep"           // "sad" | "sleep" | "think" | "" (she waves)
+    // Any of her strips (mascot/sheets.js) instead of `mood`, only for people who keep Veli on.
+    property string mascotPose: ""
     property string title: ""
     property string message: ""
     property string actionText: ""
@@ -26,7 +29,7 @@ Column {
         id: veli
         objectName: "emptyStateVeli"
         x: root.centered ? (root.width - width) / 2 : 0
-        pose: root.mood
+        pose: root.mascotPose !== "" && Backend.Settings.mascotEnabled ? root.mascotPose : root.mood
         pixels: Math.max(1, Math.round(2 * Theme.zoomFactor))
     }
     LibraryLabel {

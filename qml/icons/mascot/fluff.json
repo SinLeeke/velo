@@ -1,0 +1,24 @@
+{
+  "image": "fluff.png",
+  "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
+    48,
+    48
+  ],
+  "frames": 18,
+  "from": 0,
+  "fps": 14,
+  "loop": false,
+  "still": 7,
+  "beats": 0,
+  "family": "fluff",
+  "pivot": [
+    24,
+    46
+  ]
+}

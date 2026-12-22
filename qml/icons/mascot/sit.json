@@ -1,14 +1,24 @@
 {
   "image": "sit.png",
-  "frames": 8,
   "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
     48,
     48
   ],
-  "fps": 5,
+  "frames": 20,
+  "from": 0,
+  "fps": 8,
   "loop": true,
+  "still": 2,
+  "beats": 0,
+  "family": "sit",
   "pivot": [
     24,
-    39
+    40
   ]
 }

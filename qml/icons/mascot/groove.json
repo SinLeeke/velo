@@ -1,0 +1,24 @@
+{
+  "image": "groove.png",
+  "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
+    48,
+    48
+  ],
+  "frames": 27,
+  "from": 3,
+  "fps": 9,
+  "loop": true,
+  "still": 9,
+  "beats": 4,
+  "family": "groove",
+  "pivot": [
+    24,
+    46
+  ]
+}

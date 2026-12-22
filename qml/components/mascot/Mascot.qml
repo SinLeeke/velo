@@ -2,20 +2,27 @@ import QtQuick
 import Velo.Backend as Backend
 import "../../theme"
 import "sheets.js" as Sheets
+import "brain.js" as Brain
 
 // V2: Veli, Velo's pixel-art mascot, living inside the window (Ajustes · mascotEnabled; the host
-// Loader is inactive while it is off). She walks on the top edge of the player bar (floorY),
-// reacts to the player, the DJ and the library, and can be picked up with the mouse.
-// One Timer plays the sprite strips (qml/icons/mascot, sheets.js from gen_veli.py) and runs her
-// idle "brain"; movement uses render-thread Animators. Cost control: nothing runs with the
-// window minimized or hidden, in the background when effects pause there, after a long time
-// unfocused or asleep (she freezes, zero timers), and in Modo rendimiento (still idle pose).
-// Reducir movimiento: no walking or falling; poses change without interpolation.
+// Loader is inactive while it is off). She walks on the top edge of the player bar (floorY), dances
+// to the song on its beat, reacts to the player, the DJ, the library and the mouse, and can be
+// picked up. What she does in each case is a row in brain.js; how it looks, a strip in sheets.js
+// (gen_veli.py). This file only plays strips and moves her.
+// One Timer plays the strips (qml/icons/mascot) and runs her "brain"; movement uses render-thread
+// Animators. Cost control: nothing runs with the window minimized or hidden, in the background when
+// effects pause there, after a long time unfocused or asleep (she freezes, zero timers), and in
+// Modo rendimiento (still idle pose). Reducir movimiento: no walking, falling or dancing; each pose
+// is one held frame.
 Item {
     id: root
     // Where her feet rest (top edge of the player bar) and the highest point she can be carried to.
     property real floorY: height
     property real ceilingY: 0
+    // For illustrations (VeliCameo): a strip to hold instead of living, and whether the app's
+    // events reach her at all.
+    property string posed: ""
+    property bool reactive: true
 
     readonly property int pixelScale: Math.max(1, Math.round(2 * Theme.zoomFactor))
     readonly property real box: Sheets.frameSize * pixelScale
@@ -28,52 +35,107 @@ Item {
     property bool dozed: false
     readonly property bool live: visible && Theme.windowVisible && Theme.interactionAllowed && !still && !dozed
 
-    // What she is doing. physical (grabbed | fall | fly) beats a one-shot reaction, which beats
-    // the mood (talk, think, sad, sleep, listen/dance); when idle, the wander activity (walk | sit).
+    // --- what she is doing -------------------------------------------------------------------
+    // physical (grabbed | fall | fly) beats a one-shot reaction, then being stroked, the cursor
+    // nearby, and the mood (Brain.moods); when idle, the wander activity (walk | sit | preen…).
     property string physical: ""
     property string oneShot: ""
     property string activity: ""
+    property bool petting: false
+    property bool attending: false
     property bool asleep: false
-    property string mood: "listen"
     property bool facingLeft: false
+
+    // The song: energy and tempo from the backend when it has them (the bridge may not yet).
+    readonly property real energy: typeof Backend.Player.trackEnergy === "number" ? Backend.Player.trackEnergy : -1
+    readonly property real bpm: typeof Backend.Player.trackBpm === "number" && Backend.Player.trackBpm > 0
+                                ? Backend.Player.trackBpm * (Backend.Player.fxSpeed || 1) : 0
+    property real heard: -1                // averaged live pulse, committed at the end of a bar
+    property int bar: 0                    // position in the program below
+    readonly property string style: Brain.danceFor(energy, bpm, heard)
+    readonly property bool lyrics: Backend.Lyrics.status === "synced" && Backend.Lyrics.activeIndex >= 0
+    readonly property var program: Brain.program(style, Backend.Player.djActive === true, lyrics)
     readonly property bool offline: Backend.Settings.playbackStatus === "error"
                                     || Backend.Settings.playbackStatus === "reconnecting"
-    readonly property string base: {
-        const P = Backend.Player
-        if (P.djActive && P.djSpeaking) return "talk"
-        if (Backend.Actions.djRequestState === "buscando") return "think"
-        if (offline) return "sad"
-        if (asleep) return "sleep"
-        if (P.isPlaying && P.hasSession) return typeof P.energy === "number" ? (P.energy >= 0.6 ? "dance" : "listen") : mood
-        return "idle"
-    }
-    readonly property string pose: still ? "idle" : physical || oneShot || (base !== "idle" ? base : activity || "idle")
-    readonly property var sheet: Sheets.states[pose]
+    readonly property string base: !reactive ? "idle" : Brain.moodFor({
+        djSpeaking: Backend.Player.djActive && Backend.Player.djSpeaking,
+        searching: Backend.Actions.djRequestState === "buscando",
+        offline: offline, asleep: asleep, mixing: Backend.Player.mixing === true,
+        playing: Backend.Player.isPlaying && Backend.Player.hasSession,
+        step: program[bar % program.length]
+    })
+    readonly property string pose: still ? posed || "idle"
+        : physical || oneShot || posed || (petting ? "pet" : attending ? "gaze" : base !== "idle" ? base : activity || "idle")
+
+    // --- what is on screen ---------------------------------------------------------------------
+    // `pose` is the intention; `shown` follows it, leaving a strip through its own way out.
+    property string shown: "idle"
+    readonly property var sheet: Sheets.states[shown]
     property int frame: 0
-    onPoseChanged: frame = 0
+    property string phase: "loop"          // in | loop | out
+    signal barDone(string name)            // a loop came round
+    onPoseChanged: show(pose)
+    function show(next) {
+        const to = Sheets.states[next]
+        if (next === shown && phase !== "out") return
+        const calm = live && !reduced && physical === "" && oneShot === ""
+        if (calm && sheet.from > 0 && sheet.family !== to.family) {
+            if (phase === "loop") frame = sheet.from
+            phase = "out"
+            return
+        }
+        enter(next)
+    }
+    function enter(name) {
+        const related = Sheets.states[name].family === sheet.family && phase === "loop"
+        shown = name
+        if (reduced || !live) { phase = "loop"; frame = sheet.still; schedule(1500); return }
+        phase = sheet.from > 0 && !related ? "in" : "loop"
+        frame = phase === "in" ? 0 : sheet.from
+        if (phase === "loop") startLoop(related)
+        else schedule(1000 / 14)
+    }
+    // Reducir movimiento and frozen illustrations: the strip's most telling frame.
+    function hold() { shown = pose; phase = "loop"; frame = sheet.still }
 
     // Clock for the brain (ms); pausedAt = when the music stopped, 0 while it plays.
     property real pausedAt: Backend.Player.isPlaying ? 0 : Date.now()
     property real blurredAt: 0
+    property bool blurNap: false
     property real asleepAt: 0
     property real hoverSince: 0
+    property real shotAt: 0
+    property real trackAt: 0
+    property real petUntil: 0
+    property real attendUntil: 0
+    property real attendAfter: 0
+    property real volumeAfter: 0
+    property int gaze: 0
     property int sitLoops: 0
-    readonly property bool night: new Date().getHours() < 6
+    property string lastIdle: ""
+    property bool night: Brain.isNight(new Date().getHours())
+    // Last known place in the song: tells a skip from a song that simply ended.
+    property string uriSeen: ""
+    property real leftSeen: Infinity
 
     readonly property alias veli: veli
     readonly property alias tick: tick
     readonly property alias falling: falling
     readonly property alias walker: walker
 
+    function react(event) { play(Brain.reactions[event]) }
     function play(name) {
         if (still || physical !== "") return
         wake()
         stopWalk()
         activity = ""
-        oneShot = name
-        frame = 0
+        petting = attending = false
+        shotAt = Date.now()
+        if (oneShot === name) enter(name)      // the same reaction again starts over
+        else oneShot = name
     }
-    function wake() { asleep = false; dozed = false; asleepAt = 0 }
+    function wake() { asleep = false; dozed = false; blurNap = false; asleepAt = 0 }
+    function wakeUp() { if (asleep) react("woke"); else wake() }
     function clampX(x) { return Math.max(0, Math.min(maxX, x)) }
     function stopWalk() { if (walker.running) walker.stop(); if (activity === "walk") activity = "" }
     function walkTo(x) {
@@ -87,9 +149,9 @@ Item {
         walker.duration = Math.round(dist / (22 * pixelScale) * 1000)
         walker.restart()
     }
-    function flyHop() {
-        if (reduced || still) return
-        const to = clampX(veli.x + (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 80) * pixelScale)
+    function flyHop() { flyTo(clampX(veli.x + (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 80) * pixelScale)) }
+    function flyTo(to) {
+        if (reduced || still || physical !== "") return
         facingLeft = to < veli.x
         activity = ""
         physical = "fly"
@@ -109,84 +171,248 @@ Item {
     }
 
     // --- one clock -----------------------------------------------------------------------
-    // Plays the strip at its fps. With Reducir movimiento it only holds a reaction pose (or waits
-    // out a hover) for a moment, then returns to rest.
+    // Plays the strip: at its own fps, or on the song's beat if it is a dance. With Reducir
+    // movimiento it only holds a reaction pose (or waits out a hover), then returns to rest.
     Timer {
         id: tick
-        interval: root.reduced ? 1500 : Math.round(1000 / root.sheet.fps)
+        interval: 100
         repeat: true
         running: root.live && (!root.reduced || root.oneShot !== "" || hit.containsMouse)
         onTriggered: root.step()
     }
+    function schedule(ms) { tick.interval = Math.max(16, Math.round(ms)) }
+
+    // Metronome of the dances: `anchor` is when frame 0 (the hit) of the current bar fell, and
+    // `count` the frames since. The song's kicks pull the anchor gently (Brain.lock).
+    property real anchor: 0
+    property int count: 0
+    property real heardBpm: 0
+    property var kicks: []
+    property bool kickHigh: false
+    readonly property real beat: Brain.beatMs(style, bpm > 0 ? bpm : heardBpm)
+    readonly property real frameMs: sheet.beats > 0 ? beat * sheet.beats / (sheet.frames - sheet.from) : 1000 / sheet.fps
+    onBeatChanged: if (sheet.beats > 0 && phase === "loop") anchor = Date.now() - count * frameMs
+    function startLoop(related) {
+        if (sheet.beats > 0 && !related) {
+            const now = Date.now(), n = sheet.frames - sheet.from
+            anchor = Brain.nearestBeat(anchor, beat, now)
+            count = Math.floor((now - anchor) / frameMs)
+            frame = sheet.from + (count + n) % n
+        }
+        next()
+    }
+    function next() { schedule(sheet.beats > 0 ? Brain.dueIn(anchor, count, frameMs, Date.now()) : frameMs) }
+    Connections {
+        target: Theme.v6
+        enabled: root.live && !root.reduced && root.sheet.beats > 0
+        function onKickChanged() {
+            const k = Theme.v6.kick
+            if (k < 0.25) root.kickHigh = false
+            if (k < 0.4 || root.kickHigh) return
+            root.kickHigh = true
+            root.kicked(Date.now(), k)
+        }
+    }
+    function kicked(now, strength) {
+        if (kicks.length > 0 && now - kicks[kicks.length - 1] < 240) return
+        kicks = kicks.concat([now]).slice(-9)
+        if (bpm <= 0) heardBpm = Brain.tempoOf(kicks)
+        const song = bpm > 0 ? bpm : heardBpm
+        anchor = Brain.lock(anchor, song > 0 ? Math.min(beat, 60000 / song) : beat, now, strength)
+    }
+    // Loudness of the pulse over the last seconds, for songs whose energy is unknown.
+    property real level: -1
+    property real levelSince: 0
+    function feel(now) {
+        if (!Theme.v6.live) return
+        const x = Math.min(1, 0.7 * Theme.v6.bass + 0.5 * Theme.v6.kick)
+        if (level < 0) { level = x; levelSince = now }
+        else level += (x - level) * Math.min(1, frameMs / 6000)
+    }
+
     function step() {
         const now = Date.now()
-        if (hit.containsMouse && !hit.pressed) {
+        if (hit.containsMouse && !hit.pressed && !petting) {
             if (!hoverSince) hoverSince = now
-            else if (now - hoverSince > 1400) { hoverSince = 0; stepAside() }
+            else if (now - hoverSince > 1800) { hoverSince = 0; stepAside() }
         } else hoverSince = 0
         if (reduced) { oneShot = ""; return }
+        if (reactive && live && rests(now)) return
+        if (petting && now > petUntil) petting = false
+        if (attending && now > attendUntil) { attending = false; attendAfter = now + (base === "idle" ? 1500 : 12000) }
+        if (physical === "grabbed" && now - hit.lastMove > 90) veli.rotation = 0
+        if (uriSeen === Backend.Player.trackUri) leftSeen = Backend.Player.durationMs - Backend.Player.positionMs
+        else uriSeen = Backend.Player.trackUri
+        if (sheet.beats > 0) feel(now)
+        advance(now)
+    }
+    // Falls asleep after a while without music or focus, then freezes. True = nothing else to do.
+    function rests(now) {
         if (!Theme.windowFocused) {
             if (!blurredAt) blurredAt = now
-            else if (now - blurredAt > 45000 && physical === "") { stopWalk(); activity = ""; asleep = true; frame = 0; dozed = true; return }
+            else if (now - blurredAt > 45000 && physical === "" && oneShot === "") {
+                stopWalk(); activity = ""; petting = attending = false
+                blurNap = !asleep; asleep = true; dozed = true
+                hold()
+                return true
+            }
         } else blurredAt = 0
         if (!asleep && pausedAt > 0 && now - pausedAt > (night ? 30000 : 90000) && physical === "" && oneShot === "")
             { stopWalk(); activity = ""; asleep = true; asleepAt = now }
-        if (asleep && asleepAt > 0 && now - asleepAt > 120000 && pose === "sleep") { frame = 0; dozed = true; return }
-        if (physical === "grabbed" && now - hit.lastMove > 90) veli.rotation = 0
-        if (frame + 1 < sheet.frames) { frame++; return }
-        if (!sheet.loop) { if (pose === oneShot) oneShot = ""; return }
-        frame = 0
-        loopDone()
+        if (asleep && asleepAt > 0 && now - asleepAt > 120000 && shown === "sleep") { dozed = true; hold(); return true }
+        return false
     }
-    // Idle brain: after each idle loop she may walk, sit on the edge, hop up flying or yawn.
+    function advance(now) {
+        if (phase === "out") {
+            if (frame > 0) { frame--; schedule(1000 / 16) } else enter(pose)
+            return
+        }
+        if (phase === "in") {
+            if (frame + 1 < sheet.from) { frame++; schedule(1000 / 14) }
+            else { phase = "loop"; frame = sheet.from; startLoop(false) }
+            return
+        }
+        if (shown === "gaze") { frame = gaze * 3 + (Math.random() < 0.07 ? 2 : 1); schedule(frameMs); return }
+        const n = sheet.frames - sheet.from
+        if (sheet.beats > 0) {
+            const due = Math.floor((now - anchor) / frameMs)
+            count = due > count + 2 ? due : count + 1     // after a stall, jump to where the song is
+            if (count >= n) {
+                const bars = Math.floor(count / n)
+                anchor += bars * n * frameMs
+                count -= bars * n
+                loopDone()
+                if (phase !== "loop") return
+            }
+            frame = sheet.from + (count + n) % n
+        } else if (frame + 1 < sheet.frames) frame++
+        else if (sheet.loop) { frame = sheet.from; loopDone(); if (phase !== "loop") return }
+        else {                                            // a one-shot ends by itself
+            if (shown === oneShot) oneShot = ""
+            else if (shown === activity) activity = ""
+            else enter(pose)
+            return
+        }
+        next()
+    }
+    // The end of a bar or of a breath: the only moment she changes her mind.
     function loopDone() {
-        if (pose === "sit" && --sitLoops <= 0) { activity = ""; return }
-        if (pose !== "idle") return
-        const r = Math.random()
-        if (r < (night ? 0.14 : 0.04)) play("yawn")
-        else if (r < 0.22) walkTo(veli.x + (Math.random() < 0.5 ? -1 : 1) * (60 + Math.random() * 220) * pixelScale)
-        else if (r < 0.28) { activity = "sit"; sitLoops = 3 + Math.floor(Math.random() * 4) }
-        else if (r < 0.31) flyHop()
+        const was = shown
+        barDone(was)
+        if (sheet.beats > 0 && reactive && posed === "") {
+            const now = Date.now()
+            if (energy < 0 && level >= 0 && now - levelSince > 4000 && Math.abs(level - heard) > 0.06) heard = level
+            if (was === program[bar % program.length]) bar = (bar + 1) % program.length
+            return
+        }
+        if (was === "sit" && --sitLoops <= 0) { activity = ""; return }
+        if (was !== "idle" || pose !== "idle" || !reactive) return
+        night = Brain.isNight(new Date().getHours())
+        const row = Brain.idleFor(Math.random(), night, lastIdle)
+        if (!row) { lastIdle = ""; return }
+        lastIdle = row.pose || row.move
+        if (row.pose) activity = row.pose
+        else if (row.move === "sit") { sitLoops = 2 + Math.floor(Math.random() * 3); activity = "sit" }
+        else if (row.move === "fly") flyHop()
+        else walkTo(veli.x + (Math.random() < 0.5 ? -1 : 1) * (60 + Math.random() * 220) * pixelScale)
     }
     function stepAside() {
         const away = veli.x + box / 2 < width / 2 ? 1 : -1
         let to = clampX(veli.x + away * 1.6 * box)
         if (Math.abs(to - veli.x) < box) to = clampX(veli.x - away * 1.6 * box)
         if (reduced) { veli.x = to; return }
-        walkTo(to)
+        // The walk only shows while nothing else is going on; dancing, she glides aside in a hop.
+        if (base === "idle") walkTo(to)
+        else flyTo(to)
+    }
+
+    // --- the mouse near her ----------------------------------------------------------------
+    // Looks at the cursor: as long as it moves when idle, one glance while calm music plays.
+    property real cursorX: -1
+    property real cursorY: -1
+    function attend(dx, dy) {
+        // Hover is reported again whenever the scene changes: only a cursor that moves counts.
+        const now = Date.now(), cx = veli.x + dx, cy = veli.y + dy
+        if (Math.abs(cx - cursorX) + Math.abs(cy - cursorY) < 1) return
+        cursorX = cx; cursorY = cy
+        if (reduced || !live || asleep || posed !== "" || physical !== "" || oneShot !== "" || petting) return
+        const idle = base === "idle", calm = idle || base === "listen" || base === "sway" || base === "groove"
+        if (!calm || (activity !== "" && activity !== "sit")) return
+        if (!attending) {
+            if (now < attendAfter) return
+            attendUntil = now + (idle ? 2500 : 1300)
+        } else if (idle) attendUntil = now + 2500
+        gaze = Brain.gazeRow(dx, dy)
+        if (Math.abs(dx) > 0.2 * box) facingLeft = dx < 0
+        attending = true
+    }
+    property var strokes: Brain.newStroke()
+    function strokedAt(x) {
+        const now = Date.now()
+        if (reduced || !live || posed !== "" || physical !== "" || !Brain.stroke(strokes, x, now, 4 * pixelScale)) return
+        if (asleep) { wakeUp(); return }
+        if (oneShot !== "") return
+        hoverSince = 0
+        petUntil = now + 1600
+        stopWalk()
+        petting = true
     }
 
     // --- reactions -----------------------------------------------------------------------
     Connections {
         target: Backend.Player
+        enabled: root.reactive
         ignoreUnknownSignals: true
         function onTrackUriChanged() {
-            if (!Backend.Player.isPlaying) return
-            root.mood = root.mood === "listen" ? "dance" : "listen"
-            root.play("surprise")
+            const now = Date.now(), ended = root.leftSeen < 6000 || Backend.Player.mixing === true
+            root.trackAt = now
+            root.leftSeen = Infinity
+            root.bar = 0
+            root.heard = root.level = -1
+            root.heardBpm = 0
+            root.kicks = []
+            // The next song already came liked: that is no news.
+            if (root.oneShot === "celebrate" && now - root.shotAt < 300) root.oneShot = ""
+            if (Backend.Player.isPlaying && !ended) root.react("skip")
         }
-        function onIsPlayingChanged() { if (Backend.Player.isPlaying) root.wake() }
-        function onLikedChanged() { if (Backend.Player.liked) root.play("celebrate") }
+        function onIsPlayingChanged() { if (Backend.Player.isPlaying) root.wakeUp() }
+        function onLikedChanged() { if (Backend.Player.liked && Date.now() - root.trackAt > 700) root.react("liked") }
         function onDjSpeakingChanged() { root.wake() }
-        function onError() { root.play("sad") }
+        function onVolumeChanged() {
+            const v = Backend.Player.volume, from = root.volumeSeen, now = Date.now()
+            root.volumeSeen = v
+            if (root.asleep || root.oneShot !== "" || now < root.volumeAfter) return
+            const event = v >= 90 && from < 90 ? "loud" : v <= 10 && from > 10 ? "quiet" : ""
+            if (event === "") return
+            root.volumeAfter = now + 6000
+            root.react(event)
+        }
+        function onError() { root.react("error") }
     }
+    property int volumeSeen: 0
     Connections {
         target: Backend.Actions
+        enabled: root.reactive
         ignoreUnknownSignals: true
-        function onSavedChanged(uri, saved) { if (saved) root.play("celebrate") }
+        function onSavedChanged(uri, saved) { if (saved) root.react("saved") }
         function onDjRequestStateChanged() {
             const s = Backend.Actions.djRequestState
             if (s === "buscando") root.wake()
-            else if (s === "sonando") root.play("celebrate")
-            else if (s === "error" || s === "sin_resultados") root.play("sad")
+            else if (s === "sonando") root.react("found")
+            else if (s === "error" || s === "sin_resultados") root.react("notFound")
         }
     }
     Connections {
         target: Theme
-        function onWindowFocusedChanged() { if (Theme.windowFocused) { root.blurredAt = 0; root.dozed = false } }
+        function onWindowFocusedChanged() {
+            if (!Theme.windowFocused || !root.reactive) return
+            root.blurredAt = 0
+            root.dozed = false
+            if (root.blurNap && Backend.Player.isPlaying) root.wakeUp()     // she only dozed off waiting
+        }
     }
-    onLiveChanged: if (!live) settle()
-    onReducedChanged: if (reduced) settle()
+    onLiveChanged: { if (!live) settle(); enter(pose) }
+    onReducedChanged: { if (reduced) settle(); enter(pose) }
     onRestYChanged: if (physical === "") veli.y = restY
     // First size known: start a little right of centre; later resizes only keep her inside.
     property bool placed: false
@@ -206,19 +432,32 @@ Item {
         Behavior on rotation { enabled: !root.reduced; RotationAnimator { duration: 140; easing.type: Easing.OutQuad } }
 
         Item {
-            anchors.fill: parent
+            // The cell is bigger than her box: air for wings, jumps and notes. Its floor line touches
+            // the bar; sitting, the legs hang below the edge (pivot from the sheet).
+            x: -Sheets.offX * root.pixelScale
+            y: (root.shown === "grabbed" ? -Sheets.offY : 47 - root.sheet.pivot[1] - Sheets.offY) * root.pixelScale
+            width: Sheets.cell * root.pixelScale
+            height: width
             clip: true
             Image {
                 // The strip mirrors as a whole, so frame i sits at the other end when facing left.
-                x: -(root.facingLeft ? root.sheet.frames - 1 - root.frame : root.frame) * root.box
-                // Sitting rests on the edge with the legs hanging below it (pivot from the sheet).
-                y: root.pose === "grabbed" ? 0 : (46 - root.sheet.pivot[1]) * root.pixelScale
-                width: root.sheet.frames * root.box
-                height: root.box
-                source: Qt.resolvedUrl("../../icons/mascot/" + root.pose + ".png")
+                x: -(root.facingLeft ? root.sheet.frames - 1 - root.frame : root.frame) * parent.width
+                width: root.sheet.frames * parent.width
+                height: parent.height
+                source: Qt.resolvedUrl("../../icons/mascot/" + root.shown + ".png")
                 smooth: false
                 mipmap: false
                 mirror: root.facingLeft
+            }
+        }
+        Item {
+            // Only notices the cursor around her; never takes it from what is underneath.
+            anchors.centerIn: parent
+            width: 3.4 * root.box
+            height: 2.8 * root.box
+            HoverHandler {
+                enabled: root.live && !root.reduced && root.reactive && root.posed === ""
+                onPointChanged: if (hovered) root.attend(point.position.x - parent.width / 2, point.position.y - parent.height / 2)
             }
         }
         MouseArea {
@@ -244,12 +483,14 @@ Item {
                 walker.stop(); falling.stop(); hop.stop()
                 root.oneShot = ""
                 root.activity = ""
+                root.petting = root.attending = false
                 const p = mapToItem(root, mouse.x, mouse.y)
                 offX = p.x - veli.x; offY = p.y - veli.y
                 pressAt = lastMove = Date.now(); lastX = p.x; vx = 0; moved = false
                 root.physical = "grabbed"
             }
             onPositionChanged: mouse => {
+                if (!pressed) root.strokedAt(mouse.x)
                 if (!pressed || root.physical !== "grabbed") return
                 const p = mapToItem(root, mouse.x, mouse.y), now = Date.now()
                 if (Math.abs(p.x - offX - veli.x) + Math.abs(p.y - offY - veli.y) > 3) moved = true
@@ -266,6 +507,7 @@ Item {
         }
     }
 
+    property string impact: "softLanding"
     function drop() {
         if (physical !== "grabbed") return
         const click = !hit.moved && Date.now() - hit.pressAt < 350
@@ -275,7 +517,7 @@ Item {
         if (reduced || h < 2) {
             veli.y = restY
             physical = ""
-            play(click ? "chirp" : "land")
+            react(click ? "click" : "softLanding")
             return
         }
         physical = "fall"
@@ -283,7 +525,10 @@ Item {
         if (Math.abs(vx) > 40) facingLeft = vx < 0
         fallY.from = veli.y; fallY.to = restY; fallY.duration = Math.round(t * 1000)
         fallX.from = veli.x; fallX.to = clampX(veli.x + vx * t * 0.5); fallX.duration = fallY.duration
-        const bounce = Math.min(5 * pixelScale, h * 0.06)
+        // From high up she flattens and rebounds inside the strip; from low down the fall bounces.
+        impact = h > 3 * box ? "hardLanding" : "softLanding"
+        const bounce = impact === "hardLanding" ? 0 : Math.min(5 * pixelScale, h * 0.06)
+        bounceUp.duration = bounceDown.duration = bounce > 0 ? 110 : 0
         bounceUp.from = restY; bounceUp.to = restY - bounce
         bounceDown.from = restY - bounce; bounceDown.to = restY
         falling.restart()
@@ -298,7 +543,7 @@ Item {
         }
         YAnimator { id: bounceUp; target: veli; duration: 110; easing.type: Easing.OutQuad }
         YAnimator { id: bounceDown; target: veli; duration: 110; easing.type: Easing.InQuad }
-        onFinished: { root.physical = ""; root.play("land") }
+        onFinished: { root.physical = ""; root.react(root.impact) }
     }
     SequentialAnimation {
         id: hop
@@ -309,7 +554,7 @@ Item {
                 YAnimator { id: hopDown; target: veli; duration: 450; easing.type: Easing.InQuad }
             }
         }
-        onFinished: { root.physical = ""; root.play("land") }
+        onFinished: { root.physical = ""; root.react("softLanding") }
     }
-    Component.onCompleted: play("wave")
+    Component.onCompleted: { volumeSeen = Backend.Player.volume; if (posed === "") react("hello"); else enter(pose) }
 }

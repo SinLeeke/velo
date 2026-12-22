@@ -1,0 +1,24 @@
+{
+  "image": "gaze.png",
+  "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
+    48,
+    48
+  ],
+  "frames": 9,
+  "from": 0,
+  "fps": 8,
+  "loop": false,
+  "still": 1,
+  "beats": 0,
+  "family": "gaze",
+  "pivot": [
+    24,
+    46
+  ]
+}

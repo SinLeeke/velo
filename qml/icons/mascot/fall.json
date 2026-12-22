@@ -1,12 +1,22 @@
 {
   "image": "fall.png",
-  "frames": 4,
   "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
     48,
     48
   ],
-  "fps": 12,
+  "frames": 8,
+  "from": 0,
+  "fps": 18,
   "loop": true,
+  "still": 0,
+  "beats": 0,
+  "family": "fall",
   "pivot": [
     24,
     46

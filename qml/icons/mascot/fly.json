@@ -1,12 +1,22 @@
 {
   "image": "fly.png",
-  "frames": 6,
   "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
     48,
     48
   ],
-  "fps": 12,
+  "frames": 8,
+  "from": 0,
+  "fps": 16,
   "loop": true,
+  "still": 1,
+  "beats": 0,
+  "family": "fly",
   "pivot": [
     24,
     46

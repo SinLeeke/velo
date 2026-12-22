@@ -1,0 +1,24 @@
+{
+  "image": "sing.png",
+  "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
+    48,
+    48
+  ],
+  "frames": 27,
+  "from": 3,
+  "fps": 10,
+  "loop": true,
+  "still": 18,
+  "beats": 4,
+  "family": "sing",
+  "pivot": [
+    24,
+    46
+  ]
+}

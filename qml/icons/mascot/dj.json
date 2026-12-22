@@ -1,0 +1,24 @@
+{
+  "image": "dj.png",
+  "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
+    48,
+    48
+  ],
+  "frames": 27,
+  "from": 3,
+  "fps": 12,
+  "loop": true,
+  "still": 21,
+  "beats": 4,
+  "family": "dj",
+  "pivot": [
+    24,
+    46
+  ]
+}

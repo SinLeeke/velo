@@ -1,12 +1,22 @@
 {
   "image": "celebrate.png",
-  "frames": 12,
   "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
     48,
     48
   ],
-  "fps": 12,
+  "frames": 20,
+  "from": 0,
+  "fps": 14,
   "loop": false,
+  "still": 9,
+  "beats": 0,
+  "family": "celebrate",
   "pivot": [
     24,
     46

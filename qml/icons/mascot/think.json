@@ -1,12 +1,22 @@
 {
   "image": "think.png",
-  "frames": 8,
   "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
     48,
     48
   ],
-  "fps": 4,
+  "frames": 23,
+  "from": 3,
+  "fps": 8,
   "loop": true,
+  "still": 15,
+  "beats": 0,
+  "family": "think",
   "pivot": [
     24,
     46
