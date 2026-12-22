@@ -217,8 +217,8 @@ Item {
                         blur: Theme.v6.glowBlurPanel
                         rest: 0
                     }
-                    LibraryArtwork { id: artA; anchors.fill: parent; cornerRadius: Theme.frame.innerRadius }
-                    LibraryArtwork { id: artB; anchors.fill: parent; cornerRadius: Theme.frame.innerRadius; opacity: 0 }
+                    LibraryArtwork { id: artA; anchors.fill: parent; squareRadius: Theme.frame.innerRadius }
+                    LibraryArtwork { id: artB; anchors.fill: parent; squareRadius: Theme.frame.innerRadius; opacity: 0 }
                     ParallelAnimation {
                         id: coverFade
                         OpacityAnimator { id: coverIn; to: 1; duration: Math.max(1, Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }

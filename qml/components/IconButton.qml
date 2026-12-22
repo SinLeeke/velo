@@ -179,7 +179,7 @@ T.AbstractButton {
             anchors.centerIn: parent
             source: control.iconSource
             size: control.iconSize
-            flip: control.flipIcon
+            mirrorIcon: control.flipIcon
             color: !control.enabled ? control.inkDisabled
                  : control.active ? control.activeInk
                  : control.ink

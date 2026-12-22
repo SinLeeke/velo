@@ -15,7 +15,7 @@ Item {
     property url source
     property int size: Theme.icon.md
     property color color: Theme.text
-    property bool flip: false
+    property bool mirrorIcon: false
     readonly property string name: source.toString().split("/").pop().replace(".svg", "")
     readonly property string move: name.startsWith("shuffle") ? "cross" : name.startsWith("repeat") || name === "refresh" ? "turn"
         : name.startsWith("favorite") ? "beat" : name.startsWith("volume") ? "waves" : name === "skip_next" || name === "arrow_forward" ? "next"
@@ -49,7 +49,7 @@ Item {
         transform: [
             Rotation { id: flip; origin.x: icon.width / 2; origin.y: icon.height / 2; axis { x: 1; y: 0; z: 0 } },
             Translate { id: slide },
-            Scale { origin.x: icon.width / 2; xScale: glyph.flip ? -1 : 1 }
+            Scale { origin.x: icon.width / 2; xScale: glyph.mirrorIcon ? -1 : 1 }
         ]
         // While the heart fills, its outline waits underneath.
         IconImage {
