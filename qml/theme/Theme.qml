@@ -612,15 +612,19 @@ QtObject {
             case "chosen": return end ? theme.blendB : theme.blendA
             case "well": return _a(theme.accent, theme.dark ? 0.15 : 0.11)
             case "ghost": return glass ? theme.g3.controlHover : theme.pill.fill
+            case "field": return groove
+            case "tile": return glass ? _a(theme.g3.controlFill, theme.g3.controlFill.a * 0.75) : theme.surface2
             default: return glass ? theme.g3.controlFill : theme.pill.fill
             }
         }
+        readonly property real sheetLight: theme.dark ? 0.42 : 0.30   // of the song's light behind the right-hand sheet
         // Few edges burn at once: only what is on, or what matters most. The rest wait for the pointer.
-        function glow(kind) { return kind === "primary" || kind === "chosen" || kind === "well" ? 1 : 0.22 }
+        function glow(kind) { return kind === "primary" || kind === "chosen" || kind === "well" ? 1 : kind === "tile" ? 0.12 : 0.30 }
         // The section in force in the sidebar: the two blending colours as light, not as paint.
         function section(end) { return _a(end ? theme.blendB : theme.blendA, (theme.dark ? 0.42 : 0.16) * (end ? 0.55 : 1)) }
         function shade(kind) {
-            if (kind === "ghost" || kind === "well") return theme.library.clearPaint
+            if (kind === "ghost" || kind === "well" || kind === "field") return theme.library.clearPaint
+            if (kind === "tile") return theme.dark ? Qt.rgba(0, 0, 0, 0.18) : _a(theme.blendA, 0.10)
             if (kind === "primary") return _a(theme.accentFill, theme.dark ? 0.34 : 0.36)
             if (kind === "chosen") return _a(theme.blendA, theme.dark ? 0.42 : 0.34)
             return theme.dark ? Qt.rgba(0, 0, 0, theme.g3.glass ? 0.30 : 0.42) : _a(theme.blendA, 0.20)
@@ -868,7 +872,7 @@ QtObject {
         readonly property int gridArtStep: theme.space.xl             // grid cards grow in steps: art decodes per step, not per pixel of a resize
         readonly property int heroCompactWidth: theme.px(620)         // narrower page headers: smaller art and play disc
         readonly property int heroCompactCover: theme.px(128)
-        readonly property real heroWash: theme.dark ? 0.30 : 0.18     // strength of the cover's colours behind a page header
+        readonly property real heroWash: theme.dark ? 0.16 : 0.14     // strength of the song's light behind a page header
         readonly property real heroTitleLines: 1.8                    // page titles longer than this many hero lines use type.display
         readonly property int skeletonRows: 6                         // static placeholder rows while a list first loads
         readonly property color contextMenuShadow: Qt.rgba(0, 0, 0, theme.elevation.popover.alpha)
@@ -1784,7 +1788,7 @@ QtObject {
         readonly property color controlFill: Qt.rgba(1, 1, 1, _opt.control)
         readonly property color controlHover: Qt.rgba(1, 1, 1, _opt.controlHover)
         readonly property color sheen: Qt.rgba(1, 1, 1, _opt.sheen)        // light catch at the top
-        readonly property color edge: theme.dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.10)
+        readonly property color edge: theme.dark ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.07)
         readonly property real primaryAlpha: _opt.primary
         readonly property color primaryFill: Qt.rgba(theme.accentFill.r, theme.accentFill.g, theme.accentFill.b, primaryAlpha)
 

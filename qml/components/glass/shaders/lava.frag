@@ -75,20 +75,22 @@ void main() {
     light *= pow(min(luma(light) / body, 1.6), dark > 0.5 ? 0.70 : 0.40) * amount * (1.0 + 0.45 * pulse);
 
     // Under the page the light holds back; behind the glass and in the seams it may burn.
-    // A dim gold is brown wherever it lies flat: on the page it stays nearly out, around it burns more.
-    float low = lum * mix(1.0, 0.34, gold * dark), high = open * mix(1.0, 1.70, gold * dark);
+    // A dim gold is brown wherever it lies flat: there it stays nearly out, around it burns more.
+    float low = lum * mix(1.0, 0.45, gold * dark), high = open * mix(1.0, 1.70, gold * dark);
     float bound = low;
     if (page.z > 0.0) {
-        vec2 soft = vec2(0.20 / a, 0.16);
-        vec2 q = qt_TexCoord0;
-        float inside = smoothstep(page.x - soft.x, page.x + soft.x * 0.9, q.x) * (1.0 - smoothstep(page.x + page.z - soft.x * 0.9, page.x + page.z + soft.x, q.x))
-                     * smoothstep(page.y - soft.y, page.y + soft.y * 0.3, q.y) * (1.0 - smoothstep(page.y + page.w - soft.y * 0.9, page.y + page.w + soft.y, q.y));
-        // Dark: the page is lit from above, like a stage, and its lower half falls to black. There
-        // is where a flat dim colour would look like mud.
-        // The dark is a bowl with no edge of its own: a rectangle would show.
-        vec2 b = (q - vec2(page.x + page.z * 0.5, page.y + page.w * 0.86)) / vec2(page.z * 0.70, page.w * 0.70);
-        float deep = exp(-1.1 * dot(b, b));
-        bound = mix(high, low, inside) * mix(1.0, 0.30, deep * dark);
+        vec2 q = qt_TexCoord0, far = page.xy + page.zw, soft = vec2(0.13 / a, 0.10);
+        // The hard promise to the text: all of the page is under `low`.
+        vec2 in0 = smoothstep(page.xy - soft, page.xy, q) * (1.0 - smoothstep(far, far + soft, q));
+        bound = mix(high, low, in0.x * in0.y);
+        if (dark > 0.5) {
+            // And before that edge could show, the lamps have already died away: over a wide band
+            // around it, and into a bowl of black in the lower half (the page is lit from above).
+            vec2 wide = vec2(0.24 / a, 0.20);
+            vec2 in1 = smoothstep(page.xy - wide, page.xy + wide, q) * (1.0 - smoothstep(far - wide, far + wide, q));
+            vec2 b = (q - vec2(page.x + page.z * 0.5, page.y + page.w * 0.86)) / vec2(page.z * 0.70, page.w * 0.70);
+            light *= mix(1.0, mix(0.52, 0.19, gold), in1.x * in1.y) * mix(1.0, 0.35, exp(-1.1 * dot(b, b)));
+        }
     }
 
     vec3 g = toLinear(ground.rgb), col;

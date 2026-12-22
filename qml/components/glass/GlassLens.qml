@@ -159,7 +159,7 @@ Item {
                 property real dispersion: Theme.g5.dispersion
                 property real fill: lens.clearMiddle ? 0 : 1
                 property real strength: Math.min(1, energy)
-                property real rimLight: lens.rimLight * Math.min(1, energy)
+                property real rimLight: lens.rimLight * Math.min(1, energy * energy)   // at rest an ember, lit under the pointer
                 property real glow: Theme.g5.pressLight * Math.max(0, Math.min(1, lens._p))
                 property point glowAt: Qt.point(lens.pressAt.x + glass.pad, lens.pressAt.y + glass.pad)
                 property real glowRadius: Theme.g5.pressLightSize * Math.max(lens.width, lens.height)

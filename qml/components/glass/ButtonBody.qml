@@ -10,6 +10,8 @@ import "../../theme"
 //          "chosen"     the two blending colours: the option in force
 //          "ghost"      nothing until pointed at (icons in rows, tools inside a capsule)
 //          "well"       sunk, lit from inside: what is on, inside a capsule
+//          "field"      the same sunk piece, unlit: where something is typed
+//          "tile"       a card that can be opened: flat and quiet until pointed at
 //   lens   the control's GlassLens, if it has one: the body swells with it.
 //
 // Cost: one quad without a texture, still at rest; it redraws while the pointer moves over it or
@@ -30,7 +32,7 @@ Item {
     property color lightA: kind === "primary" ? Theme.light.pop : Theme.light.a
     property color lightB: kind === "primary" ? Theme.light.pop : Theme.light.b
     property color rim: Theme.relief.rim(kind)       // the plain version's border
-    property real depth: 1
+    property real depth: kind === "tile" ? 0.55 : 1
     readonly property bool drawn: Theme.relief.drawn
     // A wave of light crosses the piece once: something was just turned on.
     function burst() { if (drawn && visible && Theme.motion.scale > 0) wave.restart() }
@@ -86,7 +88,7 @@ Item {
                 property real dark: Theme.dark ? 1 : 0
                 property real hot: Math.min(1, body._hot)
                 property real press: Math.min(1, body._press)
-                property real well: body.kind === "well" ? 1 : 0
+                property real well: body.kind === "well" || body.kind === "field" ? 1 : 0
                 property real burst: body._burst
                 property real depth: body.depth * (body.dimmed ? 0.4 : 1)
                 property real glow: Theme.relief.glow(body.kind)

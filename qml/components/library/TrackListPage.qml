@@ -357,7 +357,6 @@ Item {
                 HeroWash {
                     anchors.fill: parent
                     visible: !page.searchResults
-                    artSource: page.listKind === "liked" ? "" : Backend.Library.currentImageUrl
                 }
                 Column {
                     id: panelColumn

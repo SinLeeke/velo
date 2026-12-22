@@ -88,7 +88,7 @@ void main() {
     col = lay(col, white, raised * slope * up * mix(0.13, 0.20, glass) * mix(2.0, 1.0, dark));
     col = lay(col, black, raised * slope * down * mix(0.16, 0.24, glass) * mix(0.30, 1.0, dark));
     // Sunk: the shade falls from the top edge instead and the floor catches the light.
-    col = lay(col, black, pressed * mix(0.20, 0.42, dark) * (slope * up + 0.22 * sky));
+    col = lay(col, black, pressed * mix(0.13, 0.42, dark) * (slope * up + 0.22 * sky));
     col = lay(col, song, pressed * slope * down * mix(0.30, 0.34, dark));
 
     // The song's light through the glass: it pools at the far rim (a caustic), as in a real lens.
@@ -105,8 +105,12 @@ void main() {
     // The edge itself: a hairline of light, bright on top, coloured below, brightest by the pointer.
     float line = 1.0 - smoothstep(0.35, 1.25, abs(d + 0.75));
     float lit = up * up * mix(0.42, 0.62, glass) * mix(1.5, 1.0, dark) * mix(0.62, 1.0, burn);
-    col = lay(col, white, line * (raised * lit + pressed * down * 0.20));
+    // A sunk piece shows its far lip instead: an unlit one (a field) is found by it.
+    col = lay(col, white, line * (raised * lit + pressed * down * mix(0.44, 0.20, burn) * mix(1.6, 1.0, dark)));
+    col = lay(col, song * 0.30, line * (1.0 - dark) * well * (1.0 - glow) * (0.20 + 0.62 * up));
     col = lay(col, song, line * raised * down * down * mix(0.30, 0.75, glass) * mix(0.8, 1.0, dark) * burn);
+    // On paper light does not cut a piece out: a fine shade where it touches the page does (>= 3:1).
+    col = lay(col, song * 0.30, line * (1.0 - dark) * (1.0 - well) * (0.09 + 0.52 * pow(down, 1.4)) * mix(1.0, 0.45, sunk));
     col = lay(col, mix(song, white, 0.55), line * hot * exp(-far * far * 0.7) * 0.75);
 
     // A thing just turned on: one ring of light crosses the piece and leaves.
