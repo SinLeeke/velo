@@ -1,0 +1,24 @@
+{
+  "image": "lean.png",
+  "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
+    48,
+    48
+  ],
+  "frames": 22,
+  "from": 0,
+  "fps": 11,
+  "loop": false,
+  "still": 10,
+  "beats": 0,
+  "family": "lean",
+  "pivot": [
+    24,
+    46
+  ]
+}

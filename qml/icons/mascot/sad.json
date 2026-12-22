@@ -1,12 +1,22 @@
 {
   "image": "sad.png",
-  "frames": 8,
   "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
     48,
     48
   ],
-  "fps": 4,
+  "frames": 27,
+  "from": 3,
+  "fps": 7,
   "loop": true,
+  "still": 11,
+  "beats": 0,
+  "family": "sad",
   "pivot": [
     24,
     46

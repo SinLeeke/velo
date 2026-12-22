@@ -1,12 +1,22 @@
 {
   "image": "sleep.png",
-  "frames": 6,
   "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
     48,
     48
   ],
-  "fps": 3,
+  "frames": 23,
+  "from": 3,
+  "fps": 6,
   "loop": true,
+  "still": 16,
+  "beats": 0,
+  "family": "sleep",
   "pivot": [
     24,
     46

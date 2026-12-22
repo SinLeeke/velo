@@ -1,12 +1,22 @@
 {
   "image": "dance.png",
-  "frames": 8,
   "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
     48,
     48
   ],
-  "fps": 10,
+  "frames": 27,
+  "from": 3,
+  "fps": 12,
   "loop": true,
+  "still": 9,
+  "beats": 4,
+  "family": "dance",
   "pivot": [
     24,
     46

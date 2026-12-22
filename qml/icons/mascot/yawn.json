@@ -1,12 +1,22 @@
 {
   "image": "yawn.png",
-  "frames": 8,
   "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
     48,
     48
   ],
-  "fps": 6,
+  "frames": 18,
+  "from": 0,
+  "fps": 9,
   "loop": false,
+  "still": 10,
+  "beats": 0,
+  "family": "yawn",
   "pivot": [
     24,
     46

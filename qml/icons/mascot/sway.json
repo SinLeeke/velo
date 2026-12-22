@@ -1,0 +1,24 @@
+{
+  "image": "sway.png",
+  "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
+    48,
+    48
+  ],
+  "frames": 27,
+  "from": 3,
+  "fps": 7,
+  "loop": true,
+  "still": 3,
+  "beats": 4,
+  "family": "sway",
+  "pivot": [
+    24,
+    46
+  ]
+}

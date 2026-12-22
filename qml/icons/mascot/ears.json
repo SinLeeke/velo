@@ -1,0 +1,24 @@
+{
+  "image": "ears.png",
+  "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
+    48,
+    48
+  ],
+  "frames": 22,
+  "from": 0,
+  "fps": 13,
+  "loop": false,
+  "still": 9,
+  "beats": 0,
+  "family": "ears",
+  "pivot": [
+    24,
+    46
+  ]
+}

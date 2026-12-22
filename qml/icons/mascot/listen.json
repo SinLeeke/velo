@@ -1,12 +1,22 @@
 {
   "image": "listen.png",
-  "frames": 8,
   "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
     48,
     48
   ],
-  "fps": 8,
+  "frames": 27,
+  "from": 3,
+  "fps": 9,
   "loop": true,
+  "still": 3,
+  "beats": 4,
+  "family": "listen",
   "pivot": [
     24,
     46
