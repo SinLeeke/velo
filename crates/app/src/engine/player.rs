@@ -215,6 +215,26 @@ impl QueueTrack {
     }
 }
 
+/// Cola propuesta por «Ordenar por mezcla», para la canción y las filas con que se calculó.
+struct MixOrder {
+    current: String,
+    visible: Vec<String>,
+    /// `None`: ya estaba en ese orden.
+    reordered: Option<Vec<String>>,
+    rest: Vec<String>,
+    /// Spotify tiene el análisis de alguna.
+    known: bool,
+}
+
+/// Filas que «Ordenar por mezcla» puede mover: la radio que sigue a una playlist se queda detrás
+/// de ella, pero si todo es radio (un ánimo del DJ, una canción suelta) se ordena entera.
+fn own_rows(rows: &[QueueTrack]) -> usize {
+    match rows.iter().take_while(|t| !t.from_autoplay).count() {
+        0 => rows.len(),
+        own => own,
+    }
+}
+
 fn queue_tracks(tracks: Vec<Track>, origins: Vec<bool>) -> Vec<QueueTrack> {
     tracks
         .into_iter()
@@ -537,6 +557,10 @@ impl PlayerCtl {
                         task.abort();
                     }
                     if let Some(engine) = engine {
+                        // Desde que hay motor: el DJ, las radios y los álbumes también mezclan.
+                        if let Some(player) = weak.upgrade() {
+                            player.install_transition_loader(&engine);
+                        }
                         let task = env.rt.spawn(listen_to_engine(weak.clone(), engine));
                         attached = Some((id, task.abort_handle()));
                     }
@@ -1087,6 +1111,7 @@ impl PlayerCtl {
                 if !this.playback_current(generation) {
                     return Ok(());
                 }
+                this.set_context("", "");
                 match route {
                     PlayRoute::Velo => {
                         let engine = this.env.audio.engine().ok_or(VeloError::NoActiveDevice)?;
@@ -2026,25 +2051,31 @@ impl PlayerCtl {
         };
         let this = self.clone();
         self.env.rt.spawn(async move {
-            let operation = this.queue_operation.lock().await;
             let generation = this.play_generation.load(Ordering::SeqCst);
-            match this.reorder_by_mix_now(&engine, generation).await {
-                Ok(()) => {}
-                Err(e) => {
-                    tracing::debug!(error = %e, "mix reorder refused");
-                    let _ = this.env.errors.send(audio_message(&e));
-                    drop(operation);
-                    this.refresh_queue();
+            let mut result = Ok(());
+            // Si la canción cambia mientras llega el análisis, se repite con la cola nueva (ya en caché).
+            for _ in 0..2 {
+                // Sin el bloqueo de la cola: mientras tanto se puede seguir editando y saltando.
+                result = match this.plan_mix_order(&engine).await {
+                    Ok(plan) => {
+                        let _operation = this.queue_operation.lock().await;
+                        this.apply_mix_order(&engine, generation, plan)
+                    }
+                    Err(e) => Err(e),
+                };
+                if !matches!(result, Err(PlayerError::QueueChanged)) {
+                    break;
                 }
+            }
+            if let Err(e) = result {
+                tracing::debug!(error = %e, "mix reorder refused");
+                let _ = this.env.errors.send(audio_message(&e));
+                this.refresh_queue();
             }
         });
     }
 
-    async fn reorder_by_mix_now(
-        &self,
-        engine: &Arc<Engine>,
-        generation: u64,
-    ) -> Result<(), PlayerError> {
+    async fn plan_mix_order(&self, engine: &Arc<Engine>) -> Result<MixOrder, PlayerError> {
         let (current, rows) = {
             let s = self.queue_snapshot();
             (s.current.clone(), s.tracks.clone())
@@ -2054,26 +2085,64 @@ impl PlayerCtl {
             .ok_or(PlayerError::QueueChanged)?;
         let visible: Vec<String> = rows.iter().map(|t| t.uri().to_owned()).collect();
         let tail = self.context_tail(engine, None, &current, &visible).await?;
-        // La radio que sigue a la playlist se queda detrás de ella.
-        let own = rows.iter().take_while(|t| !t.from_autoplay).count();
-        let (own, radio) = visible.split_at(own);
+        let (own, radio) = visible.split_at(own_rows(&rows));
         let mut upcoming: Vec<String> = own.iter().chain(&tail).cloned().collect();
         let mut rest = upcoming.split_off(upcoming.len().min(MIX_REORDER_MAX));
         rest.extend_from_slice(radio);
 
         let mut wanted = upcoming.clone();
         wanted.push(current.clone());
-        let found = self.analysis.fetch(engine.session(), &wanted).await;
+        let fetch = self.analysis.fetch(engine.session(), &wanted);
+        let found = match tokio::time::timeout(Duration::from_secs(8), fetch).await {
+            Ok(found) => found,
+            // Red lenta: se ordena con lo que alcanzó a llegar.
+            Err(_) => wanted
+                .iter()
+                .filter_map(|uri| Some((uri.clone(), self.analysis.cached(uri)?)))
+                .collect(),
+        };
         let analysed: Vec<_> = upcoming
             .iter()
             .map(|uri| found.get(uri).map(Arc::as_ref))
             .collect();
+        let known = analysed.iter().flatten().any(|a| !a.is_empty());
         let order = automix::mix_order(found.get(&current).map(Arc::as_ref), &analysed);
-        if order.is_sorted() || !self.playback_current(generation) {
-            return Ok(());
+        Ok(MixOrder {
+            reordered: (!order.is_sorted())
+                .then(|| order.iter().map(|&i| upcoming[i].clone()).collect()),
+            known,
+            current,
+            visible,
+            rest,
+        })
+    }
+
+    fn apply_mix_order(
+        &self,
+        engine: &Engine,
+        generation: u64,
+        plan: MixOrder,
+    ) -> Result<(), PlayerError> {
+        if !self.playback_current(generation) {
+            return Ok(()); // El usuario puso otra cosa: esa petición manda en la cola.
         }
-        let reordered: Vec<String> = order.iter().map(|&i| upcoming[i].clone()).collect();
-        engine.replace_queue(&current, &reordered, &rest)?;
+        let same = {
+            let s = self.queue_snapshot();
+            s.current.as_ref() == Some(&plan.current)
+                && s.tracks.iter().map(QueueTrack::uri).eq(&plan.visible)
+        };
+        if !same || self.engine_track_uri().as_ref() != Some(&plan.current) {
+            return Err(PlayerError::QueueChanged);
+        }
+        let Some(reordered) = plan.reordered else {
+            let _ = self.env.errors.send(if plan.known {
+                "La cola ya está en el mejor orden para mezclar.".into()
+            } else {
+                "Spotify no tiene el ritmo de estas canciones: la cola queda igual.".into()
+            });
+            return Ok(());
+        };
+        engine.replace_queue(&plan.current, &reordered, &plan.rest)?;
         // Las filas llegan con la cola que confirme Spotify; hasta entonces no se editan.
         self.queue_snapshot().current = None;
         Ok(())
@@ -2476,6 +2545,31 @@ impl PlayerCtl {
             engine.stop_dj();
         }
         self.play_generation.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    /// Lo que va a sonar: la lista que lo contiene, o "" si no es de ninguna (DJ, radio, una canción
+    /// suelta). La barra lateral, el DJ y «Mezclar» se guían por esto. Título vacío = se desconoce.
+    pub fn set_context(&self, uri: &str, title: &str) {
+        self.view.send_if_modified(|v| {
+            if v.context_uri == uri && v.context_title == title {
+                return false;
+            }
+            v.context_uri = uri.to_string();
+            v.context_title = title.to_string();
+            true
+        });
+        self.apply_mix_context(uri);
+    }
+
+    /// Mixear: reevalúa el fundido cruzado para el contexto que va a sonar.
+    pub(super) fn apply_mix_context(&self, uri: &str) {
+        let extras = self.env.prefs.extras();
+        // Guardar solo la marca por playlist: el ajuste automático se lee en caliente en AudioCtl.
+        self.env.audio.set_mix_context(super::prefs::mix_wanted(
+            uri,
+            &extras.mixed_playlists,
+            false,
+        ));
     }
 
     pub fn playback_current(&self, generation: u64) -> bool {
@@ -4011,8 +4105,14 @@ mod tests {
         assert_eq!(row["albumId"], "al");
         assert_eq!(row["liked"], false);
         assert_eq!(row["fromAutoplay"], false);
+        let own = entry.clone();
         entry.from_autoplay = true;
         assert_eq!(queue_row(&entry)["fromAutoplay"], true);
+        // «Ordenar por mezcla»: la radio va detrás de la playlist, pero sola se ordena entera.
+        let radio = entry.clone();
+        assert_eq!(own_rows(&[own.clone(), radio.clone()]), 1);
+        assert_eq!(own_rows(&[radio.clone(), radio]), 2);
+        assert_eq!(own_rows(&[own.clone(), own]), 2);
         for role in QUEUE_ROLES.split(',') {
             assert!(row.get(role).is_some(), "{role}");
         }

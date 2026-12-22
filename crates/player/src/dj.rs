@@ -1230,6 +1230,8 @@ impl<H: DjHost> Dj<H> {
         self.publish();
         let first = self.block.tracks.first().cloned().ok_or(End)?;
         self.prefetch(key(&first.uri, "intro"), first.intro.as_ref());
+        let spoken_by = [pending_outro.as_ref(), first.intro.as_ref()]
+            .map(|narration| narration.map(|n| self.speaker_for(n)));
         let outro = self
             .take_voice("pending|outro", pending_outro.as_ref(), FIRST_VOICE_WAIT)
             .await;
@@ -1258,9 +1260,23 @@ impl<H: DjHost> Dj<H> {
             return Err(End);
         }
         self.was_active |= self.state.borrow().active;
-        self.speak(outro, pending_outro.as_ref()).await?;
-        if !self.jump_pending {
-            self.speak(intro, first.intro.as_ref()).await?;
+        // La voz pudo cambiar mientras cargaba el bloque o sonaba el cierre: nunca la anterior.
+        let mut clips = [
+            ("pending|outro".to_owned(), outro, pending_outro.as_ref()),
+            (key(&first.uri, "intro"), intro, first.intro.as_ref()),
+        ];
+        for (at, (key, clip, narration)) in clips.iter_mut().enumerate() {
+            if self.jump_pending {
+                break;
+            }
+            let now = narration.map(|n| self.speaker_for(n));
+            let clip = match clip.take() {
+                Some(_) if now != spoken_by[at] => {
+                    self.take_voice(key, *narration, FIRST_VOICE_WAIT).await
+                }
+                clip => clip,
+            };
+            self.speak(clip, *narration).await?;
         }
         if std::mem::take(&mut self.jump_pending) {
             return Ok(Some(Step::Jump));
@@ -1923,6 +1939,8 @@ mod tests {
         blocks: Mutex<Vec<DjBlock>>,
         chosen: watch::Sender<u64>,
         requested: Mutex<Vec<Speaker>>,
+        /// El usuario elige esta voz justo mientras carga el bloque.
+        choose_on_load: Mutex<Option<u64>>,
     }
 
     impl FakeHost {
@@ -1941,6 +1959,7 @@ mod tests {
                 blocks: Mutex::new(Vec::new()),
                 chosen: watch::channel(0).0,
                 requested: Mutex::new(Vec::new()),
+                choose_on_load: Mutex::new(None),
             })
         }
         fn log(&self, entry: impl Into<String>) {
@@ -2017,6 +2036,9 @@ mod tests {
         fn load(&self, uris: Vec<String>, play: bool) -> Result<(), DjError> {
             self.log(format!("cargar {} play={play}", uris.len()));
             self.set_track(&uris[0]);
+            if let Some(voice) = self.choose_on_load.lock().unwrap().take() {
+                self.chosen.send_replace(voice);
+            }
             Ok(())
         }
         fn resume(&self) -> Result<(), DjError> {
@@ -2371,6 +2393,19 @@ mod tests {
                 .windows(4)
                 .any(|w| w == [0x28, 7, 0x30, DJ_PROVIDER as u8])
         );
+    }
+
+    #[tokio::test]
+    async fn a_voice_chosen_while_the_block_loads_is_the_one_that_speaks() {
+        let host = FakeHost::new(false);
+        *host.choose_on_load.lock().unwrap() = Some(33);
+        let block = parse_value(&sample_block()).unwrap();
+        let (_commands, cmds) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(host.clone(), block, cmds));
+        until(&host, "voz intro A").await;
+        assert_eq!(host.spoken().last(), Speaker::chosen(33).as_ref());
+        assert_eq!(host.spoken().len(), 2);
+        task.abort();
     }
 
     #[tokio::test]

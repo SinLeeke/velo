@@ -290,12 +290,18 @@ struct Voice {
     idle: bool,
     ramp: Ramp,
     progress: watch::Sender<VoiceProgress>,
+    /// Muestra de una voz con la canción en pausa: los controles siguen siendo de la canción.
+    sample: bool,
+    /// Solo entre muestras: la que entra cuando esta termina de apagarse.
+    next: Option<Arc<VoiceClip>>,
 }
 
 /// Voz del DJ sobre la canción que suena. No toma el transporte: pausa, seek y siguiente siguen
 /// siendo de la canción, y cualquiera de ellos la retira.
 struct Announcement {
     clip: Arc<VoiceClip>,
+    /// Otra frase la reemplaza: entra cuando esta termina de apagarse.
+    next: Option<Arc<VoiceClip>>,
     /// Frames que faltan para hablar, mientras la música baja.
     wait: usize,
     frame: usize,
@@ -440,6 +446,7 @@ struct Playback {
     pending: Vec<f64>,
     captured_at: Instant,
     events: Option<PlayerEventChannel>,
+    relink: crate::state::Relink,
     natural_end: bool,
     /// Spirc terminó el contexto, pero todavía queda la cola final por oír.
     final_tail: bool,
@@ -473,6 +480,8 @@ struct Playback {
     mix_tail: usize,
     /// Pista que librespot está precargando: con ella se sabe ya cuánta cola pide el cruce.
     next_uri: Option<String>,
+    /// Sus datos, si llegaron antes que ella: dos pistas seguidas de un álbum no se cruzan.
+    next_item: Option<Box<AudioItem>>,
     /// Última cuenta de `lead_ms` (tramo de 250 ms de A, si se conocía la siguiente).
     lead_memo: Option<(u64, bool, u64)>,
     fade: Option<Fade>,
@@ -546,6 +555,7 @@ impl Playback {
             pending: Vec::with_capacity(TAP_SAMPLES),
             captured_at: Instant::now(),
             events: None,
+            relink: crate::state::Relink::default(),
             natural_end: false,
             final_tail: false,
             pause_request,
@@ -569,6 +579,7 @@ impl Playback {
             mix_window: 0,
             mix_tail: 0,
             next_uri: None,
+            next_item: None,
             lead_memo: None,
             fade: None,
             bass_curve: false,
@@ -619,6 +630,7 @@ impl Playback {
     }
     fn discontinuity(&mut self) {
         if let Some(announcement) = self.announcement.as_mut() {
+            announcement.next = None;
             announcement.ramp.to(0.0, VOICE_STOP_FRAMES);
         }
         self.final_tail = false;
@@ -667,106 +679,111 @@ impl Playback {
     }
     fn events(&mut self) {
         while let Some(event) = self.events.as_mut().and_then(|rx| rx.try_recv().ok()) {
-            match event {
-                PlayerEvent::EndOfTrack { track_id, .. } => {
-                    self.natural_end = true;
-                    if track_id.to_uri().ok().as_ref() == self.timer_uri.as_ref()
-                        && self.timer_uri.is_some()
-                    {
-                        self.end_remaining = Some(self.queue.len());
-                        if !self.playing && self.transport.value > 0.0 {
-                            self.transport.from = self.transport.value;
-                            self.transport.elapsed = 0;
-                            self.transport.frames = (self.queue.len() / 2).clamp(1, PAUSE_FRAMES);
-                        }
+            for event in self.relink.feed(event) {
+                self.event(event);
+            }
+        }
+    }
+    fn event(&mut self, event: PlayerEvent) {
+        match event {
+            PlayerEvent::EndOfTrack { track_id, .. } => {
+                self.natural_end = true;
+                if track_id.to_uri().ok().as_ref() == self.timer_uri.as_ref()
+                    && self.timer_uri.is_some()
+                {
+                    self.end_remaining = Some(self.queue.len());
+                    if !self.playing && self.transport.value > 0.0 {
+                        self.transport.from = self.transport.value;
+                        self.transport.elapsed = 0;
+                        self.transport.frames = (self.queue.len() / 2).clamp(1, PAUSE_FRAMES);
                     }
                 }
-                PlayerEvent::Preloading { track_id } => self.next_uri = track_id.to_uri().ok(),
-                PlayerEvent::PlayRequestIdChanged { play_request_id } => {
-                    self.final_tail = false;
-                    self.next_uri = None;
-                    self.lead_memo = None;
-                    // Si la siguiente falló antes de su TrackChanged, la otra sigue siendo natural.
-                    let new_playlist = self.next_playlist.take();
-                    let natural =
-                        new_playlist.is_none() && (self.natural_end || self.after_natural);
-                    if !natural {
-                        self.cancel_timer();
-                        self.discontinuity();
-                    }
-                    self.natural_end = false;
-                    if let Some((playlist_id, transitions)) = new_playlist {
-                        self.transitions = playlist_id.as_ref().map(|_| transitions);
-                        self.playlist_id = playlist_id;
-                    }
-                    self.after_natural = natural;
-                    // Con ventana o velocidad variable, reanclar al oír la siguiente pista.
-                    self.natural_request = (natural
-                        && (self.ahead_ms > 0
-                            || self.fx_rate.target != 1.0
-                            || self.live_speed.pending()))
-                    .then_some(play_request_id);
-                    self.decoding_request = Some(play_request_id);
-                    self.skip_b_until_ms = 0;
-                    self.anchor_decode(0);
-                    self.decode_duration_ms = 0;
-                    self.lookahead = false;
-                }
-                PlayerEvent::TrackChanged { audio_item } => {
-                    self.decode_duration_ms = u64::from(audio_item.duration_ms);
-                    // Mover la caja, sin copiar: este código también corre en el callback.
-                    let previous = self.item.replace(audio_item);
-                    if std::mem::take(&mut self.after_natural) {
-                        self.plan_mix(previous.as_deref());
-                    }
-                }
-                PlayerEvent::Playing {
-                    play_request_id,
-                    position_ms,
-                    ..
-                }
-                | PlayerEvent::Loading {
-                    play_request_id,
-                    position_ms,
-                    ..
-                } if Some(play_request_id) == self.decoding_request => {
-                    self.anchor_decode(position_ms);
-                }
-                PlayerEvent::Seeked {
-                    play_request_id,
-                    position_ms,
-                    ..
-                } => {
-                    if self.end_remaining.is_some() {
-                        self.cancel_timer();
-                        self.transport(true);
-                    }
-                    self.discontinuity();
-                    if Some(play_request_id) == self.decoding_request {
-                        self.anchor_decode(position_ms);
-                    }
-                }
-                PlayerEvent::Stopped { .. } if self.natural_end => {
-                    // Fin del contexto: Spirc para el decoder, pero la cola final sigue sonando.
-                    self.natural_end = false;
-                    self.final_tail = true;
-                    // librespot ya llamó sink.stop(): deshacer esa pausa para drenar A completa.
-                    if self.voice.is_none() {
-                        self.transport(true);
-                    }
-                }
-                PlayerEvent::SessionDisconnected { .. } | PlayerEvent::Stopped { .. } => {
-                    if matches!(event, PlayerEvent::SessionDisconnected { .. }) {
-                        self.playlist_id = None;
-                        self.transitions = None;
-                        self.next_playlist = None;
-                    }
+            }
+            PlayerEvent::Preloading { track_id } => self.next_uri = track_id.to_uri().ok(),
+            PlayerEvent::PlayRequestIdChanged { play_request_id } => {
+                self.final_tail = false;
+                self.next_uri = None;
+                self.next_item = None;
+                self.lead_memo = None;
+                // Si la siguiente falló antes de su TrackChanged, la otra sigue siendo natural.
+                let new_playlist = self.next_playlist.take();
+                let natural = new_playlist.is_none() && (self.natural_end || self.after_natural);
+                if !natural {
                     self.cancel_timer();
                     self.discontinuity();
-                    self.transport(false);
                 }
-                _ => {}
+                self.natural_end = false;
+                if let Some((playlist_id, transitions)) = new_playlist {
+                    self.transitions = playlist_id.as_ref().map(|_| transitions);
+                    self.playlist_id = playlist_id;
+                }
+                self.after_natural = natural;
+                // Con ventana o velocidad variable, reanclar al oír la siguiente pista.
+                self.natural_request = (natural
+                    && (self.ahead_ms > 0
+                        || self.fx_rate.target != 1.0
+                        || self.live_speed.pending()))
+                .then_some(play_request_id);
+                self.decoding_request = Some(play_request_id);
+                self.skip_b_until_ms = 0;
+                self.anchor_decode(0);
+                self.decode_duration_ms = 0;
+                self.lookahead = false;
             }
+            PlayerEvent::TrackChanged { audio_item } => {
+                self.decode_duration_ms = u64::from(audio_item.duration_ms);
+                // Mover la caja, sin copiar: este código también corre en el callback.
+                let previous = self.item.replace(audio_item);
+                if std::mem::take(&mut self.after_natural) {
+                    self.plan_mix(previous.as_deref());
+                }
+            }
+            PlayerEvent::Playing {
+                play_request_id,
+                position_ms,
+                ..
+            }
+            | PlayerEvent::Loading {
+                play_request_id,
+                position_ms,
+                ..
+            } if Some(play_request_id) == self.decoding_request => {
+                self.anchor_decode(position_ms);
+            }
+            PlayerEvent::Seeked {
+                play_request_id,
+                position_ms,
+                ..
+            } => {
+                if self.end_remaining.is_some() {
+                    self.cancel_timer();
+                    self.transport(true);
+                }
+                self.discontinuity();
+                if Some(play_request_id) == self.decoding_request {
+                    self.anchor_decode(position_ms);
+                }
+            }
+            PlayerEvent::Stopped { .. } if self.natural_end => {
+                // Fin del contexto: Spirc para el decoder, pero la cola final sigue sonando.
+                self.natural_end = false;
+                self.final_tail = true;
+                // librespot ya llamó sink.stop(): deshacer esa pausa para drenar A completa.
+                if self.voice.is_none() {
+                    self.transport(true);
+                }
+            }
+            PlayerEvent::SessionDisconnected { .. } | PlayerEvent::Stopped { .. } => {
+                if matches!(event, PlayerEvent::SessionDisconnected { .. }) {
+                    self.playlist_id = None;
+                    self.transitions = None;
+                    self.next_playlist = None;
+                }
+                self.cancel_timer();
+                self.discontinuity();
+                self.transport(false);
+            }
+            _ => {}
         }
     }
     /// Fundido corto y fin; en pausa (salida quizá cerrada) termina al instante.
@@ -775,6 +792,7 @@ impl Playback {
             return;
         };
         self.release_after_voice = true;
+        voice.next = None;
         if voice.paused || voice.idle {
             if let Some(voice) = self.voice.take() {
                 voice.finish();
@@ -799,6 +817,16 @@ impl Playback {
         };
         let gain = voice.ramp.step();
         if voice.frame >= voice.clip.frames() || (voice.stopping && gain == 0.0) {
+            if let Some(clip) = voice.next.take() {
+                voice.clip = clip;
+                voice.frame = 0;
+                voice.stopping = false;
+                voice.ramp = Ramp::new(0.0);
+                voice.ramp.to(1.0, MICRO_FRAMES);
+                self.raw_frame = [0.0; 2];
+                self.frame = [0.0; 2];
+                return true;
+            }
             if let Some(voice) = self.voice.take() {
                 voice.finish();
             }
@@ -1045,6 +1073,10 @@ impl Playback {
                 }
                 self.publish_mix();
             }
+            if self.fade.is_some() && self.fading_frames() == 0 && self.deck_b.len() < 2 {
+                // B sigue sin llegar: la cola de A, que iba a callarse, cubre el hueco.
+                self.mix_tail = self.mix_tail.saturating_sub(MIX_MIN_TAIL_FRAMES);
+            }
             if a_frames == 0 || (self.fade.is_some() && self.fading_frames() == 0) {
                 self.promote();
             }
@@ -1194,7 +1226,8 @@ impl Playback {
         });
     }
     /// Cuánto antes del final de A empieza su cruce. Exacto si ya se conoce la siguiente (así la
-    /// interfaz no cambia de canción antes de tiempo); si no, la cota de todos los posibles.
+    /// interfaz no cambia de canción antes de tiempo). Si no (última de la cola, red lenta), los
+    /// segundos elegidos: `deck_frame` resuelve el cruce tardío y la pantalla no se adelanta.
     fn lead_ms(&mut self, seconds: u32, step: u64) -> u64 {
         let known = self.next_uri.is_some();
         if let Some((at, with_next, lead)) = self.lead_memo
@@ -1205,6 +1238,14 @@ impl Playback {
         let duration = self.decode_duration_ms;
         let classic = mix::window_frames(seconds, duration) as u64 * 1000 / u64::from(SAMPLE_RATE);
         let lead = match (self.item.as_deref(), self.next_uri.as_deref()) {
+            (Some(a), Some(_))
+                if self
+                    .next_item
+                    .as_deref()
+                    .is_some_and(|b| mix::same_album_gapless(a, b)) =>
+            {
+                0
+            }
             (Some(a), Some(next)) => {
                 let saved = self
                     .transitions
@@ -1234,14 +1275,7 @@ impl Playback {
                         })
                 }
             }
-            (Some(a), None) => {
-                let auto = self
-                    .analysis_of(&a.uri)
-                    .map_or(0, |known| automix::max_lead_ms(&known, a.duration_ms));
-                classic
-                    .max(u64::from(auto))
-                    .max(self.saved_lead_ms(a, duration))
-            }
+            (Some(a), None) => classic.max(self.saved_lead_ms(a, duration)),
             (None, _) => classic,
         };
         self.lead_memo = Some((step, known, lead));
@@ -1445,8 +1479,14 @@ impl Playback {
             if announcement.frame >= announcement.clip.frames()
                 || (announcement.ramp.target == 0.0 && gain == 0.0)
             {
-                self.announcement = None;
-                self.duck.to(1.0, DUCK_OUT_FRAMES);
+                if let Some(clip) = announcement.next.take() {
+                    announcement.clip = clip;
+                    announcement.frame = 0;
+                    announcement.ramp = Ramp::new(1.0);
+                } else {
+                    self.announcement = None;
+                    self.duck.to(1.0, DUCK_OUT_FRAMES);
+                }
             } else if announcement.wait > 0 {
                 announcement.wait -= 1;
             } else {
@@ -1784,6 +1824,9 @@ impl OutputControl {
         let worker = state.worker.clone()?;
         let (done, finished) = oneshot::channel();
         let (open, opened) = oneshot::channel();
+        if let Some(sample) = state.voice.take_if(|v| v.sample) {
+            sample.finish();
+        }
         state.preview = Some(PreviewPcm {
             clip,
             eq: Equalizer::new(eq, SAMPLE_RATE),
@@ -1840,6 +1883,19 @@ impl OutputControl {
             .mix_status
             .subscribe()
     }
+    /// Datos de la pista que librespot está precargando.
+    pub fn set_next_item(&self, item: AudioItem) {
+        let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        state.events();
+        if state.next_uri.as_ref() == Some(&item.uri) {
+            state.next_item = Some(Box::new(item));
+            state.lead_memo = None;
+        }
+    }
+    pub fn mix_enabled(&self) -> bool {
+        let state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        state.mix_seconds().is_some()
+    }
     pub fn arm(&self, uri: String) -> watch::Receiver<TrackEndTimerState> {
         self.arm_for(uri, false)
     }
@@ -1889,6 +1945,13 @@ impl OutputControl {
     /// mientras la canción espera en pausa. Abre el dispositivo si estaba suelto. `None` si el
     /// sink todavía no existe.
     pub fn play_voice(&self, clip: Arc<VoiceClip>) -> Option<watch::Receiver<VoiceProgress>> {
+        self.start_voice(clip, false)
+    }
+    fn start_voice(
+        &self,
+        clip: Arc<VoiceClip>,
+        sample: bool,
+    ) -> Option<watch::Receiver<VoiceProgress>> {
         let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
         let worker = state.worker.clone()?;
         if let Some(old) = state.voice.take() {
@@ -1896,7 +1959,8 @@ impl OutputControl {
         }
         state.announcement = None;
         state.duck.to(1.0, MICRO_FRAMES);
-        state.release_after_voice = false;
+        // Nada sigue a una muestra: al acabar se suelta el dispositivo.
+        state.release_after_voice = sample;
         let (progress, receiver) = watch::channel(VoiceProgress {
             position_ms: 0,
             at: Instant::now(),
@@ -1913,6 +1977,8 @@ impl OutputControl {
             idle: false,
             ramp,
             progress,
+            sample,
+            next: None,
         });
         drop(state);
         if worker.send(OutputCommand::Open).is_err() {
@@ -1928,21 +1994,37 @@ impl OutputControl {
     pub fn announce(&self, clip: Arc<VoiceClip>) {
         {
             let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
-            if state.voice.is_some() {
-                return;
+            if state.voice.as_ref().is_some_and(|v| !v.sample) {
+                return; // El DJ ya está hablando.
             }
             if state.playing {
                 state.duck.to(DUCK_GAIN, DUCK_IN_FRAMES);
-                state.announcement = Some(Announcement {
-                    clip,
-                    wait: DUCK_IN_FRAMES * 3 / 4,
-                    frame: 0,
-                    ramp: Ramp::new(1.0),
-                });
+                match state.announcement.as_mut() {
+                    Some(old) if old.frame == 0 && old.ramp.target > 0.0 => old.clip = clip,
+                    Some(old) => {
+                        old.next = Some(clip);
+                        old.ramp.to(0.0, VOICE_STOP_FRAMES);
+                    }
+                    None => {
+                        state.announcement = Some(Announcement {
+                            clip,
+                            next: None,
+                            wait: DUCK_IN_FRAMES * 3 / 4,
+                            frame: 0,
+                            ramp: Ramp::new(1.0),
+                        });
+                    }
+                }
+                return;
+            }
+            if let Some(old) = state.voice.as_mut().filter(|v| !v.idle) {
+                old.next = Some(clip);
+                old.stopping = true;
+                old.ramp.to(0.0, VOICE_STOP_FRAMES);
                 return;
             }
         }
-        let _ = self.play_voice(clip);
+        let _ = self.start_voice(clip, true);
     }
     /// Hay un «al terminar esta canción» esperando su límite.
     pub fn timer_armed(&self) -> bool {
@@ -1952,7 +2034,10 @@ impl OutputControl {
     /// Hay una voz que no está terminando (play/pausa/seek/siguiente le corresponden).
     pub fn voice_active(&self) -> bool {
         let state = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        state.voice.as_ref().is_some_and(|v| !v.stopping)
+        state
+            .voice
+            .as_ref()
+            .is_some_and(|v| !v.stopping && !v.sample)
     }
     pub fn pause_voice(&self, paused: bool) {
         let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -2546,6 +2631,8 @@ mod tests {
                 finished: false,
             })
             .0,
+            sample: false,
+            next: None,
         });
         frames(&mut state, &output, 100);
         assert_eq!(heard(&state, 9), 200);
@@ -2676,6 +2763,66 @@ mod tests {
                 .all(|(a, b)| (a[0] - b[0]).abs() < 0.21),
             "sin saltos aparte de la entrada de la voz de prueba"
         );
+    }
+
+    #[test]
+    fn another_announcement_replaces_the_one_that_is_speaking_without_a_cut() {
+        let (control, _, _commands) = voice_output(false);
+        let worker = control.0.lock().unwrap().worker.clone().unwrap();
+        let clip = |level| Arc::new(VoiceClip::new(vec![level; 20_000], 1).unwrap());
+        {
+            let mut state = control.0.lock().unwrap();
+            state.playing = true;
+            state.transport = Ramp::new(1.0);
+            state.volume = Ramp::new(1.0);
+            state.micro = Ramp::new(1.0);
+            state.queue.extend(vec![0.5; 200_000]);
+        }
+        control.announce(clip(0.1));
+        control.announce(clip(0.2)); // Aún no hablaba: solo cambia la frase.
+        frames(
+            &mut control.0.lock().unwrap(),
+            &worker,
+            DUCK_IN_FRAMES + 100,
+        );
+        control.announce(clip(0.4));
+        let mut state = control.0.lock().unwrap();
+        let out = frames(&mut state, &worker, VOICE_STOP_FRAMES + 100);
+        let bed = 0.5 * DUCK_GAIN;
+        assert!((out[0] - bed - 0.2).abs() < 0.01);
+        assert!((out[2 * VOICE_STOP_FRAMES - 2] - bed).abs() < 0.01);
+        assert!((out[out.len() - 2] - bed - 0.4).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_voice_sample_leaves_the_controls_to_the_song() {
+        let (control, _, commands) = voice_output(false);
+        let worker = control.0.lock().unwrap().worker.clone().unwrap();
+        let clip = |level| Arc::new(VoiceClip::new(vec![level; 5000], 1).unwrap());
+        control.0.lock().unwrap().volume = Ramp::new(1.0);
+        let run = |n| frames(&mut control.0.lock().unwrap(), &worker, n);
+        // Canción en pausa: la muestra suena sola y otra la reemplaza bajando primero.
+        control.announce(clip(0.2));
+        assert!(!control.voice_active());
+        assert!((run(1000)[1998] - 0.2).abs() < 0.01);
+        control.announce(clip(0.4));
+        let out = run(VOICE_STOP_FRAMES + 1 + MICRO_FRAMES + 10);
+        assert!((out[out.len() - 2] - 0.4).abs() < 0.01);
+        // Al terminar suelta el dispositivo.
+        run(6000);
+        assert!(
+            commands
+                .try_iter()
+                .any(|c| matches!(c, OutputCommand::Faded(_)))
+        );
+        // Play con una muestra sonando: vuelve la canción.
+        control.announce(clip(0.2));
+        run(500);
+        control.0.lock().unwrap().queue.extend(vec![0.5; 40_000]);
+        control.0.lock().unwrap().transport(true);
+        let out = run(VOICE_STOP_FRAMES + RESUME_FRAMES + MICRO_FRAMES + 10);
+        assert!(control.0.lock().unwrap().voice.is_none());
+        assert!((out[out.len() - 2] - 0.5).abs() < 0.01);
     }
 
     #[test]
@@ -3549,8 +3696,15 @@ mod tests {
         .unwrap();
         tx.send(PlayerEvent::PlayRequestIdChanged { play_request_id: 2 })
             .unwrap();
+        let track_id = item.track_id.clone();
         tx.send(PlayerEvent::TrackChanged { audio_item: item })
             .unwrap();
+        tx.send(PlayerEvent::Playing {
+            play_request_id: 2,
+            track_id,
+            position_ms: 0,
+        })
+        .unwrap();
         state.events();
     }
     fn decode(state: &mut Playback, frames: usize, frame: [f32; 2]) {
@@ -3848,6 +4002,52 @@ mod tests {
             state.deck_frame().unwrap();
         }
         assert!(!state.route_b && state.fade.is_none());
+    }
+
+    #[test]
+    fn auto_with_b_dry_at_the_end_of_the_fade_keeps_a_sounding() {
+        // B se corta a mitad del cruce y no vuelve: suena A hasta su final, no 8 s de silencio.
+        let (mut state, _tx) = auto_pair(SECOND * 8);
+        decode(&mut state, mix::MIX_B_CUSHION_FRAMES * 2, [0.0, 0.2]);
+        for _ in 0..state.queue.len() / 2 {
+            assert!(state.route_b);
+            state.deck_frame().unwrap();
+        }
+    }
+
+    #[test]
+    fn the_decoder_only_runs_ahead_as_much_as_the_next_song_needs() {
+        let (mut state, tx, _, _) = mixing(false);
+        state.analysis = Some(Arc::new(|_: &str| {
+            Some(Arc::new(TrackAnalysis {
+                bpm: 120,
+                camelot_key: "8A",
+                beats_ms: (0..360).map(|k| k * 500).collect(),
+                waveform: crate::analysis::Waveform {
+                    low: vec![0.5; 180],
+                    mid: vec![0.5; 180],
+                    high: vec![0.5; 180],
+                },
+            }))
+        }));
+        let item = |uri, album, number| {
+            crate::mix::tests::item(uri, album, &["Lumen"], 1, number, 180_000)
+        };
+        begin(&mut state, &tx, item(MIX_A, "Atlas", 1));
+        // Última de la cola: solo los segundos elegidos.
+        assert_eq!(state.lead_ms(1, 0), 1000);
+        tx.send(PlayerEvent::Preloading {
+            track_id: crate::parse_track_uri(MIX_B).unwrap(),
+        })
+        .unwrap();
+        state.events();
+        assert!(state.lead_ms(1, 0) > 1000);
+        // La siguiente del mismo álbum va pegada: ni cruce ni pantalla adelantada.
+        let control = OutputControl(Arc::new(Mutex::new(state)));
+        control.set_next_item(*item(MIX_A, "Atlas", 2)); // Respuesta de otra pista.
+        assert!(control.0.lock().unwrap().lead_ms(1, 0) > 1000);
+        control.set_next_item(*item(MIX_B, "Atlas", 2));
+        assert_eq!(control.0.lock().unwrap().lead_ms(1, 0), 0);
     }
 
     #[test]
@@ -4199,6 +4399,8 @@ mod tests {
                             finished: false,
                         })
                         .0,
+                        sample: false,
+                        next: None,
                     })
                 }
             }

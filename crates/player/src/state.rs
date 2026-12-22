@@ -1,6 +1,6 @@
 //! Engine state as librespot pushes it: a pure reducer over `PlayerEvent`s (no polling, no I/O).
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use librespot_metadata::audio::item::{AudioItem, UniqueFields};
 use librespot_playback::player::PlayerEvent;
@@ -291,6 +291,79 @@ pub(crate) fn apply_mix(
     *state != before
 }
 
+/// Spotify sustituye la canción que no está disponible en el país por otra edición con otro id.
+/// `TrackChanged` trae la sustituta, pero la cola, las listas y los «me gusta» conocen la pedida,
+/// que llega justo después en `Playing`/`Paused`, antes de cualquier muestra: el aviso espera a
+/// ese evento y sale con el id pedido.
+#[derive(Default)]
+pub(crate) struct Relink(Option<Box<AudioItem>>);
+
+impl Relink {
+    /// Los eventos que hay que aplicar, en orden.
+    pub fn feed(&mut self, event: PlayerEvent) -> impl Iterator<Item = PlayerEvent> + use<> {
+        let changed = |audio_item| PlayerEvent::TrackChanged { audio_item };
+        let events = match event {
+            PlayerEvent::TrackChanged { audio_item } => {
+                [self.0.replace(audio_item).map(changed), None]
+            }
+            PlayerEvent::Playing { ref track_id, .. }
+            | PlayerEvent::Paused { ref track_id, .. } => {
+                let item = self.0.take().map(|mut item| {
+                    if item.track_id != *track_id
+                        && let Ok(uri) = track_id.to_uri()
+                    {
+                        item.uri = uri;
+                        item.track_id = track_id.clone();
+                    }
+                    item
+                });
+                [item.map(changed), Some(event)]
+            }
+            event => [None, Some(event)],
+        };
+        events.into_iter().flatten()
+    }
+}
+
+/// La última canción de la cola: librespot se detiene al decodificar su final, pero con la ventana
+/// de mezcla aún quedan segundos por oírse. Ese `Stopped` espera a que la salida se vacíe, para
+/// que la pantalla no diga «pausa, 0:00» con la canción todavía sonando.
+#[derive(Default)]
+pub(crate) struct TailStop {
+    ended: bool,
+    held: Option<(PlayerEvent, Instant)>,
+}
+
+impl TailStop {
+    /// `true` si el evento se guarda para más tarde. Cualquier canción nueva descarta la espera.
+    pub fn hold(&mut self, event: &PlayerEvent, ahead_ms: u64, now: Instant) -> bool {
+        match event {
+            PlayerEvent::EndOfTrack { .. } => self.ended = true,
+            PlayerEvent::Stopped { .. } if self.ended && ahead_ms > 0 => {
+                let latest = now + Duration::from_millis(ahead_ms + 1000);
+                self.ended = false;
+                self.held = Some((event.clone(), latest));
+                return true;
+            }
+            PlayerEvent::PlayRequestIdChanged { .. }
+            | PlayerEvent::Loading { .. }
+            | PlayerEvent::Playing { .. }
+            | PlayerEvent::Paused { .. }
+            | PlayerEvent::Stopped { .. }
+            | PlayerEvent::SessionDisconnected { .. } => *self = Self::default(),
+            _ => {}
+        }
+        false
+    }
+    /// Cuándo rendirse si la salida nunca avisa (dispositivo cerrado).
+    pub fn deadline(&self) -> Option<Instant> {
+        self.held.as_ref().map(|(_, at)| *at)
+    }
+    pub fn release(&mut self) -> Option<PlayerEvent> {
+        self.held.take().map(|(event, _)| event)
+    }
+}
+
 fn current_uri(state: &EngineState) -> Option<&str> {
     state.track.as_ref().map(|t| t.uri.as_str())
 }
@@ -313,9 +386,62 @@ mod tests {
         audio::item::CoverImage,
         image::ImageSize,
     };
-    use std::time::Duration;
 
     const URI: &str = "spotify:track:4uLU6hMCjMI75M1A2tKUQC";
+
+    #[test]
+    fn the_end_of_the_queue_waits_until_its_last_seconds_are_heard() {
+        let now = Instant::now();
+        let id = parse_track_uri(URI).unwrap();
+        let end = PlayerEvent::EndOfTrack {
+            play_request_id: 1,
+            track_id: id.clone(),
+        };
+        let stop = PlayerEvent::Stopped {
+            play_request_id: 1,
+            track_id: id,
+        };
+        let mut tail = TailStop::default();
+        assert!(!tail.hold(&end, 7_000, now) && tail.hold(&stop, 7_000, now));
+        assert_eq!(tail.deadline(), Some(now + Duration::from_secs(8)));
+        assert!(matches!(tail.release(), Some(PlayerEvent::Stopped { .. })));
+        assert!(tail.release().is_none() && tail.deadline().is_none());
+        // Sin cola adelantada, o detenida por el usuario, se aplica al momento.
+        assert!(!tail.hold(&end, 0, now) && !tail.hold(&stop, 0, now));
+        assert!(!tail.hold(&stop, 7_000, now));
+        // Otra canción manda sobre la espera.
+        assert!(!tail.hold(&end, 7_000, now) && tail.hold(&stop, 7_000, now));
+        let next = PlayerEvent::PlayRequestIdChanged { play_request_id: 2 };
+        assert!(!tail.hold(&next, 0, now) && tail.release().is_none());
+    }
+
+    #[test]
+    fn a_substituted_song_keeps_the_identity_that_was_asked_for() {
+        let asked = parse_track_uri("spotify:track:0000000000000000000001").unwrap();
+        let item = crate::mix::tests::item(URI, "Atlas", &["Lumen"], 1, 1, 10_000);
+        let mut relink = Relink::default();
+        assert_eq!(
+            relink
+                .feed(PlayerEvent::TrackChanged { audio_item: item })
+                .count(),
+            0
+        );
+        let playing = |track_id| PlayerEvent::Playing {
+            play_request_id: 1,
+            track_id,
+            position_ms: 0,
+        };
+        let mut state = EngineState::default();
+        let events: Vec<_> = relink.feed(playing(asked.clone())).collect();
+        assert_eq!(events.len(), 2);
+        for event in &events {
+            apply_event(&mut state, event, Instant::now());
+        }
+        assert_eq!(state.track.as_ref().unwrap().uri, asked.to_uri().unwrap());
+        assert!(state.playing);
+        // Reanudar no vuelve a anunciar la canción.
+        assert_eq!(relink.feed(playing(asked)).count(), 1);
+    }
 
     #[test]
     fn loading_failure_before_metadata_is_retried_even_without_a_current_track() {

@@ -172,20 +172,6 @@ pub fn plan(
     AutoPlan { recipe, reason }
 }
 
-/// Cota de lo que A puede necesitar en cola cuando aún no se sabe qué canción sigue.
-pub fn max_lead_ms(a: &TrackAnalysis, dur_a_ms: u32) -> u32 {
-    if a.is_empty() {
-        return 0;
-    }
-    let trimmed = dur_a_ms - music_end(a, dur_a_ms);
-    let bar = if a.beats_ms.is_empty() {
-        0
-    } else {
-        MAX_BEAT_WAIT_MS
-    };
-    (trimmed + bar).min(MAX_CUT_A_MS) + MAX_FADE_MS.min(dur_a_ms / 3)
-}
-
 /// Nivel por tramo (media de las bandas), sin reservar: la onda tiene como mucho 256 puntos.
 struct Envelope {
     points: [f32; WAVEFORM_POINTS],
@@ -626,7 +612,7 @@ mod tests {
                         let end = r.start_a_ms + r.duration_ms;
                         assert!((MIN_FADE_MS..=MAX_FADE_MS).contains(&r.duration_ms));
                         assert!(end <= MINUTES_3 && MINUTES_3 - end <= MAX_CUT_A_MS);
-                        assert!(MINUTES_3 - r.start_a_ms <= max_lead_ms(&a, MINUTES_3));
+                        assert!(MINUTES_3 - r.start_a_ms <= MAX_LEAD_MS);
                         assert!(r.start_b_ms <= MAX_SKIP_B_MS);
                         let count = beats_in(&a, r.start_a_ms, r.duration_ms);
                         assert!(matches!(count, 4 | 8 | 16), "{count}");

@@ -238,8 +238,6 @@ pub struct LibraryCtl {
     #[cfg(test)]
     playback_target: watch::Sender<Option<LoadTarget>>,
     pub meta: watch::Sender<LibMeta>,
-    /// Contexto que suena según Velo (uri, título); `Player.contextUri/contextTitle` lo reflejan.
-    playing_context: Mutex<(String, String)>,
     pub ui: Bus<LibEvent>,
     nav: Mutex<Nav>,
     // Serializes publication with navigation; never held over an await.
@@ -482,7 +480,6 @@ impl LibraryCtl {
             #[cfg(test)]
             playback_target: watch::channel(None).0,
             meta: watch::channel(blank_meta()).0,
-            playing_context: Mutex::new((String::new(), String::new())),
             ui: Bus::new(),
             nav: Mutex::new(Nav {
                 gen_id: 0,
@@ -572,6 +569,15 @@ impl LibraryCtl {
                 if search.changed().await.is_err() {
                     break;
                 }
+            }
+        });
+        // «Mezclar» de lo que suena: el contexto cambia desde muchos sitios (listas, buscador, DJ…).
+        let me = this.clone();
+        let mut playing = player.view.subscribe();
+        env.rt.spawn(async move {
+            while playing.changed().await.is_ok() {
+                let marked = me.is_mix_marked(&playing.borrow_and_update().context_uri);
+                me.set_meta(|m| m.mix_playing = marked);
             }
         });
         let me = this.clone();
@@ -2114,8 +2120,7 @@ impl LibraryCtl {
                 ),
                 _ => ("", String::new()),
             };
-            this.set_playing_context(uri, &title);
-            this.apply_mix_context(uri);
+            this.player.set_context(uri, &title);
             let playlist_id = uri.strip_prefix("spotify:playlist:").map(str::to_owned);
             play_plan(&source, &this.store(), row).map(|plan| (plan, playlist_id))
         });
@@ -2126,8 +2131,7 @@ impl LibraryCtl {
         if let Some(plan) = context_plan(uri) {
             let uri = uri.to_string();
             self.play_plan_with(self.player.view.borrow().shuffle, false, move |this| {
-                this.set_playing_context(&uri, "");
-                this.apply_mix_context(&uri);
+                this.player.set_context(&uri, "");
                 let playlist_id = uri.strip_prefix("spotify:playlist:").map(str::to_owned);
                 Some((plan, playlist_id))
             });
@@ -2257,36 +2261,6 @@ impl LibraryCtl {
         self.play_target(Some(index), self.player.view.borrow().shuffle);
     }
 
-    /// Mixear: reevalúa el fundido cruzado para el contexto que va a sonar.
-    fn apply_mix_context(&self, uri: &str) {
-        let extras = self.env.prefs.extras();
-        // Guardar solo la marca por playlist: el ajuste automático se lee en caliente en AudioCtl.
-        self.env.audio.set_mix_context(super::prefs::mix_wanted(
-            uri,
-            &extras.mixed_playlists,
-            false,
-        ));
-    }
-
-    /// Contexto que suena: lo publica en `Player.contextUri/contextTitle` y recalcula
-    /// `mix_playing`. Título vacío = se desconoce.
-    fn set_playing_context(&self, uri: &str, title: &str) {
-        *self
-            .playing_context
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = (uri.to_string(), title.to_string());
-        self.player.view.send_if_modified(|v| {
-            if v.context_uri == uri && v.context_title == title {
-                return false;
-            }
-            v.context_uri = uri.to_string();
-            v.context_title = title.to_string();
-            true
-        });
-        let marked = self.is_mix_marked(uri);
-        self.set_meta(|m| m.mix_playing = marked);
-    }
-
     fn is_mix_marked(&self, context_uri: &str) -> bool {
         super::prefs::mix_key(context_uri).is_some_and(|key| {
             self.env
@@ -2314,12 +2288,7 @@ impl LibraryCtl {
 
     /// Contexto que suena ahora: el que Velo lanzó o, si no, el de la sesión.
     fn playing_context_uri(&self) -> String {
-        let own = self
-            .playing_context
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .0
-            .clone();
+        let own = self.player.view.borrow().context_uri.clone();
         if !own.is_empty() {
             return own;
         }
@@ -2350,7 +2319,7 @@ impl LibraryCtl {
             let playing = this.playing_context_uri();
             if super::prefs::mix_key(&playing) == Some(key.as_str()) {
                 this.set_meta(|m| m.mix_playing = now);
-                this.apply_mix_context(&playing);
+                this.player.apply_mix_context(&playing);
             }
         });
     }
@@ -2381,7 +2350,7 @@ impl LibraryCtl {
                 self.nav().analysis_requested = false;
             }
         }
-        self.apply_mix_context(&uri);
+        self.player.apply_mix_context(&uri);
         Some(now)
     }
 
@@ -2716,7 +2685,7 @@ mod tests {
             .update_extras(|e| e.mixed_playlists.push("marked".into()));
         env.prefs.update_settings(|s| s.playback.mix_auto = true);
         for uri in ["spotify:playlist:unmarked", "spotify:album:a", ""] {
-            ctl.apply_mix_context(uri);
+            ctl.player.apply_mix_context(uri);
             assert!(env.audio.mix_config(&env.prefs.settings()).enabled);
             env.prefs.update_settings(|s| s.playback.mix_auto = false);
             assert!(
@@ -2725,10 +2694,10 @@ mod tests {
             );
             env.prefs.update_settings(|s| s.playback.mix_auto = true);
         }
-        ctl.apply_mix_context("spotify:playlist:marked");
+        ctl.player.apply_mix_context("spotify:playlist:marked");
         env.prefs.update_settings(|s| s.playback.mix_auto = false);
         assert!(env.audio.mix_config(&env.prefs.settings()).enabled);
-        ctl.apply_mix_context("spotify:playlist:unmarked");
+        ctl.player.apply_mix_context("spotify:playlist:unmarked");
         assert!(!env.audio.mix_config(&env.prefs.settings()).enabled);
     }
 
@@ -2992,21 +2961,25 @@ mod tests {
             // Sin contexto que suene no hay nada que marcar.
             assert_eq!(ctl.toggle_mix_playing_now(), None);
             // Álbum: Mixear no aplica.
-            ctl.set_playing_context("spotify:album:a", "Álbum");
+            ctl.player.set_context("spotify:album:a", "Álbum");
             assert_eq!(ctl.toggle_mix_playing_now(), None);
             assert!(env.prefs.extras().mixed_playlists.is_empty());
             // Playlist que suena.
-            ctl.set_playing_context("spotify:playlist:p", "Mi lista");
+            ctl.player.set_context("spotify:playlist:p", "Mi lista");
             assert!(!ctl.meta.borrow().mix_playing);
             assert_eq!(ctl.toggle_mix_playing_now(), Some(true));
             assert!(ctl.meta.borrow().mix_playing);
             assert_eq!(env.prefs.extras().mixed_playlists, vec!["p"]);
-            // Volver a darle play la reconoce como marcada.
-            ctl.set_playing_context("spotify:playlist:p", "Mi lista");
-            assert!(ctl.meta.borrow().mix_playing);
+            // Con el DJ o una radio ya no suena ella; volver a darle play la reconoce como marcada.
+            let mut meta = ctl.meta.subscribe();
+            ctl.player.set_context("", "");
+            meta.wait_for(|m| !m.mix_playing).await.unwrap();
+            ctl.player.set_context("spotify:playlist:p", "Mi lista");
+            meta.wait_for(|m| m.mix_playing).await.unwrap();
             // «Tus me gusta».
-            ctl.set_playing_context(super::super::prefs::LIKED_CONTEXT, "Tus me gusta");
-            assert!(!ctl.meta.borrow().mix_playing);
+            ctl.player
+                .set_context(super::super::prefs::LIKED_CONTEXT, "Tus me gusta");
+            meta.wait_for(|m| !m.mix_playing).await.unwrap();
             assert_eq!(ctl.toggle_mix_playing_now(), Some(true));
             assert!(
                 env.prefs

@@ -173,6 +173,7 @@ async fn execute(plan: Plan) -> Result<()> {
             if !c.player.playback_current(generation) {
                 return Ok(());
             }
+            c.player.set_context("", "");
             match route {
                 PlayRoute::Velo => {
                     let engine = c.env.audio.engine().ok_or(VeloError::NoActiveDevice)?;

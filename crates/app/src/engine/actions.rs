@@ -189,6 +189,9 @@ impl ActionsCtl {
                     engine.stop_dj();
                     return Ok(());
                 }
+                if result.is_ok() {
+                    this.player.set_context("", "");
+                }
                 result.map_err(|error| VeloError::Other(super::audio::audio_message(&error)))
             }
             .await;
@@ -306,6 +309,7 @@ impl ActionsCtl {
                 );
                 return;
             }
+            self.player.set_context("", "");
             self.finish_dj_request(
                 &mut request,
                 generation,
@@ -441,11 +445,14 @@ impl ActionsCtl {
         );
         if seeds.len() < 2 {
             // Historial corto o sin nada de ese ánimo: se parte de playlists de Spotify.
-            let found = catalog::search(engine.session(), mood.search, 0, 5)
-                .await
-                .map_err(|_| "No se pudo buscar música para ese ánimo.".to_owned())?;
+            let found = match catalog::search(engine.session(), mood.search, 0, 5).await {
+                Ok(found) => found.playlists.items,
+                // Con una semilla propia ya hay radio.
+                Err(_) if !seeds.is_empty() => Vec::new(),
+                Err(_) => return Err("No se pudo buscar música para ese ánimo.".into()),
+            };
             let mut pool = Vec::new();
-            for playlist in found.playlists.items.iter().take(2) {
+            for playlist in found.iter().take(2) {
                 if let Ok(items) =
                     velo_player::playlist::playlist_items(engine, &playlist.uri).await
                 {

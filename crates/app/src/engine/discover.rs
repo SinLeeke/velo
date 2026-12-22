@@ -289,7 +289,11 @@ fn load_on_velo(env: &Env, engine: &Arc<Engine>, target: LoadTarget) {
         return;
     }
     match engine.load(target) {
-        Ok(()) => env.audio.set_chosen_device(None),
+        Ok(()) => {
+            env.audio.set_chosen_device(None);
+            // Una radio no es de ninguna lista.
+            super::core().player.set_context("", "");
+        }
         Err(error) => report_audio(env, &error),
     }
 }

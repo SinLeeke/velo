@@ -496,16 +496,19 @@ impl Engine {
         let event_volume = volume_override.clone();
         let event_transport = transport_events.clone();
         let event_output = output_control.clone();
+        let event_session = session.clone();
         let forwarder = tokio::spawn(async move {
             // Mixear: la pista que librespot decodifica y el último inicio audible aplicado.
             let mut request = None;
             let mut mix_started = None;
+            let mut tail_stop = state::TailStop::default();
+            let mut relink = state::Relink::default();
             let mut fx_barrier = Instant::now();
             let mut fx_transport = None;
             loop {
                 tokio::select! {
                     event = events.recv() => match event {
-                        Some(event) => {
+                        Some(event) => for event in relink.feed(event) {
                             if let librespot_playback::player::PlayerEvent::VolumeChanged { volume } = &event {
                                 #[cfg(debug_assertions)]
                                 tracing::debug!(volume, latest_requested_volume = ?event_volume.requested_volume(), request_to_spirc_ack_us = ?event_volume.elapsed_us(), "volume: Spirc acknowledgement received");
@@ -520,6 +523,22 @@ impl Engine {
                             // por la ventana de mezcla no es un corte de la pista.
                             let ahead = event_mix.borrow().ahead_ms;
                             let now = Instant::now();
+                            if tail_stop.hold(&event, ahead, now) {
+                                continue;
+                            }
+                            if let PlayerEvent::Preloading { track_id } = &event
+                                && event_output.mix_enabled()
+                            {
+                                // Si es la pista siguiente del mismo álbum no habrá cruce, y hay
+                                // que saberlo antes de adelantar el decoder.
+                                let (session, output, id) = (event_session.clone(), event_output.clone(), track_id.clone());
+                                tokio::spawn(async move {
+                                    let item = librespot_metadata::audio::AudioItem::get_file(&session, id);
+                                    if let Ok(Ok(item)) = tokio::time::timeout(Duration::from_secs(8), item).await {
+                                        output.set_next_item(item);
+                                    }
+                                });
+                            }
                             if let PlayerEvent::Playing { play_request_id, .. } | PlayerEvent::Paused { play_request_id, .. } = &event {
                                 fx_transport = Some(*play_request_id);
                             }
@@ -555,6 +574,21 @@ impl Engine {
                             }
                             changed || position.is_some()
                         });
+                        if status.ahead_ms == 0
+                            && let Some(stop) = tail_stop.release()
+                        {
+                            state_tx.send_if_modified(|s| state::apply_event(s, &stop, Instant::now()));
+                        }
+                    },
+                    () = async {
+                        match tail_stop.deadline() {
+                            Some(at) => tokio::time::sleep_until(at.into()).await,
+                            None => std::future::pending().await,
+                        }
+                    } => {
+                        if let Some(stop) = tail_stop.release() {
+                            state_tx.send_if_modified(|s| state::apply_event(s, &stop, Instant::now()));
+                        }
                     },
                     Ok(()) = event_fx.changed() => {
                         let position = *event_fx.borrow_and_update();
@@ -1693,6 +1727,7 @@ mod occurrence_tests {
 // P1: anuncio de pedidos
 impl Engine {
     pub fn dj_announce(&self, clip: VoiceClip) {
+        tracing::debug!("dj: spoken over the music");
         self.output_control.announce(Arc::new(clip));
     }
 }

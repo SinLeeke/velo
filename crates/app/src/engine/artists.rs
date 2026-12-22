@@ -341,6 +341,7 @@ impl ArtistsCtl {
                     return;
                 }
             };
+            this.player.set_context("", "");
             if route == crate::bridge::source::PlayRoute::Velo {
                 let Some(engine) = this.env.audio.engine() else {
                     return;

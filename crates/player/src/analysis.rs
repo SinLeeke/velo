@@ -180,6 +180,12 @@ impl AnalysisCache {
                     Some(Instant::now() + Duration::from_secs(15)),
                 ),
             };
+            tracing::debug!(
+                asked = missing.len(),
+                known = parsed.values().filter(|a| !a.is_empty()).count(),
+                answered = expires_at.is_none(),
+                "analysis: fetched"
+            );
             for uri in missing {
                 let value = Arc::new(parsed.remove(&uri).unwrap_or_default());
                 results.insert(uri.clone(), value.clone());

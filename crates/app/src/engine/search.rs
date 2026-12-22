@@ -683,6 +683,7 @@ impl SearchCtl {
             return;
         };
         let kind = row["kind"].as_str().unwrap_or_default().to_string();
+        let title = row["title"].as_str().unwrap_or_default().to_string();
         let this = self.clone();
         let generation = self.player.begin_playback();
         self.env.rt.spawn(async move {
@@ -694,6 +695,10 @@ impl SearchCtl {
                     return;
                 }
             };
+            match kind.as_str() {
+                "track" => this.player.set_context("", ""),
+                _ => this.player.set_context(&uri, &title),
+            }
             if route == PlayRoute::Velo {
                 let Some(engine) = this.env.audio.engine() else {
                     return;

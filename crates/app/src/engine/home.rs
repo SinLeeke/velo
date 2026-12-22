@@ -462,6 +462,7 @@ impl HomeCtl {
                 Ok(_) => return,
                 Err(e) => return this.env.report(&e),
             };
+            this.player.set_context("", "");
             if route == crate::bridge::source::PlayRoute::Velo {
                 if let Some(engine) = this.env.audio.engine() {
                     if let Err(e) = engine.load(LoadTarget::Tracks {
