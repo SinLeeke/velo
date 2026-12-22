@@ -295,7 +295,7 @@ Item {
                             width: parent.width
                             height: parent.height - (slider.handle.y - slider.topPadding + slider.handle.height / 2)
                             radius: width / 2
-                            color: Theme.accent
+                            color: Theme.accentFill
                         }
                     }
 
@@ -305,7 +305,7 @@ Item {
                         width: Theme.control.sliderKnobHeight
                         height: Theme.stroke.progress
                         radius: height / 2
-                        color: slider.hovered || slider.pressed ? Theme.accentHover : Theme.accent
+                        color: slider.hovered || slider.pressed ? Theme.accentFillHover : Theme.accentFill
                         // R3 (P3-7): keyboard focus draws a ring around the knob with a gap of
                         // panel between them (a 2 px border on a 3 px knob did not show).
                         Rectangle {

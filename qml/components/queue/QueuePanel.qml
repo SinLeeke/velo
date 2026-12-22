@@ -560,7 +560,7 @@ FocusScope {
             anchors.rightMargin: Theme.space.sm
             radius: Theme.radius.md
             color: row.dragged ? Theme.queue.dragFill
-                 : row.activeFocus ? Theme.accentSoft : Theme.surface2
+                 : row.activeFocus ? Theme.selection : Theme.surface2
             opacity: row.surfaceShown ? 1 : 0
             Behavior on opacity {
                 OpacityAnimator { duration: Math.max(1, row.surfaceShown ? root.instantDuration : root.fastDuration); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
@@ -865,7 +865,7 @@ FocusScope {
             anchors.leftMargin: Theme.space.sm
             anchors.rightMargin: Theme.space.sm
             radius: Theme.radius.md
-            color: rrow.activeFocus ? Theme.accentSoft : Theme.surface2
+            color: rrow.activeFocus ? Theme.selection : Theme.surface2
             opacity: rrow.surfaceShown ? 1 : 0
             Behavior on opacity {
                 OpacityAnimator { duration: Math.max(1, rrow.surfaceShown ? root.instantDuration : root.fastDuration); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }

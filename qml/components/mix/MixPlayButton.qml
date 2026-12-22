@@ -22,14 +22,14 @@ LibraryPlayButton {
             Behavior on phase { NumberAnimation { duration: Theme.motion.fast } }
             // Two halves of the triangle separate into parallel pause bars.
             ShapePath {
-                fillColor: Theme.accentInk; strokeWidth: -1
+                fillColor: Theme.accentFillInk; strokeWidth: -1
                 startX: 5; startY: 2
                 PathLine { x: 12 - 2 * glyph.phase; y: 6 - 4 * glyph.phase }
                 PathLine { x: 12 - 2 * glyph.phase; y: 18 + 4 * glyph.phase }
                 PathLine { x: 5; y: 22 }
             }
             ShapePath {
-                fillColor: Theme.accentInk; strokeWidth: -1
+                fillColor: Theme.accentFillInk; strokeWidth: -1
                 startX: 12 + 3 * glyph.phase; startY: 6 - 4 * glyph.phase
                 PathLine { x: 22 - 2 * glyph.phase; y: 12 - 10 * glyph.phase }
                 PathLine { x: 22 - 2 * glyph.phase; y: 12 + 10 * glyph.phase }

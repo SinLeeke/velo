@@ -43,7 +43,7 @@ T.Slider {
             width: track.headX
             height: Theme.stroke.progress
             radius: height / 2
-            color: control.enabled ? Theme.accent : Theme.textDisabled
+            color: control.enabled ? Theme.accentFill : Theme.textDisabled
         }
     }
 
@@ -69,7 +69,7 @@ T.Slider {
             anchors.fill: parent
             radius: Math.min(width, height) / 2
             color: !control.enabled ? Theme.textDisabled : Theme.g5.glass ? Theme.g5.thumbFill
-                  : control.hovered || control.pressed ? Theme.accentHover : Theme.accent
+                  : control.hovered || control.pressed ? Theme.accentFillHover : Theme.accentFill
             border.width: control.visualFocus ? Theme.stroke.focus : Theme.g5.glass ? Theme.stroke.hairline : 0
             border.color: control.visualFocus || !Theme.g5.glass ? Theme.text : Theme.g5.thumbEdge
             opacity: knob.clear && !control.visualFocus ? 0 : 1

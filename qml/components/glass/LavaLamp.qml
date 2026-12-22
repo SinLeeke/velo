@@ -3,7 +3,7 @@ import Velo.Backend as Backend
 import "../../theme"
 
 // G5a-4: the lava lamp (shaders/lava.frag). Big blurred blobs in up to four tones of the playing
-// cover (around the accent without music) drift and melt into one another; the colours crossfade
+// cover (the preset's two blends without music) drift and melt into one another; the colours crossfade
 // on a song change. While music plays they breathe with it: the visualizer's bass (Theme.v6.bass,
 // already smoothed: quick rise, slow fall) swells and lifts the blobs and pushes them a little.
 //  - Cost: drawn at 1/Theme.g5.lavaScale of its size and scaled up (the low resolution is the
@@ -36,11 +36,10 @@ ShaderEffect {
             for (const c of Theme.cover.colors.slice(0, 4))
                 src.push(Qt.color(c))
         if (src.length === 0)
-            for (const dh of Theme.g5.lavaAccentHues)
-                src.push(Qt.hsla(((Theme.accent.hslHue + dh) % 1 + 1) % 1, Theme.accent.hslSaturation, 0.5, 1))
+            src.push(Theme.blendA, Theme.blendB, Theme.blendA, Theme.blendB)
         while (src.length < 4)
             src.push(src[src.length % Math.max(1, src.length)])
-        const hueOf = c => c.hslHue >= 0 ? c.hslHue : Theme.accent.hslHue
+        const hueOf = c => c.hslHue >= 0 ? c.hslHue : Theme.blendA.hslHue
         return src.map(c => Theme.g5.toneAt(hueOf(c), c.hslSaturation, lava.lum))
     }
     property color c0: tones[0]

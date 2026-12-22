@@ -204,7 +204,7 @@ Item {
             anchors.fill: parent
             visible: slot.imageUrl === "" || slot.liked
             radius: slot.round ? width / 2 : Theme.radius.sm
-            color: Theme.accentSoft
+            color: Theme.selection
             gradient: slot.liked ? likedGradient : null
             Gradient {
                 id: likedGradient
@@ -216,7 +216,7 @@ Item {
                 anchors.centerIn: parent
                 source: slot.liked ? Qt.resolvedUrl("../../icons/favorite_fill.svg") : sidebar.iconFor(slot.kind)
                 sourceSize: Qt.size(Theme.icon.lg, Theme.icon.lg)
-                color: slot.liked ? Theme.home.likedInk : Theme.accent
+                color: slot.liked ? Theme.home.likedInk : Theme.blendText
             }
         }
     }
@@ -232,7 +232,7 @@ Item {
         width: Theme.stroke.focus
         height: Theme.icon.md
         radius: width / 2
-        color: Theme.accent
+        color: Theme.blendText
         Behavior on y { enabled: Theme.p5b.move; SpringAnimation { spring: 4; damping: 0.4 } }
     }
     Column {
@@ -279,7 +279,7 @@ Item {
                     iconSize: Theme.icon.sm
                     ink: Theme.textSecondary
                     active: searchField.visible
-                    activeInk: Theme.accent
+                    activeFill: Theme.selection; activeInk: Theme.blendText
                     onClicked: {
                         if (searchField.visible) sidebar.closeSearch()
                         else { sidebar.searchOpen = true; searchField.forceActiveFocus() }
@@ -304,7 +304,7 @@ Item {
                     iconSize: Theme.icon.sm
                     ink: Theme.textSecondary
                     active: sidebar.compact
-                    activeInk: Theme.accent
+                    activeFill: Theme.selection; activeInk: Theme.blendText
                     enabled: !sidebar.narrow   // G4: forced compact while dragged narrow
                     Accessible.checkable: true
                     onClicked: sidebar.toggleCompact()
@@ -407,7 +407,7 @@ Item {
                     Rectangle {
                         anchors.fill: parent
                         radius: parent.radius
-                        color: Theme.accentSoft
+                        color: Theme.selection
                         z: -1
                     }
                 }
@@ -603,7 +603,7 @@ Item {
                     LibraryLabel {
                         width: parent.width
                         text: entry.shownName
-                        color: entry.selected || entry.playingHere ? Theme.accent : Theme.text
+                        color: entry.playingHere ? Theme.accent : entry.selected ? Theme.blendText : Theme.text
                         font.weight: Theme.type.medium
                     }
                     Row {
@@ -615,7 +615,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             source: Qt.resolvedUrl("../../icons/push_pin_fill.svg")
                             sourceSize: Qt.size(Theme.type.caption, Theme.type.caption)
-                            color: Theme.accent
+                            color: Theme.blendText
                             Accessible.role: Accessible.StaticText
                             Accessible.name: qsTr("Fijada")
                         }
@@ -698,7 +698,7 @@ Item {
                 }
                 source: Qt.resolvedUrl("../../icons/push_pin_fill.svg")
                 sourceSize: Qt.size(Theme.icon.sm, Theme.icon.sm)
-                color: Theme.accent
+                color: Theme.blendText
                 Accessible.role: Accessible.StaticText
                 Accessible.name: qsTr("Fijada")
             }
@@ -846,7 +846,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     width: liked.availableWidth - (sidebar.compact ? 0 : sidebar.artSize + parent.spacing)
                     spacing: Theme.space.xxs
-                    LibraryLabel { width: parent.width; text: liked.text; color: liked.selected ? Theme.accent : Theme.text; font.weight: Theme.type.medium }
+                    LibraryLabel { width: parent.width; text: liked.text; color: liked.selected ? Theme.blendText : Theme.text; font.weight: Theme.type.medium }
                     Row {
                         visible: !sidebar.compact
                         spacing: Theme.space.xs
@@ -854,7 +854,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             source: Qt.resolvedUrl("../../icons/push_pin_fill.svg")
                             sourceSize: Qt.size(Theme.type.caption, Theme.type.caption)
-                            color: Theme.accent
+                            color: Theme.blendText
                         }
                         LibraryLabel { text: qsTr("Playlist"); color: Theme.textSecondary; font.pixelSize: Theme.type.caption }
                     }

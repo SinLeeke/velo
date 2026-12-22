@@ -811,7 +811,7 @@ Rectangle {
                     Item {
                         width: parent.width * seek.visualPosition
                         height: parent.height
-                        Rectangle { anchors.fill: parent; radius: height / 2; color: Theme.accent }
+                        Rectangle { anchors.fill: parent; radius: height / 2; color: Theme.accentFill }
                         TrackSheen {
                             objectName: "playerBarSheen"
                             anchors.fill: parent
@@ -1152,7 +1152,7 @@ Rectangle {
                 x: -dotSize / 2
                 y: -dotSize / 2
                 radius: dotSize / 2
-                color: index % 2 === 0 ? Theme.accent : Theme.accentHover
+                color: index % 2 === 0 ? Theme.accentFill : Theme.blendB
                 opacity: likeBurst.burstProgress < 0.16
                     ? likeBurst.burstProgress / 0.16
                     : Math.max(0, 1 - (likeBurst.burstProgress - 0.16) / 0.84)

@@ -200,7 +200,7 @@ FocusScope {
         anchors.fill: parent
         anchors.bottomMargin: row.transitionSpace
         radius: Theme.radius.md
-        color: row.activeFocus ? Theme.accentSoft : Theme.surface2
+        color: row.activeFocus ? Theme.selection : Theme.surface2
         opacity: row.surfaceShown ? 1 : 0
         Behavior on opacity {
             OpacityAnimator { duration: Math.max(1, row.surfaceShown ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }

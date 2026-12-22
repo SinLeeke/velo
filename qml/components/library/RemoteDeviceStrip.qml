@@ -18,7 +18,7 @@ Rectangle {
                                                                           ? Backend.Player.deviceIcon : "devices") + ".svg")
     readonly property string label: qsTr("Reproduciendo en %1").arg(Backend.Player.deviceName)
 
-    color: Theme.accent
+    color: Theme.accentFill
     height: reserve
     opacity: shown ? 1 : 0
     visible: shown || opacity > 0
@@ -36,7 +36,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             source: strip.deviceSource
             sourceSize: Qt.size(Theme.icon.sm, Theme.icon.sm)
-            color: Theme.accentInk
+            color: Theme.accentFillInk
         }
         Text {
             objectName: "remoteDeviceText"
@@ -44,7 +44,7 @@ Rectangle {
             width: Math.min(implicitWidth, strip.width - 2 * Theme.space.lg - Theme.icon.sm - Theme.space.sm)
             text: strip.label
             elide: Text.ElideRight
-            color: Theme.accentInk
+            color: Theme.accentFillInk
             font.family: Theme.family
             font.pixelSize: Theme.type.caption
             font.weight: Theme.type.semibold

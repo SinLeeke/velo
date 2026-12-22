@@ -45,7 +45,7 @@ VToggle {
             Rectangle {
                 anchors.fill: parent
                 radius: height / 2
-                color: Theme.accentInk
+                color: Theme.dark ? Theme.accentFillInk : Theme.g5.thumbFill
                 opacity: control.checked ? 1 : 0
                 Behavior on opacity {
                     OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }

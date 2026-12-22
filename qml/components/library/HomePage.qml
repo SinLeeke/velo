@@ -489,7 +489,7 @@ Item {
                         background: Rectangle {
                             radius: Theme.radius.md
                             // G5a-4: with Glass the tile is frosted glass (sheen + lens rim), not a solid card.
-                            color: tile.visualFocus ? Theme.accentSoft : Theme.g5.glass ? Theme.library.clearPaint : Theme.surface2
+                            color: tile.visualFocus ? Theme.selection : Theme.g5.glass ? Theme.library.clearPaint : Theme.surface2
                             border.width: tile.visualFocus ? Theme.stroke.focus : 0
                             border.color: Theme.focusRing
                             RectangularShadow {
@@ -783,7 +783,7 @@ Item {
 
                         background: Rectangle {
                             radius: Theme.radius.lg
-                            color: recentCard.visualFocus ? Theme.accentSoft : Theme.surface2
+                            color: recentCard.visualFocus ? Theme.selection : Theme.surface2
                             border.width: recentCard.visualFocus ? Theme.stroke.focus : 0
                             border.color: Theme.focusRing
                             RectangularShadow {

@@ -13,7 +13,7 @@ Item {
     property bool glass: false
     readonly property var c: Theme.paletteColors(palette, dark)
     readonly property color glassTintColor: Qt.color(c.glassTint || c.surface1)
-    readonly property color accentColor: Qt.color(c.accent)
+    readonly property color blendA: Qt.color(c.blendA)
     readonly property int u: Math.round(width / 37)       // one grid unit of the miniature
     implicitWidth: Theme.p5a.previewWidth
     implicitHeight: Theme.p5a.previewHeight
@@ -38,7 +38,7 @@ Item {
             radius: parent.radius
             gradient: Gradient {
                 orientation: Gradient.Horizontal
-                GradientStop { position: 0.0; color: Qt.rgba(preview.accentColor.r, preview.accentColor.g, preview.accentColor.b, preview.dark ? 0.24 : 0.18) }
+                GradientStop { position: 0.0; color: Qt.rgba(preview.blendA.r, preview.blendA.g, preview.blendA.b, preview.dark ? 0.24 : 0.18) }
                 GradientStop { position: 1.0; color: Theme.library.clearPaint }
             }
         }
@@ -50,7 +50,7 @@ Item {
             gradient: Gradient {
                 orientation: Gradient.Vertical
                 GradientStop { position: 0.0; color: Theme.library.clearPaint }
-                GradientStop { position: 1.0; color: Qt.rgba(preview.accentColor.r, preview.accentColor.g, preview.accentColor.b, preview.dark ? 0.28 : 0.20) }
+                GradientStop { position: 1.0; color: Qt.rgba(preview.blendA.r, preview.blendA.g, preview.blendA.b, preview.dark ? 0.28 : 0.20) }
             }
         }
 
@@ -90,7 +90,7 @@ Item {
                         required property int index
                         width: side.width - 2 * preview.u; height: 2 * preview.u
                         radius: preview.u / 2
-                        color: index === 1 ? Qt.rgba(Qt.color(preview.c.accent).r, Qt.color(preview.c.accent).g, Qt.color(preview.c.accent).b, 0.22) : preview.c.surface2
+                        color: index === 1 ? Qt.rgba(Qt.color(preview.c.blendA).r, Qt.color(preview.c.blendA).g, Qt.color(preview.c.blendA).b, 0.22) : preview.c.surface2
                     }
                 }
             }
@@ -171,20 +171,20 @@ Item {
             Rectangle {
                 anchors.centerIn: parent
                 width: parent.height - preview.u; height: width; radius: width / 2
-                color: preview.c.accent
+                color: preview.c.accentFill
                 IconImage {
                     anchors.centerIn: parent
                     width: Math.round(parent.width * 0.6); height: width
                     sourceSize: Qt.size(width, width)
                     source: Qt.resolvedUrl("../../icons/play_arrow_fill.svg")
-                    color: preview.c.accentInk
+                    color: preview.c.accentFillInk
                 }
             }
             Rectangle {   // progress
                 x: parent.width * 0.62; anchors.verticalCenter: parent.verticalCenter
                 width: parent.width * 0.3; height: preview.u * 0.4; radius: height / 2
                 color: preview.c.surface3
-                Rectangle { width: parent.width * 0.4; height: parent.height; radius: height / 2; color: preview.c.accent }
+                Rectangle { width: parent.width * 0.4; height: parent.height; radius: height / 2; color: preview.c.accentFill }
             }
         }
     }

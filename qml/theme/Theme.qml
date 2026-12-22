@@ -100,6 +100,20 @@ QtObject {
     readonly property color accentHover:   _p.accentHover
     readonly property color accentInk:     _p.accentInk       // text/icons on accent (>= 4.5:1)
     readonly property color accentSoft:    Qt.rgba(accent.r, accent.g, accent.b, dark ? 0.14 : 0.10)
+    // Three roles per preset (palettes.js; scripts/check_contrast.py enforces them): two colours
+    // that melt into each other (blendA, blendB) and one that stands out (accent).
+    //  - accentFill: the accent as a surface (play disc, progress, toggles, primary button). In
+    //    light mode it is the vivid tone; `accent` stays the darker one that reads as small text.
+    //  - accent belongs to what sounds or what you press. Selection, placeholders and decoration
+    //    use the blends: selection (wash), blendText (its ink), blendA -> blendB (tiles, lava).
+    readonly property color accentFill:      _p.accentFill      // >= 3:1 on every surface
+    readonly property color accentFillHover: _p.accentFillHover
+    readonly property color accentFillInk:   _p.accentFillInk   // >= 4.5:1 on accentFill
+    readonly property color blendA:          _p.blendA
+    readonly property color blendB:          _p.blendB
+    readonly property color blendInk:        _p.blendInk        // >= 4.5:1 on blendA, blendB and between
+    readonly property color blendText:       _p.blendText       // >= 4.5:1 on every surface and on selection
+    readonly property color selection:       Qt.rgba(blendA.r, blendA.g, blendA.b, dark ? 0.22 : 0.12)
     readonly property color danger:        _p.danger
     readonly property color focusRing:     highContrast ? text : accent
 
@@ -649,7 +663,7 @@ QtObject {
         // Keyboard focus ring on accent fills (primary button, play disc): drawn inset by
         // stroke.focus so accent surrounds it on both sides. accentInk vs accent measures
         // 10.1:1 (dark) and 5.9:1 (light), above the 3:1 non-text minimum.
-        readonly property color focusOnAccent: theme.accentInk
+        readonly property color focusOnAccent: theme.accentFillInk
         // Sidebar tint over the real Windows Mica backdrop (no QML blur).
         readonly property real sidebarMicaOpacity: 0.78
         // Playlist / album / Me gusta header artwork.
@@ -853,9 +867,9 @@ QtObject {
         readonly property int quickWideWidth: theme.size.sidebar * 3    // 4 columns above, 2 below
         readonly property int topTracksShown: 5
         readonly property int quickCount: 8                             // "Acceso rápido" tiles shown
-        readonly property color likedFrom: "#450AF5"                    // Liked Songs tile gradient (Spotify's own)
-        readonly property color likedTo: "#8C7CF0"
-        readonly property color likedInk: "#FFFFFF"
+        readonly property color likedFrom: theme.blendA                 // Liked Songs tile: the preset's two blends
+        readonly property color likedTo: theme.blendB
+        readonly property color likedInk: theme.blendInk
     }
 
     // --- S1-2 --- Entrances of dialogs, panels, menus, pages and Inicio. Durations and curves
@@ -1434,7 +1448,7 @@ QtObject {
         readonly property color sheen: Qt.rgba(1, 1, 1, _opt.sheen)        // light catch at the top
         readonly property color edge: theme.dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.10)
         readonly property real primaryAlpha: _opt.primary
-        readonly property color primaryFill: Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, primaryAlpha)
+        readonly property color primaryFill: Qt.rgba(theme.accentFill.r, theme.accentFill.g, theme.accentFill.b, primaryAlpha)
 
         // C: hover play disc (sidebar rows, cards, Inicio shortcuts).
         readonly property int playRow: theme.px(32)
@@ -1562,7 +1576,6 @@ QtObject {
         readonly property real lavaAmount: 1.0
         readonly property int lavaPeriod: 180000           // one full loop; blobs turn 1-3 times in it
         readonly property int lavaBlend: 1600              // colour crossfade on a song change, ms
-        readonly property var lavaAccentHues: [0, 0.08, -0.10, 0.16]   // without music: around the accent
         readonly property real lavaReact: 0.6               // the bass's pull in the Library
         readonly property real lavaReactNp: 1.0             // Reproduciendo: the lava is the star
         // Reproduciendo: the lava's bound there, from the cover's secondary ink (its faintest text):

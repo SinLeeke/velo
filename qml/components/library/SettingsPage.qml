@@ -190,7 +190,7 @@ FocusScope {
             Rectangle {
                 anchors.fill: parent
                 radius: parent.radius
-                color: Theme.accentSoft
+                color: Theme.selection
                 opacity: entry.selected && !entry.rail ? 1 : 0
             }
         }
@@ -203,7 +203,7 @@ FocusScope {
                     anchors.horizontalCenter: parent.horizontalCenter
                     source: entry.iconSource
                     sourceSize: Qt.size(Theme.icon.md, Theme.icon.md)
-                    color: entry.selected ? Theme.accent : Theme.textSecondary
+                    color: entry.selected ? Theme.blendText : Theme.textSecondary
                 }
                 Text {
                     id: entryText
@@ -597,9 +597,9 @@ FocusScope {
             Rectangle {
                 anchors.fill: parent
                 radius: parent.radius
-                color: Theme.accentSoft
+                color: Theme.selection
                 border.width: Theme.stroke.hairline
-                border.color: Theme.accent
+                border.color: Theme.blendText
                 opacity: pill.selected ? 1 : 0
                 Behavior on opacity {
                     OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
@@ -614,7 +614,7 @@ FocusScope {
             font.family: Theme.family
             font.pixelSize: Theme.type.caption
             font.weight: pill.selected ? Theme.type.semibold : Theme.type.medium
-            color: pill.selected ? Theme.accent : Theme.textSecondary
+            color: pill.selected ? Theme.blendText : Theme.textSecondary
         }
     }
 
@@ -650,7 +650,7 @@ FocusScope {
                 radius: width / 2
                 y: Math.min(eq.zeroY, eq.knobY)
                 height: Math.abs(eq.zeroY - eq.knobY)
-                color: eq.enabled ? Theme.accent : Theme.textDisabled
+                color: eq.enabled ? Theme.accentFill : Theme.textDisabled
             }
         }
         handle: Rectangle {
@@ -689,7 +689,7 @@ FocusScope {
         width: rail.width
         height: Theme.library.settingsRailItem
         radius: Theme.radius.md
-        color: Theme.accentSoft
+        color: Theme.selection
         Behavior on y {
             enabled: Theme.button.springs && railIndicator.visible
             SpringAnimation { spring: Theme.p5a.indexSpring; damping: Theme.p5a.indexDamping; epsilon: 0.25 }
@@ -698,7 +698,7 @@ FocusScope {
             x: 0; width: Theme.p5a.indexBar
             y: parent.height / 4; height: parent.height / 2
             radius: width / 2
-            color: Theme.accent
+            color: Theme.blendText
         }
     }
     Column {

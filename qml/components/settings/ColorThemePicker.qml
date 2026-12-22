@@ -96,7 +96,7 @@ Flow {
                         x: Theme.space.sm; y: Theme.space.sm
                         spacing: Theme.space.xxs
                         Repeater {
-                            model: [card.c.accent, card.c.surface3, card.c.textSecondary]
+                            model: [card.c.blendA, card.c.blendB, card.c.accentFill]
                             Rectangle {
                                 required property color modelData
                                 width: Theme.p5a.swatch; height: width; radius: width / 2
@@ -111,13 +111,13 @@ Flow {
                         visible: card.selected
                         x: parent.width - width - Theme.space.sm; y: Theme.space.sm
                         width: Theme.p5a.swatch; height: width; radius: width / 2
-                        color: card.c.accent
+                        color: card.c.accentFill
                         IconImage {
                             anchors.centerIn: parent
                             width: Math.round(parent.width * 0.75); height: width
                             sourceSize: Qt.size(width, width)
                             source: Qt.resolvedUrl("../../icons/check.svg")
-                            color: card.c.accentInk
+                            color: card.c.accentFillInk
                         }
                     }
                     Text {

@@ -6,6 +6,12 @@ Exit 1 (and one line per failure) when a preset breaks a rule:
   - accentInk on accent >= 4.5:1
   - controlBorder and focusRing (= accent) >= 3:1 on bg and surface1-3
   - accent >= 4.5:1 on accentSoft (accent at 14 % / 10 % over bg and surface1)
+  - accentFill >= 3:1 on bg and surface1-3, accentFillInk on it (and on its hover) >= 4.5:1
+  - blendInk >= 4.5:1 on blendA, blendB and halfway; blendText >= 4.5:1 on every surface and on
+    `selection` (blendA wash over bg and surface1-2)
+  - Three colours, two that blend and one that stands out (OKLCH): blendA and blendB at most 60
+    degrees of hue and 0.12 of OKLab distance apart; accent and accentFill at least 55 degrees
+    and 0.14 away from both blends
   - G2 Glass worst-case contrast (over #000000..#FFFFFF shaped by MultiEffect + preset glassTint,
     on thin/regular/thick, thick+hover, glassSolid and pageWash): text, textSecondary,
     textTertiary, accent, danger >= 4.5:1; controlBorder and focusRing >= 3:1
@@ -18,6 +24,7 @@ Exit 1 (and one line per failure) when a preset breaks a rule:
 Usage: python scripts/check_contrast.py
 """
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -25,6 +32,7 @@ PALETTES = Path(__file__).resolve().parent.parent / "qml" / "theme" / "palettes.
 SURFACES = ("bg", "surface1", "surface2", "surface3")
 TEXT = ("text", "textSecondary", "textTertiary", "accent")
 SOFT_ALPHA = {"dark": 0.14, "light": 0.10}   # Theme.accentSoft
+SELECTION_ALPHA = {"dark": 0.22, "light": 0.12}   # Theme.selection
 TINT_ALPHA = {"dark": 0.07, "light": 0.05}   # Theme.tint.alpha («Teñir la interfaz»)
 
 
@@ -71,6 +79,23 @@ def ratio(a, b):
     return (max(x, y) + 0.05) / (min(x, y) + 0.05)
 
 
+def oklab(c):
+    r, g, b = (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in c)
+    l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    return (0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s)
+
+
+def apart(a, b):
+    """(hue degrees, OKLab distance) between two colours."""
+    x, y = oklab(a), oklab(b)
+    hue = abs(math.degrees(math.atan2(x[2], x[1]) - math.atan2(y[2], y[1]))) % 360
+    return min(hue, 360 - hue), math.dist(x, y)
+
+
 def over(top, alpha, base):
     return [t * alpha + b * (1 - alpha) for t, b in zip(top, base)]
 
@@ -88,6 +113,27 @@ def check(presets, glass=None):
         for mode, p in modes.items():
             c = {k: rgb(v) for k, v in p.items()}
             tag = f"{name}/{mode}"
+            for s in SURFACES:
+                need(ratio(c["accentFill"], c[s]), 3, f"{tag} accentFill on {s}")
+                need(ratio(c["blendText"], c[s]), 4.5, f"{tag} blendText on {s}")
+                if s != "surface3":
+                    wash = over(c["blendA"], SELECTION_ALPHA[mode], c[s])
+                    for t in ("blendText", "text", "textSecondary"):
+                        need(ratio(c[t], wash), 4.5, f"{tag} {t} on selection/{s}")
+                    need(ratio(c["accent"], wash), 3, f"{tag} focusRing on selection/{s}")
+            for fill in ("accentFill", "accentFillHover"):
+                need(ratio(c["accentFillInk"], c[fill]), 4.5, f"{tag} accentFillInk on {fill}")
+            for k in range(5):
+                need(ratio(c["blendInk"], over(c["blendB"], k / 4, c["blendA"])), 4.5,
+                     f"{tag} blendInk at {k * 25} % of blendA-blendB")
+            hue, distance = apart(c["blendA"], c["blendB"])
+            need(60 - hue, 0, f"{tag} blendA and blendB do not blend (hue {hue:.0f})")
+            need(0.12 - distance, 0, f"{tag} blendA and blendB do not blend (distance {distance:.2f})")
+            for pop in ("accent", "accentFill"):
+                for blend in ("blendA", "blendB"):
+                    hue, distance = apart(c[pop], c[blend])
+                    need(hue, 55, f"{tag} {pop} does not stand out from {blend} (hue)")
+                    need(distance, 0.14, f"{tag} {pop} does not stand out from {blend} (distance)")
             for s in SURFACES:
                 for t in TEXT:
                     need(ratio(c[t], c[s]), 4.5, f"{tag} {t} on {s}")
@@ -131,8 +177,8 @@ def check(presets, glass=None):
                     for t in ("text", "textSecondary"):
                         need(ratio(c[t], under), 4.5, f"{tag} {t} on {s_name}+{fill}")
                     need(ratio(c["accent"], under), 3, f"{tag} accent glyph / focusRing on {s_name}+{fill}")
-                need(ratio(c["accentInk"], over(c["accent"], opt["primary"], surf)), 4.5,
-                     f"{tag} accentInk on glass primary over {s_name}")
+                need(ratio(c["accentFillInk"], over(c["accentFill"], opt["primary"], surf)), 4.5,
+                     f"{tag} accentFillInk on glass primary over {s_name}")
             for s_name, surf in glass_surfaces:
                 for t in TEXT + ("danger",):
                     need(ratio(c[t], surf), 4.5, f"{tag} {t} on {s_name}")

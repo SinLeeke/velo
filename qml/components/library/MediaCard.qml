@@ -91,7 +91,7 @@ T.AbstractButton {
     }
     background: Rectangle {
         radius: Theme.radius.lg
-        color: card.visualFocus ? Theme.accentSoft : Theme.surface2
+        color: card.visualFocus ? Theme.selection : Theme.surface2
         opacity: card.surfaceShown ? 1 : 0
         Behavior on opacity {
             OpacityAnimator { duration: Math.max(1, card.surfaceShown ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }

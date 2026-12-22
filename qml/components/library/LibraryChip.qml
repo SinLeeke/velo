@@ -3,8 +3,8 @@ import QtQuick.Templates as T
 import "../../theme"
 import "../glass"
 
-// Filter chip (pill): artist discography types, search result types (F2). Selected = accent
-// soft fill with accent ink; idle = surface2. Keyboard focus draws the focus ring.
+// Filter chip (pill): artist discography types, search result types (F2). Selected = the
+// blend wash with its ink; idle = surface2. Keyboard focus draws the focus ring.
 T.Button {
     id: chip
     property bool glassLensEnabled: true
@@ -67,7 +67,7 @@ T.Button {
             visible: !chip.travellingSelection
             anchors.fill: parent
             radius: height / 2
-            color: Theme.accentSoft
+            color: Theme.selection
             opacity: chip.selected && !chip.travellingSelection ? 1 : 0
             Behavior on opacity {
                 OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
@@ -124,7 +124,7 @@ T.Button {
             text: chip.text
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            color: Theme.accent
+            color: Theme.blendText
             font.pixelSize: Theme.type.caption
             font.weight: Theme.type.semibold
             opacity: chip.selected ? 1 : 0

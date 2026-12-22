@@ -5,7 +5,7 @@ import "../../theme"
 import "../skeleton"
 import "../glass"
 
-// Text button of the library world: sidebar entries (selected = accentSoft), ghost actions,
+// Text button of the library world: sidebar entries (selected = the blend wash), ghost actions,
 // and the primary accent action (Reproducir, Iniciar sesión).
 // F1 variants (`variant`, or `primary: true`): "primary" accent fill · "secondary" tonal
 // surface2 fill · "ghost" no fill until hover (default, as before). `size`: "sm" | "md" | "lg"
@@ -69,12 +69,12 @@ T.Button {
     background: Rectangle {
         radius: Theme.button.radius[control.size] || Theme.radius.md
         // G3: with Glass the primary is translucent accent and a secondary rests on frost.
-        color: control.accentFill ? (control.dimmed ? Theme.surface3 : Theme.g3.glass ? Theme.g3.primaryFill : Theme.accent)
+        color: control.accentFill ? (control.dimmed ? Theme.surface3 : Theme.g3.glass ? Theme.g3.primaryFill : Theme.accentFill)
              : Theme.g3.glass && control.kind === "secondary" ? Theme.library.clearPaint : control.restFill
         Rectangle {   // selected fill
             anchors.fill: parent
             radius: parent.radius
-            color: Theme.accentSoft
+            color: Theme.selection
             opacity: control.selected && !control.accentFill ? 1 : 0
             Behavior on opacity {
                 OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
@@ -84,7 +84,7 @@ T.Button {
             anchors.fill: parent
             visible: control.accentFill || !Theme.g3.glass
             radius: parent.radius
-            color: control.accentFill ? Theme.accentHover : Theme.surface3
+            color: control.accentFill ? Theme.accentFillHover : Theme.surface3
             opacity: control.hoverShown ? 1 : 0
             Behavior on opacity {
                 OpacityAnimator { duration: Math.max(1, control.hoverShown ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
@@ -126,7 +126,7 @@ T.Button {
             border.color: Theme.library.focusOnAccent
         }
     }
-    property color ink: dimmed ? Theme.textSecondary : accentFill ? Theme.accentInk : selected ? Theme.accent : Theme.text
+    property color ink: dimmed ? Theme.textSecondary : accentFill ? Theme.accentFillInk : selected ? Theme.blendText : Theme.text
     contentItem: Item {
         implicitWidth: content.implicitWidth
         implicitHeight: content.implicitHeight

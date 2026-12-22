@@ -62,7 +62,7 @@ T.AbstractButton {
     SpringAnimation { id: release; target: control; property: "pressFactor"; to: 1; spring: Theme.button.spring; damping: Theme.button.damping; epsilon: Theme.button.epsilon }
     background: Rectangle {
         radius: height / 2
-        color: control.dimmed ? Theme.surface3 : Theme.accent
+        color: control.dimmed ? Theme.surface3 : Theme.accentFill
         Rectangle {
             anchors.fill: parent
             radius: height / 2
@@ -98,13 +98,13 @@ T.AbstractButton {
             anchors.centerIn: parent
             source: control.iconSource
             sourceSize: Qt.size(control.iconSize, control.iconSize)
-            color: control.dimmed ? Theme.textSecondary : Theme.accentInk
+            color: control.dimmed ? Theme.textSecondary : Theme.accentFillInk
             opacity: control.busy ? 0 : 1
         }
         Loader {
             anchors.centerIn: parent
             active: control.busy
-            sourceComponent: BusyDots { color: Theme.accentInk }
+            sourceComponent: BusyDots { color: Theme.accentFillInk }
         }
     }
 }

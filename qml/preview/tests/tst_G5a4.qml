@@ -107,8 +107,9 @@ TestCase {
         const first = lava.tones.map(String)
         Theme.cover.colors = songs[1].colors
         verify(String(lava.tones[0]) !== first[0])
-        Backend.Player.hasSession = false          // no music: around the accent
-        compare(Math.round(lava.tones[0].hslHue * 100), Math.round(Theme.accent.hslHue * 100))
+        Backend.Player.hasSession = false          // no music: the preset's two blends
+        compare(Math.round(lava.tones[0].hslHue * 100), Math.round(Theme.blendA.hslHue * 100))
+        compare(Math.round(lava.tones[1].hslHue * 100), Math.round(Theme.blendB.hslHue * 100))
     }
 
     // Reacts to the music through one uniform (the smoothed bass), only with motion.

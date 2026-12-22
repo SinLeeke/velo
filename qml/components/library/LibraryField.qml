@@ -10,8 +10,8 @@ T.TextField {
     padding: Theme.space.md
     color: Theme.text
     placeholderTextColor: Theme.textSecondary
-    selectionColor: Theme.accent
-    selectedTextColor: Theme.accentInk
+    selectionColor: Theme.accentFill
+    selectedTextColor: Theme.accentFillInk
     font.family: Theme.family
     font.pixelSize: Theme.type.body
     selectByMouse: true

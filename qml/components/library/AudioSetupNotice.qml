@@ -12,7 +12,7 @@ Rectangle {
         && (!window || (window.visibility !== Window.Minimized && window.visibility !== Window.Hidden
             && (window.active || !Theme.pauseEffectsInBackground)))
     implicitHeight: body.height + 2 * Theme.space.lg
-    color: Theme.accentSoft; radius: Theme.radius.lg
+    color: Theme.selection; radius: Theme.radius.lg
     transform: Translate { id: shift }
     FirstUseReveal { id: entrance; item: notice; shift: shift; effectsAllowed: notice.effectsAllowed }
     Component.onCompleted: entrance.begin()
@@ -27,7 +27,7 @@ Rectangle {
         spacing: Theme.space.sm
         Row {
             width: parent.width; spacing: Theme.space.sm
-            IconImage { source: Qt.resolvedUrl("../../icons/computer.svg"); sourceSize: Qt.size(Theme.icon.md, Theme.icon.md); color: Theme.accent }
+            IconImage { source: Qt.resolvedUrl("../../icons/computer.svg"); sourceSize: Qt.size(Theme.icon.md, Theme.icon.md); color: Theme.blendText }
             LibraryLabel {
                 width: parent.width - Theme.icon.md - Theme.space.sm
                 text: Backend.Account.audioBusy ? qsTr("Activa el audio en tu navegador") : qsTr("Escucha desde este PC")

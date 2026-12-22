@@ -5,7 +5,7 @@ import "../../theme"
 import "../dj"
 
 // E5b: the DJ card of Inicio ("Hecho para ti" row). Same card as the shelves (MediaCard), with
-// its own art: an accent tile with Livi's glyph. Click: start DJ Livi in Velo; during a session
+// its own art: a tile of the two blends with Livi's glyph. Click: start DJ Livi in Velo; during a session
 // it is «Cambiar de onda». While Livi speaks the glyph breathes with its halo (DjHalo, same gates:
 // still in pause, minimized, background pause and Modo rendimiento / Reducir movimiento).
 MediaCard {
@@ -27,7 +27,12 @@ MediaCard {
         width: card.width - 2 * Theme.space.sm
         height: width
         radius: Theme.radius.md
-        color: Theme.accent
+        // The DJ is Velo's own voice: its tile melts the preset's two blends (never the accent,
+        // which stays for what sounds or what you press).
+        gradient: Gradient {
+            GradientStop { position: 0; color: Theme.blendA }
+            GradientStop { position: 1; color: Theme.blendB }
+        }
         // Hover lifts the tile a little (transform only): in at `fast`, back at `fast`.
         scale: card.hovered && card.effectsAllowed ? Theme.feel.hoverLift : 1
         Behavior on scale {
@@ -38,14 +43,14 @@ MediaCard {
             anchors.centerIn: glyph
             width: Theme.dj.cardGlyph * Theme.dj.pulseScale
             height: width
-            color: Theme.accentInk
+            color: Theme.blendInk
         }
         IconImage {
             id: glyph
             anchors.centerIn: parent
             source: card.live ? Qt.resolvedUrl("../../icons/record_voice_over_fill.svg") : Qt.resolvedUrl("../../icons/record_voice_over.svg")
             sourceSize: Qt.size(Theme.dj.cardGlyph, Theme.dj.cardGlyph)
-            color: Theme.accentInk
+            color: Theme.blendInk
         }
         // The glyph swells with each breath of the halo (same duration, same gate).
         SequentialAnimation {

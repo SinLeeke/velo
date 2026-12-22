@@ -67,7 +67,7 @@ MediaCard {
 
     background: Rectangle {
         radius: Theme.radius.lg
-        color: card.visualFocus ? Theme.accentSoft : Theme.surface2
+        color: card.visualFocus ? Theme.selection : Theme.surface2
         opacity: card.surfaceShown ? 1 : 0
         Behavior on opacity {
             enabled: card.effectsAllowed

@@ -325,14 +325,14 @@ T.Popup {
         }
         background: Rectangle {
             radius: height / 2
-            color: chip.selected ? Theme.accent : chip.hovered ? Theme.surface3 : Theme.surface1
+            color: chip.selected ? Theme.accentFill : chip.hovered ? Theme.surface3 : Theme.surface1
             border.width: chip.visualFocus ? Theme.stroke.focus : chip.selected ? 0 : Theme.stroke.hairline
             border.color: chip.visualFocus ? Theme.focusRing : Theme.controlBorder
         }
         contentItem: LibraryLabel {
             id: chipLabel
             text: chip.text
-            color: chip.selected ? Theme.accentInk : Theme.text
+            color: chip.selected ? Theme.accentFillInk : Theme.text
             font.pixelSize: Theme.type.caption
             font.weight: chip.selected ? Theme.type.semibold : Font.Normal
             horizontalAlignment: Text.AlignHCenter
