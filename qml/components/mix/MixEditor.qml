@@ -18,6 +18,10 @@ FocusScope {
     property var dataA: ({})
     property var dataB: ({})
     property var draft: Recipes.preset("auto")
+    // What the engine will really do with the pair in Auto, with its points and its reason.
+    property var autoPlan: Recipes.preset("auto")
+    readonly property bool automatic: draft.mode === "auto"
+    readonly property var shown: automatic ? autoPlan : draft
     property string expanded: ""
     signal dismissed()
     readonly property bool canPreview: typeof Backend.Player.previewTransition === "function"
@@ -43,9 +47,19 @@ FocusScope {
         draft = JSON.parse(Backend.Player.transitionJson(list,a.uri,b.uri))
         dataA = JSON.parse(Backend.Player.analysisJson(a.uri))
         dataB = JSON.parse(Backend.Player.analysisJson(b.uri))
+        refreshAuto()
         expanded = ""; scroll.contentY = 0; presets.contentX = 0
         opened = true; save.forceActiveFocus(Qt.TabFocusReason)
     }
+    function refreshAuto() {
+        autoPlan = JSON.parse(Backend.Player.autoPlanJson(songA.uri, songA.durationMs || 0,
+                                                          songB.uri, songB.durationMs || 0))
+    }
+    function clock(ms) {
+        const s = Math.floor(ms/1000)
+        return Math.floor(s/60) + ":" + String(s%60).padStart(2,"0")
+    }
+    function seconds(ms) { return qsTr("%1 s").arg((Math.round(ms/100)/10).toLocaleString(Qt.locale(),"f",ms%1000 < 50 || ms%1000 >= 950 ? 0 : 1)) }
     function stopListening() { if (previewing) Backend.Player.stopPreview() }
     Component.onDestruction: stopListening()
     function close() {
@@ -55,7 +69,12 @@ FocusScope {
     }
     function change(field, value) {
         stopListening()
-        const updated = Object.assign({},draft,{mode:"manual",preset:"custom"})
+        // Editing Auto starts from what it was going to do.
+        const updated = Object.assign({},shown,{mode:"manual",preset:"custom"})
+        delete updated.reason
+        // A longer or shorter crossfade still ends where it did.
+        if (field === "durationMs" && updated.startAMs > 0)
+            updated.startAMs = Math.max(1,updated.startAMs + updated.durationMs - value)
         updated[field] = value
         updated.curve = updated.eq === "bass_swap_center" ? "graves" : "lineal"
         draft = updated
@@ -70,6 +89,7 @@ FocusScope {
             if (!panel.opened) return
             if (uri === panel.songA.uri) panel.dataA = JSON.parse(Backend.Player.analysisJson(uri))
             if (uri === panel.songB.uri) panel.dataB = JSON.parse(Backend.Player.analysisJson(uri))
+            if (uri === panel.songA.uri || uri === panel.songB.uri) panel.refreshAuto()
         }
     }
     Keys.onEscapePressed: close()
@@ -121,7 +141,7 @@ FocusScope {
                     width: parent.width; height: Theme.px(124)
                     MixGraph {
                         anchors.fill: parent
-                        recipe: panel.draft; dataA: panel.dataA; dataB: panel.dataB
+                        recipe: panel.shown; dataA: panel.dataA; dataB: panel.dataB
                         lengthA: panel.songA.durationMs || 0; lengthB: panel.songB.durationMs || 0
                     }
                     LibraryButton {
@@ -135,6 +155,31 @@ FocusScope {
                     }
                 }
                 SongLine { song: panel.songB; analysis: panel.dataB }
+                Column {
+                    width: parent.width; spacing: 1
+                    visible: panel.automatic
+                    LibraryLabel {
+                        objectName: "mixAutoReason"
+                        width: parent.width; wrapMode: Text.WordWrap
+                        text: panel.autoPlan.reason || ""
+                        font.weight: Theme.type.semibold
+                    }
+                    LibraryLabel {
+                        objectName: "mixAutoPoints"
+                        width: parent.width; wrapMode: Text.WordWrap
+                        text: {
+                            const plan = panel.autoPlan
+                            const out = plan.startAMs > 0 ? plan.startAMs : (panel.songA.durationMs || 0) - plan.durationMs
+                            const parts = [qsTr("A sale en %1").arg(panel.clock(Math.max(0,out))),
+                                           qsTr("B entra desde %1").arg(panel.clock(plan.startBMs)),
+                                           panel.seconds(plan.durationMs)]
+                            if (plan.beatSync) parts.push(qsTr("ritmos sincronizados"))
+                            return parts.join(" · ")
+                        }
+                        color: Theme.textSecondary
+                        font.pixelSize: Theme.type.caption; font.features: Theme.tabularFeatures
+                    }
+                }
                 Rectangle { width: parent.width; height: 1; color: Theme.hairline }
                 Flickable {
                     id: presets
@@ -176,7 +221,7 @@ FocusScope {
                                 objectName: "section_" + section.field
                                 width: parent.width; height: Theme.px(42)
                                 text: section.modelData[1]
-                                Accessible.name: text + ", " + Recipes.label(section.field,panel.draft[section.field])
+                                Accessible.name: text + ", " + Recipes.label(section.field,panel.shown[section.field])
                                 Accessible.description: panel.expanded === section.field ? qsTr("Expandida") : qsTr("Contraída")
                                 onActiveFocusChanged: if (activeFocus) scroll.reveal(this)
                                 onClicked: panel.expanded = panel.expanded === section.field ? "" : section.field
@@ -191,7 +236,7 @@ FocusScope {
                                     LibraryLabel { text: section.modelData[1]; font.weight: Theme.type.semibold }
                                     LibraryLabel {
                                         Layout.fillWidth: true; horizontalAlignment: Text.AlignRight
-                                        text: Recipes.label(section.field,panel.draft[section.field]); color: Theme.textSecondary
+                                        text: Recipes.label(section.field,panel.shown[section.field]); color: Theme.textSecondary
                                         font.pixelSize: Theme.type.caption
                                     }
                                     LibraryLabel { text: panel.expanded === section.field ? "−" : "+"; color: Theme.textSecondary }
@@ -204,7 +249,7 @@ FocusScope {
                                     objectName: "option_" + section.field + "_" + modelData[0]
                                     width: parent.width
                                     text: modelData[1]
-                                    readonly property bool chosen: panel.draft[section.field] === modelData[0]
+                                    readonly property bool chosen: panel.shown[section.field] === modelData[0]
                                     Accessible.checkable: true; Accessible.checked: chosen
                                     onActiveFocusChanged: if (activeFocus) scroll.reveal(this)
                                     contentItem: LibraryLabel {
@@ -224,7 +269,7 @@ FocusScope {
                     LibraryLabel { Layout.fillWidth: true; text: qsTr("Sincronización de ritmos") }
                     VToggle {
                         objectName: "mixBeatSync"; text: qsTr("Sincronización de ritmos")
-                        checked: panel.draft.beatSync
+                        checked: panel.shown.beatSync
                         onToggled: panel.change("beatSync",checked)
                         Keys.onReturnPressed: panel.change("beatSync",!checked)
                         Keys.onEnterPressed: panel.change("beatSync",!checked)
@@ -252,13 +297,13 @@ FocusScope {
         RowLayout {
             width: parent.width
             LibraryLabel { Layout.fillWidth: true; text: seconds.label }
-            LibraryLabel { text: qsTr("%1 s").arg(panel.draft[seconds.field]/1000); font.features: Theme.tabularFeatures }
+            LibraryLabel { text: panel.seconds(panel.shown[seconds.field]); font.features: Theme.tabularFeatures }
         }
         VSlider {
             objectName: seconds.field
             width: parent.width
             from: seconds.minimum; to: seconds.maximum; stepSize: 1
-            value: panel.draft[seconds.field]/1000
+            value: panel.shown[seconds.field]/1000
             text: seconds.label
             onMoved: panel.change(seconds.field, Math.round(value*1000))
             onActiveFocusChanged: if (activeFocus) scroll.reveal(this)

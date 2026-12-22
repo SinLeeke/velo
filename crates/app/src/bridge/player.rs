@@ -40,6 +40,8 @@ pub mod ffi {
         #[qproperty(QString, dj_line, READ, NOTIFY)]
         #[qproperty(bool, mixing, READ, NOTIFY)]
         #[qproperty(bool, mix_available, READ, NOTIFY)]
+        #[qproperty(i32, track_bpm, READ, NOTIFY)]
+        #[qproperty(f64, track_energy, READ, NOTIFY)]
         #[qproperty(f64, fx_speed, READ, NOTIFY)]
         #[qproperty(f64, fx_reverb, READ, NOTIFY)]
         #[qproperty(bool, fx_available, READ, NOTIFY)]
@@ -101,6 +103,17 @@ pub mod ffi {
         fn analysis_ready(self: Pin<&mut Player>, uri: &QString);
         #[qinvokable]
         fn analysis_json(self: &Player, uri: &QString) -> QString;
+
+        #[qinvokable]
+        fn auto_plan_json(
+            self: &Player,
+            uri_a: &QString,
+            duration_a_ms: i32,
+            uri_b: &QString,
+            duration_b_ms: i32,
+        ) -> QString;
+        #[qinvokable]
+        fn reorder_queue_by_mix(self: &Player);
 
         #[qinvokable]
         fn transition_json(
@@ -229,6 +242,8 @@ pub struct PlayerRust {
     dj_line: QString,
     mixing: bool,
     mix_available: bool,
+    track_bpm: i32,
+    track_energy: f64,
     fx_speed: f64,
     fx_reverb: f64,
     fx_available: bool,
@@ -298,6 +313,8 @@ impl Default for PlayerRust {
             dj_line: QString::from(v.dj_line.as_str()),
             mixing: v.mixing,
             mix_available: v.mix_available,
+            track_bpm: v.track_bpm,
+            track_energy: v.track_energy.unwrap_or(-1.0),
             fx_speed: v.fx.speed,
             fx_reverb: v.fx.reverb,
             fx_available: v.fx_available,
@@ -522,6 +539,13 @@ impl ffi::Player {
         set_ro!(self, dj_speaking, dj_speaking_changed, v.dj_speaking);
         set_ro!(self, mixing, mixing_changed, v.mixing);
         set_ro!(self, mix_available, mix_available_changed, v.mix_available);
+        set_ro!(self, track_bpm, track_bpm_changed, v.track_bpm);
+        set_ro!(
+            self,
+            track_energy,
+            track_energy_changed,
+            v.track_energy.unwrap_or(-1.0)
+        );
         set_ro!(self, fx_speed, fx_speed_changed, v.fx.speed);
         set_ro!(self, fx_reverb, fx_reverb_changed, v.fx.reverb);
         set_ro!(self, fx_available, fx_available_changed, v.fx_available);
@@ -699,6 +723,26 @@ impl ffi::Player {
 
     pub fn analysis_json(&self, uri: &QString) -> QString {
         QString::from(core().player.analysis_json(uri.to_string()))
+    }
+
+    pub fn auto_plan_json(
+        &self,
+        uri_a: &QString,
+        duration_a_ms: i32,
+        uri_b: &QString,
+        duration_b_ms: i32,
+    ) -> QString {
+        let json = core().player.auto_plan_json(
+            &uri_a.to_string(),
+            duration_a_ms,
+            &uri_b.to_string(),
+            duration_b_ms,
+        );
+        QString::from(json.as_str())
+    }
+
+    pub fn reorder_queue_by_mix(&self) {
+        core().player.reorder_queue_by_mix();
     }
 
     pub fn transition_json(

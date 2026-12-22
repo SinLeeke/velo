@@ -228,6 +228,43 @@ QtObject {
         return recipe
     }
 
+    // What Auto will do with the pair (the real one lives in crates/player/src/automix.rs): the
+    // recipe plus `startAMs` (0 = the crossfade ends with A) and a readable `reason`. Ask again
+    // after `analysisReady` of either song.
+    function autoPlanJson(uriA, durationAMs, uriB, durationBMs) {
+        const plan = _recipeDefaults("auto", "auto")
+        plan.durationMs = Settings.mixSeconds * 1000
+        plan.startAMs = 0
+        plan.reason = qsTr("Sin análisis: fundido clásico")
+        const a = _analysisSeeds[uriA], b = _analysisSeeds[uriB]
+        if (!a || !b || _analysisRequested[uriA] !== true || _analysisRequested[uriB] !== true)
+            return JSON.stringify(plan)
+        const step = Math.abs(parseInt(a[1]) - parseInt(b[1]))
+        const near = Math.min(step, 12 - step) + (a[1].slice(-1) === b[1].slice(-1) ? 0 : 1) <= 1
+        const beat = 60000 / a[0]
+        plan.beatSync = Math.abs(a[0] / b[0] - 1) <= 0.08
+        const beats = plan.beatSync && near && plan.durationMs > 12 * beat ? 16 : 8
+        const last = Math.floor(durationAMs / beat / 4) * 4
+        plan.durationMs = Math.round(beats * beat)
+        plan.startAMs = Math.round((last - beats) * beat)
+        plan.eq = "bass_swap_center"
+        plan.curve = "graves"
+        if (!near) plan.filter = "highpass_out"
+        plan.reason = !plan.beatSync ? qsTr("Pulsos distintos: cruce corto y limpio")
+            : near ? qsTr("Mismo pulso y tonos compatibles")
+            : qsTr("Mismo pulso, pero los tonos chocan: cruce breve con filtro")
+        return JSON.stringify(plan)
+    }
+
+    // «Reordenar por mezcla»: sorts what is left to play so tempo and key flow. Only the queue
+    // changes, never the playlist. PREVIEW: reverses the rows and counts the calls.
+    property int mixReorders: 0
+    function reorderQueueByMix() {
+        if (!queueEditable) { error(qsTr("Solo con Velo como dispositivo.")); return }
+        mixReorders++
+        for (let i = 1; i < queue.count; ++i) queue.move(i, 0, 1)
+    }
+
     function transitionJson(playlistId, uriA, uriB) {
         const key = JSON.stringify([playlistId, uriA, uriB])
         return transitionEdits[key] || JSON.stringify(_recipeDefaults("auto", "auto"))
@@ -250,6 +287,8 @@ QtObject {
             if (value[field] != null)
                 recipe[field] = value[field]
         }
+        if (Number.isInteger(value.startAMs) && value.startAMs > 0)
+            recipe.startAMs = value.startAMs
         if (value.eq == null && value.curve != null)
             recipe.eq = value.curve === "graves" ? "bass_swap_center" : "none"
         recipe.curve = recipe.eq === "bass_swap_center" ? "graves" : "lineal"

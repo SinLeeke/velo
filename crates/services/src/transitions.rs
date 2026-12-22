@@ -69,6 +69,9 @@ pub struct Recipe {
     pub mode: Mode,
     pub preset: Preset,
     pub duration_ms: u32,
+    /// Dónde empieza a salir A; 0 (no se guarda) = el cruce acaba con su final físico.
+    #[serde(rename = "startAMs", skip_serializing_if = "is_zero")]
+    pub start_a_ms: u32,
     #[serde(rename = "startBMs")]
     pub start_b_ms: u32,
     pub volume: Volume,
@@ -81,12 +84,17 @@ pub struct Recipe {
     pub curve: Curve,
 }
 
+fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
 impl Recipe {
     fn defaults(mode: Mode, preset: Preset) -> Self {
         let mut recipe = Self {
             mode,
             preset,
             duration_ms: MixConfig::DEFAULT_SECONDS * 1000,
+            start_a_ms: 0,
             start_b_ms: 0,
             volume: Volume::SmoothCrossfade,
             eq: Eq::None,
@@ -137,6 +145,8 @@ struct RecipeInput {
     mode: Option<Mode>,
     preset: Option<Preset>,
     duration_ms: Option<u32>,
+    #[serde(rename = "startAMs")]
+    start_a_ms: Option<u32>,
     #[serde(rename = "startBMs")]
     start_b_ms: Option<u32>,
     volume: Option<Volume>,
@@ -161,6 +171,7 @@ impl RecipeInput {
         });
         let mut recipe = Recipe::defaults(mode, preset);
         recipe.duration_ms = self.duration_ms.unwrap_or(recipe.duration_ms);
+        recipe.start_a_ms = self.start_a_ms.unwrap_or(recipe.start_a_ms);
         recipe.start_b_ms = self.start_b_ms.unwrap_or(recipe.start_b_ms);
         recipe.volume = self.volume.unwrap_or(recipe.volume);
         recipe.eq = self
@@ -378,5 +389,23 @@ impl TransitionStore {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
             Err(e) => Err(error(e)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn start_a_is_kept_when_present_and_invisible_when_not() {
+        let dir = std::env::temp_dir().join(format!("velo-start-a-{}", std::process::id()));
+        let store = TransitionStore::with_config_dir(&dir);
+        let json = r#"{"mode":"manual","durationMs":4000,"startAMs":171000}"#;
+        let early = Transition::from_json(json).unwrap();
+        store.set("p", "a", "b", early).unwrap();
+        assert_eq!(store.recipes("p").unwrap()[0].2.start_a_ms, 171_000);
+        let plain = Transition::from_json(r#"{"mode":"manual"}"#).unwrap();
+        assert!(!plain.to_json().contains("startAMs"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

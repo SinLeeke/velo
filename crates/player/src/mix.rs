@@ -26,6 +26,9 @@ pub struct TransitionRecipe {
     pub mode: &'static str,
     pub preset: &'static str,
     pub duration_ms: u32,
+    /// Posición de A en la que empieza a salir; 0 = la que hace acabar el cruce con su final
+    /// físico. Lo que quede de A tras el cruce no suena.
+    pub start_a_ms: u32,
     pub start_b_ms: u32,
     pub volume: &'static str,
     pub eq: &'static str,
@@ -72,6 +75,30 @@ impl PlaylistTransitions {
 
     pub fn recipe(&self, a: &str, b: &str) -> Option<&TransitionRecipe> {
         self.recipes.get(a)?.get(b)
+    }
+
+    /// Lo que necesita en cola la transición guardada más larga que sale de `a`.
+    pub(crate) fn lead_ms(&self, a: &str, dur_a_ms: u64) -> u64 {
+        let anchored = self
+            .recipes
+            .get(a)
+            .into_iter()
+            .flat_map(|next| next.values());
+        let anchored = anchored
+            .filter(|r| r.start_a_ms > 0)
+            .map(|r| dur_a_ms.saturating_sub(u64::from(r.start_a_ms)))
+            .filter(|lead| *lead <= u64::from(crate::automix::MAX_LEAD_MS));
+        let durations = self
+            .legacy
+            .get(a)
+            .into_iter()
+            .flat_map(|next| next.values());
+        durations
+            .map(|r| u64::from(r.duration_ms))
+            .chain(anchored)
+            .max()
+            .unwrap_or(0)
+            .min(dur_a_ms)
     }
 }
 
@@ -293,6 +320,7 @@ pub(crate) mod tests {
             mode: "manual",
             preset: "fusion",
             duration_ms: 3500,
+            start_a_ms: 0,
             start_b_ms: 1250,
             volume: "overlap",
             eq: "bass_swap_center",

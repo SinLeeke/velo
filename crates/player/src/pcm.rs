@@ -1,4 +1,5 @@
 use crate::analysis::TrackAnalysis;
+use crate::automix::{self, AutoPlan};
 use crate::dsp::{LiveReverb, LiveSpeed, MixPlan, Resampler, TransitionDsp};
 use crate::eq::{EqControl, Equalizer};
 use crate::mix::{self, MixControl, MixStatus};
@@ -39,6 +40,8 @@ const MIX_MARGIN_MS: u64 = 1000;
 const MIX_SLACK_MS: u64 = 500;
 /// Con menos de esto de A en cola al llegar B no hubo ventana: se concatena como siempre.
 const MIX_MIN_TAIL_FRAMES: usize = SAMPLE_RATE as usize / 2;
+/// Margen con el que un cruce que empieza tarde todavía cae en el beat (≈10 ms).
+const MIX_LATE_FRAMES: usize = SAMPLE_RATE as usize / 100;
 const STALL_LIMIT: Duration = Duration::from_secs(1);
 
 /// PCM normalizado, anterior al volumen y a todos los fades; solo en memoria.
@@ -449,6 +452,12 @@ struct Playback {
     route_b: bool,
     /// Solape planificado en frames.
     mix_window: usize,
+    /// Frames finales de A que no suenan: el cruce acaba antes de su final físico.
+    mix_tail: usize,
+    /// Pista que librespot está precargando: con ella se sabe ya cuánta cola pide el cruce.
+    next_uri: Option<String>,
+    /// Última cuenta de `lead_ms` (tramo de 250 ms de A, si se conocía la siguiente).
+    lead_memo: Option<(u64, bool, u64)>,
     fade: Option<Fade>,
     bass_curve: bool,
     bass_fade: Option<mix::BassCrossfade>,
@@ -539,6 +548,9 @@ impl Playback {
             ledger_active_b: None,
             route_b: false,
             mix_window: 0,
+            mix_tail: 0,
+            next_uri: None,
+            lead_memo: None,
             fade: None,
             bass_curve: false,
             bass_fade: None,
@@ -596,7 +608,7 @@ impl Playback {
         self.lookahead = false;
         if let Some(fade) = self.fade {
             // El micro-fade de salida debe sonar a la mezcla, no solo a A: premezclar ese tramo.
-            let frames = (self.queue.len() / 2).min(MICRO_FRAMES);
+            let frames = self.fading_frames().min(MICRO_FRAMES);
             for frame in 0..frames {
                 let (ga, gb) = fade.gains_at(fade.elapsed + frame);
                 let at = frame * 2;
@@ -647,8 +659,11 @@ impl Playback {
                         }
                     }
                 }
+                PlayerEvent::Preloading { track_id } => self.next_uri = track_id.to_uri().ok(),
                 PlayerEvent::PlayRequestIdChanged { play_request_id } => {
                     self.final_tail = false;
+                    self.next_uri = None;
+                    self.lead_memo = None;
                     // Si la siguiente falló antes de su TrackChanged, la otra sigue siendo natural.
                     let new_playlist = self.next_playlist.take();
                     let natural =
@@ -831,26 +846,88 @@ impl Playback {
             .manual_transitions(&a.uri)
             .and_then(|next| next.get(&b.uri))
             .copied();
+        let (a_ms, b_ms) = (a.duration_ms, b.duration_ms);
         let mut window = mix::window_frames(seconds, u64::from(shortest));
+        let mut start_a_ms = 0;
         if let Some(recipe) = recipe {
-            let remaining_b = b.duration_ms.saturating_sub(recipe.start_b_ms);
+            let remaining_b = b_ms.saturating_sub(recipe.start_b_ms);
             if remaining_b >= 1000 {
                 self.skip_b_until_ms = u64::from(recipe.start_b_ms);
                 self.natural_request = self.decoding_request;
                 self.bass_curve = recipe.bass;
                 self.plan_recipe(a);
+                start_a_ms = self.mix_plan.as_ref().map_or(0, |p| p.recipe.start_a_ms);
                 // Dejar B en curso cuando A acaba: el decoder solo dispone de dos decks.
                 let duration = recipe
                     .duration_ms
-                    .min(a.duration_ms)
+                    .min(a_ms.saturating_sub(start_a_ms))
                     .min(remaining_b - 1000);
                 window = mix::frames_from_ms(u64::from(duration));
             }
+        } else if let Some(plan) = self.auto_plan(&a.uri, a_ms, &b.uri, b_ms, seconds) {
+            self.skip_b_until_ms = u64::from(plan.recipe.start_b_ms);
+            self.natural_request = self.decoding_request;
+            start_a_ms = plan.recipe.start_a_ms;
+            window = mix::frames_from_ms(u64::from(plan.recipe.duration_ms));
+            #[cfg(debug_assertions)]
+            tracing::debug!(reason = plan.reason, recipe = ?plan.recipe, "mix: auto plan");
+            self.mix_plan = Some(MixPlan {
+                recipe: plan.recipe,
+                a: self.analysis_of(&a.uri),
+                b: self.analysis_of(&b.uri),
+                a_duration_ms: a_ms,
+            });
+            self.dsp
+                .get_or_insert_with(|| Box::new(TransitionDsp::new()));
         }
         if window > 0 && self.queue.len() / 2 >= MIX_MIN_TAIL_FRAMES {
             self.route_b = true;
             self.mix_window = window;
+            self.mix_tail = self.tail_after(start_a_ms, window);
+        } else {
+            // Sin cruce, B suena entera: no hay cruce que justifique saltarse su principio.
+            if self
+                .mix_plan
+                .as_ref()
+                .is_some_and(|p| p.recipe.mode == "auto")
+            {
+                self.skip_b_until_ms = 0;
+            }
+            self.stop_dsp();
         }
+    }
+    fn analysis_of(&self, uri: &str) -> Option<Arc<TrackAnalysis>> {
+        self.analysis.as_ref().and_then(|find| find(uri))
+    }
+    /// «Auto» para el par; `None` si no hay análisis y toca el fundido clásico.
+    fn auto_plan(
+        &self,
+        uri_a: &str,
+        a_ms: u32,
+        uri_b: &str,
+        b_ms: u32,
+        seconds: u32,
+    ) -> Option<AutoPlan> {
+        let (a, b) = (self.analysis_of(uri_a), self.analysis_of(uri_b));
+        let (a, b) = (a.unwrap_or_default(), b.unwrap_or_default());
+        Some(automix::plan(&a, a_ms, &b, b_ms, seconds)).filter(|plan| !plan.is_classic())
+    }
+    /// Frames de A que sobran tras un cruce de `window` que empieza en `start_a_ms`. Cuenta desde
+    /// la posición real del final decodificado, no desde la duración anunciada.
+    fn tail_after(&self, start_a_ms: u32, window: usize) -> usize {
+        let Some(last) = self.spans.back().filter(|_| start_a_ms > 0) else {
+            return 0;
+        };
+        let end = last.position_frames as usize + last.samples / 2;
+        let lead = end.saturating_sub(mix::frames_from_ms(u64::from(start_a_ms)));
+        if lead > mix::frames_from_ms(u64::from(automix::MAX_LEAD_MS)) {
+            return 0; // Punto de otra versión de la pista: el cruce va con su final.
+        }
+        lead.saturating_sub(window)
+    }
+    /// Lo que queda de A dentro del cruce.
+    fn fading_frames(&self) -> usize {
+        (self.queue.len() / 2).saturating_sub(self.mix_tail)
     }
     /// Receta completa del par (M3a): el DSP de M3b sustituye al cruce de graves de M1.
     fn plan_recipe(&mut self, a: &AudioItem) {
@@ -873,6 +950,7 @@ impl Playback {
         }
     }
     fn stop_dsp(&mut self) {
+        self.mix_tail = 0;
         self.mix_plan = None;
         self.dsp_on = false;
         self.resampler = None;
@@ -918,24 +996,34 @@ impl Playback {
             let a_frames = self.queue.len() / 2;
             if self.fade.is_none()
                 && a_frames > 0
-                && a_frames <= self.mix_window
+                && a_frames <= self.mix_window + self.mix_tail
                 && self.deck_b.len() / 2 >= mix::MIX_B_CUSHION_FRAMES
             {
-                // Sin B a tiempo (con colchón), el solape es lo que quede de A cuando B llegue.
+                // Sin B a tiempo (con colchón), el solape es lo que quede de A cuando B llegue;
+                // si ya pasó su punto de salida, la cola que iba a callarse hace de colchón.
+                if self.fading_frames() < MIX_MIN_TAIL_FRAMES {
+                    self.mix_tail = a_frames.saturating_sub(self.mix_window);
+                }
+                let fade_frames = self.fading_frames();
                 self.fade = Some(Fade {
                     elapsed: 0,
-                    frames: a_frames,
+                    frames: fade_frames,
                     t0: 0.0,
                 });
-                self.bass_fade = self.bass_curve.then(|| mix::BassCrossfade::new(a_frames));
-                if let (Some(plan), Some(dsp)) = (&self.mix_plan, self.dsp.as_mut()) {
-                    dsp.begin(plan, a_frames);
+                self.bass_fade = self
+                    .bass_curve
+                    .then(|| mix::BassCrossfade::new(fade_frames));
+                if let (Some(plan), Some(dsp)) = (&mut self.mix_plan, self.dsp.as_mut()) {
+                    // Con B tarde los beats ya no coinciden: estirarla solo desafinaría.
+                    let late = fade_frames + MIX_LATE_FRAMES < self.mix_window;
+                    plan.recipe.beat_sync &= plan.recipe.mode != "auto" || !late;
+                    dsp.begin(plan, fade_frames);
                     self.dsp_on = true;
                     self.resampler = dsp.beat_sync().then(Resampler::default);
                 }
                 self.publish_mix();
             }
-            if a_frames == 0 {
+            if a_frames == 0 || (self.fade.is_some() && self.fading_frames() == 0) {
                 self.promote();
             }
         } else if self.queue.len() < 2 {
@@ -980,13 +1068,13 @@ impl Playback {
                 stalled = true;
                 progress = fade.progress_at(fade.elapsed as f32);
                 (ga, gb) = fade.held_gains();
-                fade.rebase(self.queue.len() / 2);
+                fade.rebase(self.fading_frames());
                 None
             }
         };
         self.fade = Some(fade);
         let tick = if stalled {
-            self.queue.len() / 2
+            self.fading_frames()
         } else {
             fade.elapsed
         };
@@ -1021,7 +1109,7 @@ impl Playback {
             resampler.feed(frame);
         }
         let rate = self.dsp.as_ref().map_or(1.0, |dsp| {
-            dsp.b_rate(progress, self.queue.len() / 2, resampler.phase())
+            dsp.b_rate(progress, self.fading_frames(), resampler.phase())
         });
         let b = resampler.output(rate);
         self.resampler = Some(resampler);
@@ -1083,6 +1171,65 @@ impl Playback {
             changed
         });
     }
+    /// Cuánto antes del final de A empieza su cruce. Exacto si ya se conoce la siguiente (así la
+    /// interfaz no cambia de canción antes de tiempo); si no, la cota de todos los posibles.
+    fn lead_ms(&mut self, seconds: u32, step: u64) -> u64 {
+        let known = self.next_uri.is_some();
+        if let Some((at, with_next, lead)) = self.lead_memo
+            && (at, with_next) == (step, known)
+        {
+            return lead;
+        }
+        let duration = self.decode_duration_ms;
+        let classic = mix::window_frames(seconds, duration) as u64 * 1000 / u64::from(SAMPLE_RATE);
+        let lead = match (self.item.as_deref(), self.next_uri.as_deref()) {
+            (Some(a), Some(next)) => {
+                let saved = self
+                    .transitions
+                    .as_ref()
+                    .and_then(|t| t.recipe(&a.uri, next));
+                if let Some(recipe) = saved {
+                    let anchored = duration.saturating_sub(u64::from(recipe.start_a_ms));
+                    if recipe.start_a_ms > 0 && anchored <= u64::from(automix::MAX_LEAD_MS) {
+                        anchored
+                    } else {
+                        u64::from(recipe.duration_ms).min(duration)
+                    }
+                } else if self
+                    .manual_transitions(&a.uri)
+                    .is_some_and(|m| m.contains_key(next))
+                {
+                    self.saved_lead_ms(a, duration)
+                } else {
+                    // La duración de B aún no ha llegado; sus beats dicen cuánto dura.
+                    let b_ms = self
+                        .analysis_of(next)
+                        .and_then(|b| b.beats_ms.last().copied())
+                        .unwrap_or(600_000);
+                    self.auto_plan(&a.uri, a.duration_ms, next, b_ms, seconds)
+                        .map_or(classic, |plan| {
+                            duration.saturating_sub(u64::from(plan.recipe.start_a_ms))
+                        })
+                }
+            }
+            (Some(a), None) => {
+                let auto = self
+                    .analysis_of(&a.uri)
+                    .map_or(0, |known| automix::max_lead_ms(&known, a.duration_ms));
+                classic
+                    .max(u64::from(auto))
+                    .max(self.saved_lead_ms(a, duration))
+            }
+            (None, _) => classic,
+        };
+        self.lead_memo = Some((step, known, lead));
+        lead
+    }
+    fn saved_lead_ms(&self, a: &AudioItem, duration_ms: u64) -> u64 {
+        self.transitions
+            .as_ref()
+            .map_or(0, |saved| saved.lead_ms(&a.uri, duration_ms))
+    }
     /// Muestras extra que la cola principal admite: abre la ventana cuando al decoder le
     /// quedan ≤ N + margen de A, para retener los últimos N s y oír B encima.
     fn queue_extra(&mut self) -> usize {
@@ -1099,22 +1246,20 @@ impl Playback {
             let Some(seconds) = self.mix_seconds() else {
                 return 0;
             };
-            let auto_ms = mix::window_frames(seconds, self.decode_duration_ms) as u64 * 1000
-                / u64::from(SAMPLE_RATE);
-            let manual_ms = self
-                .item
-                .as_ref()
-                .and_then(|a| self.manual_transitions(&a.uri))
-                .and_then(|recipes| recipes.values().map(|r| u64::from(r.duration_ms)).max())
-                .unwrap_or(0)
-                .min(self.decode_duration_ms);
-            let window_ms = auto_ms.max(manual_ms);
             let decoded_ms = self.decode_anchor_ms
                 + self.decoded_samples / NUM_CHANNELS as u64 * 1000 / u64::from(SAMPLE_RATE);
-            if window_ms == 0
-                || self.decode_duration_ms.saturating_sub(decoded_ms) > window_ms + MIX_MARGIN_MS
-            {
+            let left_ms = self.decode_duration_ms.saturating_sub(decoded_ms);
+            if left_ms > u64::from(automix::MAX_LEAD_MS) + MIX_MARGIN_MS {
                 return 0;
+            }
+            let window_ms = self.lead_ms(seconds, decoded_ms / 250);
+            if window_ms == 0 || left_ms > window_ms + MIX_MARGIN_MS {
+                return 0;
+            }
+            if self.analysis.is_some() {
+                // Aquí (hilo del decoder) y no al empezar el cruce, que lo decide el callback.
+                self.dsp
+                    .get_or_insert_with(|| Box::new(TransitionDsp::new()));
             }
             self.lookahead = true;
             self.ahead_ms = window_ms + MIX_MARGIN_MS;
@@ -3352,6 +3497,7 @@ mod tests {
         mode: "manual",
         preset: "custom",
         duration_ms: 1000,
+        start_a_ms: 0,
         start_b_ms: 0,
         volume: "smooth_crossfade",
         eq: "none",
@@ -3428,6 +3574,163 @@ mod tests {
         assert!(
             tail.iter().all(|f| f[0].abs() <= 0.3 + 1e-3) && tail.iter().any(|f| f[0].abs() > 0.29)
         );
+    }
+
+    /// A de 70 s con `silence` frames mudos al final; ambas a 120 BPM. Deja A decodificada desde
+    /// el segundo 40 (con la cola que pidió el sink) y B recién anunciada.
+    fn auto_pair(silence: usize) -> (Playback, mpsc::UnboundedSender<PlayerEvent>) {
+        const LENGTH: usize = 70;
+        let (mut state, tx, _, _) = mixing(false);
+        state.mix.set(crate::MixConfig {
+            enabled: true,
+            seconds: 4,
+        });
+        state.analysis = Some(Arc::new(move |uri: &str| {
+            let mut level = vec![0.5; 70];
+            if uri == MIX_A {
+                level[LENGTH - silence / SECOND..].fill(0.0);
+            }
+            Some(Arc::new(TrackAnalysis {
+                bpm: 120,
+                camelot_key: "8A",
+                beats_ms: (0..140).map(|k| k * 500).collect(),
+                waveform: crate::analysis::Waveform {
+                    low: level.clone(),
+                    mid: level.clone(),
+                    high: level,
+                },
+            }))
+        }));
+        let item = |uri, album| crate::mix::tests::item(uri, album, &["Lumen"], 1, 1, 70_000);
+        begin(&mut state, &tx, item(MIX_A, "Atlas"));
+        tx.send(PlayerEvent::Preloading {
+            track_id: crate::parse_track_uri(MIX_B).unwrap(),
+        })
+        .unwrap();
+        state.events();
+        state.anchor_decode(40_000);
+        let mut admitted = 0;
+        for frame in (40 * SECOND..LENGTH * SECOND).step_by(SECOND / 10) {
+            let samples: Vec<f32> = (frame..frame + SECOND / 10)
+                .flat_map(|f| {
+                    let on = f < LENGTH * SECOND - silence;
+                    [if on { mix_sine(f, 220.0) } else { 0.0 }, 0.0]
+                })
+                .collect();
+            state.push_decoded(&samples);
+            admitted = state.queue_extra() / 2;
+            while state.queue.len() / 2 > admitted {
+                state.deck_frame().unwrap();
+            }
+        }
+        // 8 s de silencio + 4 s de cruce + 1 s de margen + holgura: ni más ni menos.
+        assert!(admitted.abs_diff(silence + SECOND * 11 / 2) <= SECOND / 100);
+        natural_next(&mut state, &tx, item(MIX_B, "Mapa"));
+        assert!(state.route_b);
+        (state, tx)
+    }
+
+    #[test]
+    fn auto_starts_a_early_drops_its_silence_and_never_clicks() {
+        let (mut state, _tx) = auto_pair(SECOND * 8);
+        assert_eq!((state.mix_window, state.mix_tail), (SECOND * 4, SECOND * 8));
+        let b: Vec<f32> = (0..SECOND * 8)
+            .flat_map(|f| [0.0, mix_sine(f, 330.0)])
+            .collect();
+        state.push_decoded(&b);
+        let position = |s: &Playback| s.spans.front().map(|span| span.position_frames as usize);
+        while state.fade.is_none() {
+            state.deck_frame().unwrap();
+        }
+        // El primer frame del cruce es el del beat 58 s de A (0-based: ya consumido).
+        assert_eq!(position(&state), Some(58 * SECOND + 1));
+        assert_eq!(state.started.map(|s| s.0), Some(2));
+        let mut out = Vec::new();
+        while state.route_b {
+            out.push(state.deck_frame().unwrap());
+        }
+        assert_eq!(
+            out.len(),
+            SECOND * 4,
+            "3,99… s de cruce y el primer frame de B sola"
+        );
+        // B sigue exactamente donde la dejó el cruce; de A no queda nada.
+        for f in SECOND * 4 + 1..SECOND * 6 {
+            let frame = state.deck_frame().unwrap();
+            assert!(
+                (frame[1] - mix_sine(f, 330.0)).abs() < 1e-3 && frame[0] == 0.0,
+                "{f}"
+            );
+            out.push(frame);
+        }
+        let jump = out
+            .windows(2)
+            .flat_map(|w| [(w[1][0] - w[0][0]).abs(), (w[1][1] - w[0][1]).abs()])
+            .fold(0.0_f32, f32::max);
+        assert!(jump < 0.03, "salto de {jump}");
+        // Lo descartado no cuenta como escuchado (18 s de A desde el segundo 40, y el cruce).
+        assert_eq!(heard(&state, 1), SECOND as u64 * 22);
+        assert_eq!((state.mix_tail, state.mix_window), (0, 0));
+    }
+
+    #[test]
+    fn auto_with_b_late_uses_the_silent_tail_and_drops_the_sync() {
+        // B llega 2 s dentro del cruce: suena lo que queda, acabando donde estaba previsto.
+        let (mut state, _tx) = auto_pair(SECOND * 8);
+        while state.fading_frames() > SECOND * 2 {
+            state.deck_frame().unwrap();
+        }
+        decode(&mut state, SECOND * 6, [0.0, 0.2]);
+        state.deck_frame().unwrap();
+        assert_eq!(state.fade.unwrap().frames, SECOND * 2);
+        assert!(state.resampler.is_none() && !state.mix_plan.as_ref().unwrap().recipe.beat_sync);
+        // Y si llega cuando A ya calló: entra enseguida, no tras 8 s de silencio.
+        let (mut state, _tx) = auto_pair(SECOND * 8);
+        while state.fading_frames() > 0 {
+            state.deck_frame().unwrap();
+        }
+        decode(&mut state, SECOND * 6, [0.0, 0.2]);
+        for _ in 0..SECOND * 4 + 1 {
+            state.deck_frame().unwrap();
+        }
+        assert!(!state.route_b && state.fade.is_none());
+    }
+
+    #[test]
+    fn auto_seek_or_next_during_the_early_fade_leaves_nothing_behind() {
+        let (mut state, tx) = auto_pair(SECOND * 8);
+        decode(&mut state, SECOND * 6, [0.0, 0.2]);
+        while state.fade.is_none_or(|fade| fade.elapsed < SECOND) {
+            state.deck_frame().unwrap();
+        }
+        tx.send(PlayerEvent::PlayRequestIdChanged { play_request_id: 3 })
+            .unwrap();
+        state.events();
+        assert!(state.queue.is_empty() && state.deck_b.is_empty() && !state.route_b);
+        assert_eq!((state.mix_tail, state.skip_b_until_ms), (0, 0));
+        assert!(state.mix_plan.is_none() && state.next_uri.is_none());
+    }
+
+    #[test]
+    fn a_saved_recipe_beats_auto_and_can_also_start_a_early() {
+        for (start_a_ms, tail) in [(0, 0), (60_000, SECOND * 8)] {
+            let (mut state, _, _, _) = mixing(false);
+            let recipe = mix::TransitionRecipe {
+                duration_ms: 2_000,
+                start_a_ms,
+                ..PLAIN
+            };
+            recipe_transition(&mut state, recipe, [120, 120]);
+            let (tx, rx) = mpsc::unbounded_channel();
+            state.events = Some(rx);
+            let item = |uri, album| crate::mix::tests::item(uri, album, &["Lumen"], 1, 1, 70_000);
+            begin(&mut state, &tx, item(MIX_A, "Atlas"));
+            state.anchor_decode(50_000);
+            decode(&mut state, SECOND * 20, [0.1; 2]);
+            natural_next(&mut state, &tx, item(MIX_B, "Mapa"));
+            assert_eq!(state.mix_plan.as_ref().unwrap().recipe, recipe);
+            assert_eq!((state.mix_window, state.mix_tail), (SECOND * 2, tail));
+        }
     }
 
     #[test]

@@ -80,12 +80,24 @@ impl TransitionDsp {
         let bpm_a = plan.a.as_ref().map_or(0, |a| a.bpm);
         self.fx.begin(recipe.effect, bpm_a, filters.riser);
         let beats = plan.a.as_ref().map_or(&[][..], |a| &a.beats_ms);
-        let fade_start_ms = plan.a_duration_ms as f32 - total * 1000.0 / FS;
+        let fade_start_ms = if recipe.start_a_ms > 0 {
+            recipe.start_a_ms as f32
+        } else {
+            (plan.a_duration_ms as f32 - total * 1000.0 / FS).max(0.0)
+        };
         self.looper
-            .begin(beats, recipe.loop_beats, fade_start_ms.max(0.0), frames);
-        let bpm_b = plan.b.as_ref().map_or(0, |b| b.bpm);
-        self.sync = if recipe.beat_sync && bpm_a > 0 && bpm_b > 0 {
-            let mut ratio = bpm_a as f32 / bpm_b as f32;
+            .begin(beats, recipe.loop_beats, fade_start_ms, frames);
+        // Tempo local de cada beat y no el BPM redondeado: medio BPM de error ya se oye en 8 s.
+        let tempo_a = plan
+            .a
+            .as_ref()
+            .map_or(0.0, |a| a.tempo_at(fade_start_ms as u32));
+        let tempo_b = plan
+            .b
+            .as_ref()
+            .map_or(0.0, |b| b.tempo_at(recipe.start_b_ms));
+        self.sync = if recipe.beat_sync && tempo_a > 0.0 && tempo_b > 0.0 {
+            let mut ratio = tempo_a / tempo_b;
             // Un tempo a doble o mitad se empareja con el beat, no con el compás.
             if ratio > 1.5 {
                 ratio /= 2.0;
@@ -146,6 +158,7 @@ mod tests {
         mode: "manual",
         preset: "custom",
         duration_ms: 1000,
+        start_a_ms: 0,
         start_b_ms: 0,
         volume: "overlap",
         eq: "none",

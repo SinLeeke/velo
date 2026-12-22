@@ -18,7 +18,7 @@ Rectangle {
     property real progress: 1
     color: Theme.bg; radius: Theme.radius.md
     Accessible.role: Accessible.Graphic
-    Accessible.name: qsTr("Cruce de %1 segundos. A sale, B entra.").arg(recipe.durationMs / 1000)
+    Accessible.name: qsTr("Cruce de %1 segundos. A sale, B entra.").arg(Math.round(recipe.durationMs / 100) / 10)
 
     function interpolate(oldValues, values, p) {
         if (!oldValues.length || p >= 1) return values
@@ -62,7 +62,8 @@ Rectangle {
                 const data = lane === 0 ? chart.dataA : chart.dataB
                 const wave = data ? data.waveform : null
                 const length = lane === 0 ? chart.lengthA : chart.lengthB
-                const start = lane === 0 ? Math.max(0,length-chart.recipe.durationMs) : chart.recipe.startBMs
+                const start = lane === 1 ? chart.recipe.startBMs
+                    : chart.recipe.startAMs > 0 ? chart.recipe.startAMs : Math.max(0,length-chart.recipe.durationMs)
                 if (wave && length > 0) {
                     const bands = [wave.low,wave.mid,wave.high]
                     for (let band = 0; band < 3; ++band) {
