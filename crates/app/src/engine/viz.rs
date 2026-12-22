@@ -66,15 +66,7 @@ pub fn start(env: &Arc<Env>, player: &Arc<super::player::PlayerCtl>) {
                 f.performance_mode = s.appearance.performance_mode;
                 f.performance_keep_visualizer = s.appearance.performance_keep_visualizer;
                 f.pause_in_background = s.appearance.pause_in_background;
-                // C1 owns the schema; read via the existing Settings API during integration.
-                f.library_bar_enabled = serde_json::to_value(&*s)
-                    .ok()
-                    .and_then(|v| {
-                        v["visualizer"]["player_bar_mode"]
-                            .as_str()
-                            .map(|m| matches!(m, "bars" | "wave"))
-                    })
-                    .unwrap_or(false);
+                f.library_bar_enabled = s.visualizer.player_bar_mode != "off";
             });
             if settings.changed().await.is_err() {
                 break;
