@@ -1,6 +1,6 @@
 //! F1/F2: búsqueda con tareas cancelables y publicación por generación. Sin Timer de Qt.
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -162,6 +162,24 @@ fn lists(results: &SearchResults) -> [Vec<Hit>; 4] {
     ]
 }
 
+/// Orden en que se piden las portadas: el mejor resultado, lo primero de cada sección y el resto,
+/// incluido lo que solo vino en `top` y no está en ninguna lista.
+fn image_order(all: &[Hit], lists: [Vec<Hit>; 4]) -> Vec<Hit> {
+    const FIRST: usize = 5;
+    let (first, rest): (Vec<_>, Vec<_>) = lists
+        .into_iter()
+        .flat_map(|list| list.into_iter().enumerate())
+        .partition(|(place, _)| *place < FIRST);
+    let mut seen = HashSet::new();
+    all.iter()
+        .take(1)
+        .cloned()
+        .chain(first.into_iter().chain(rest).map(|(_, hit)| hit))
+        .chain(all.iter().skip(1).cloned())
+        .filter(|hit| seen.insert(hit.row["uri"].to_string()))
+        .collect()
+}
+
 /// Lo comparable de una fila; el dueño de una playlist no es su artista.
 fn doc(row: &Value) -> rank::Doc<'_> {
     let text = |key: &str| row[key].as_str().unwrap_or_default();
@@ -303,6 +321,15 @@ struct Inner {
     more: [bool; 4], // track, artist, playlist, album
     follows: HashMap<String, Follow>,
     account_generation: u64,
+}
+impl Inner {
+    fn generation(&self, suggest: bool) -> u64 {
+        if suggest {
+            self.suggest.generation
+        } else {
+            self.full.generation
+        }
+    }
 }
 
 pub struct SearchCtl {
@@ -532,14 +559,7 @@ impl SearchCtl {
                             rebuild_filtered(v, &state);
                             update_follow_rows(v, &state.follows);
                         });
-                        // Lo que solo vino en `top` no está en las listas: también lleva portada.
-                        let mut items: Vec<Hit> = lists.into_iter().flatten().collect();
-                        for h in &state.all {
-                            if !items.iter().any(|item| item.row["uri"] == h.row["uri"]) {
-                                items.push(h.clone());
-                            }
-                        }
-                        items
+                        image_order(&state.all, lists)
                     }
                     Err(e) => {
                         this.view.send_modify(|v| {
@@ -601,66 +621,68 @@ impl SearchCtl {
             with_image = items.iter().filter(|i| i.image.is_some()).count(),
             "search: filling images"
         );
-        for item in items {
-            let Some(url) = item.image else {
-                continue;
-            };
-            let this = self.clone();
-            let uri = item.row["uri"].clone();
-            self.env.rt.spawn(async move {
-                let Ok(_permit) = this.image_permits.clone().acquire_owned().await else {
+        let me = self.clone();
+        // Una sola tarea reparte los turnos: así las portadas empiezan en el orden de `items`.
+        self.env.rt.spawn(async move {
+            for item in items {
+                let Some(url) = item.image else {
+                    continue;
+                };
+                let Ok(permit) = me.image_permits.clone().acquire_owned().await else {
                     return;
                 };
-                {
-                    let state = this.inner.lock().unwrap_or_else(|e| e.into_inner());
-                    if (if suggest {
-                        state.suggest.generation
-                    } else {
-                        state.full.generation
-                    }) != ticket
-                    {
-                        return;
-                    }
-                }
-                let path = match this.env.covers.thumbnail(&url, 128).await {
-                    Ok(path) => path,
-                    Err(error) => {
-                        tracing::debug!(%error, suggest, "search: thumbnail failed");
-                        return;
-                    }
-                };
-                let mut state = this.inner.lock().unwrap_or_else(|e| e.into_inner());
-                if (if suggest {
-                    state.suggest.generation
-                } else {
-                    state.full.generation
-                }) != ticket
-                {
+                if !me.holds(suggest, ticket) {
                     return;
                 }
-                if !suggest {
-                    for h in &mut state.all {
-                        if h.row["uri"] == uri {
-                            h.row["imageUrl"] = json!(file_url(&path));
-                        }
-                    }
-                }
-                this.view.send_modify(|v| {
-                    let models = if suggest {
-                        &mut v.models[..1]
-                    } else {
-                        &mut v.models[1..]
-                    };
-                    for rows in models {
-                        for row in rows {
-                            if row["uri"] == uri {
-                                row["imageUrl"] = json!(file_url(&path));
-                            }
-                        }
-                    }
+                let uri = item.row["uri"].clone();
+                let image = me.clone().fill_image(ticket, suggest, uri, url);
+                me.env.rt.spawn(async move {
+                    image.await;
+                    drop(permit);
                 });
-            });
+            }
+        });
+    }
+    fn holds(&self, suggest: bool, ticket: u64) -> bool {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .generation(suggest)
+            == ticket
+    }
+    async fn fill_image(self: Arc<Self>, ticket: u64, suggest: bool, uri: Value, url: String) {
+        let path = match self.env.covers.thumbnail(&url, 128).await {
+            Ok(path) => path,
+            Err(error) => {
+                tracing::debug!(%error, suggest, "search: thumbnail failed");
+                return;
+            }
+        };
+        let mut state = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if state.generation(suggest) != ticket {
+            return;
         }
+        if !suggest {
+            for h in &mut state.all {
+                if h.row["uri"] == uri {
+                    h.row["imageUrl"] = json!(file_url(&path));
+                }
+            }
+        }
+        self.view.send_modify(|v| {
+            let models = if suggest {
+                &mut v.models[..1]
+            } else {
+                &mut v.models[1..]
+            };
+            for rows in models {
+                for row in rows {
+                    if row["uri"] == uri {
+                        row["imageUrl"] = json!(file_url(&path));
+                    }
+                }
+            }
+        });
     }
     pub fn play(self: &Arc<Self>, index: i32, best: bool) {
         let row = {
@@ -1445,6 +1467,22 @@ mod tests {
             genres: vec![],
             followers: None,
         }
+    }
+
+    #[test]
+    fn covers_are_asked_for_in_the_order_they_are_seen() {
+        let mut results = SearchResults::default();
+        results.artists.items = ["a", "b", "c", "d", "e", "f"]
+            .map(|id| named(id, id))
+            .into();
+        let [tracks, artists, playlists, _] = lists(&results);
+        let albums = ["x", "y"].map(|id| artist_hit(&named(id, id))).into();
+        let all = ["c", "top", "x"].map(|id| artist_hit(&named(id, id)));
+        let order: Vec<_> = image_order(&all, [tracks, artists, playlists, albums])
+            .iter()
+            .map(|hit| hit.row["title"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(order, ["c", "a", "b", "d", "e", "x", "y", "f", "top"]);
     }
 
     #[test]

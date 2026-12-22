@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant, SystemTime};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, RwLock};
 use velo_domain::{CoverArtService, CoverAssets, Palette, Result};
 
 const MAX_DOWNLOAD_BYTES: usize = 8 * 1024 * 1024;
@@ -20,7 +20,8 @@ pub struct CoverArtCache {
     client: crate::settings::proxy::HttpClient,
     locks: Mutex<HashMap<String, Weak<Mutex<()>>>>,
     failures: Mutex<HashMap<String, (Instant, String)>>,
-    disk: Mutex<()>,
+    /// Varias portadas se hacen a la vez (lectura); recorrer o podar la carpeta va sin nadie más.
+    disk: RwLock<()>,
     max_bytes: AtomicU64,
     /// Bytes en disco según el último recuento más lo escrito desde entonces.
     used_bytes: AtomicU64,
@@ -35,7 +36,7 @@ impl CoverArtCache {
             client: crate::settings::proxy::HttpClient::new(Duration::from_secs(10))?,
             locks: Mutex::new(HashMap::new()),
             failures: Mutex::new(HashMap::new()),
-            disk: Mutex::new(()),
+            disk: RwLock::new(()),
             max_bytes: AtomicU64::new(DEFAULT_CACHE_MAX_BYTES),
             used_bytes: AtomicU64::new(UNCOUNTED),
         })
@@ -60,7 +61,12 @@ impl CoverArtCache {
         if used <= limit {
             return Ok(());
         }
-        self.prune(limit - limit / 10).await
+        let _guard = self.disk.write().await;
+        // Otra portada pudo podar mientras esta esperaba.
+        if self.used_bytes.load(Ordering::Relaxed) <= limit {
+            return Ok(());
+        }
+        self.prune_alone(limit - limit / 10).await
     }
     async fn lock(&self, key: &str) -> Arc<Mutex<()>> {
         let mut locks = self.locks.lock().await;
@@ -107,7 +113,7 @@ impl CoverArtCache {
             }))
     }
     async fn build(&self, key: String, bytes: Vec<u8>, blur: bool) -> Result<CoverAssets> {
-        let guard = self.disk.lock().await;
+        let guard = self.disk.read().await;
         let root = self.root.clone();
         let (assets, written) =
             tokio::task::spawn_blocking(move || build_assets(&root, &key, &bytes, blur))
@@ -197,7 +203,7 @@ impl CoverArtCache {
     }
     /// Size of covers and thumbnails, for Settings. Runs filesystem work off-thread.
     pub async fn cache_size_bytes(&self) -> Result<u64> {
-        let _guard = self.disk.lock().await;
+        let _guard = self.disk.write().await;
         let root = self.root.clone();
         tokio::task::spawn_blocking(move || Ok(cache_files(&root)?.iter().map(|f| f.2).sum()))
             .await
@@ -205,7 +211,11 @@ impl CoverArtCache {
     }
     /// Elimina los archivos más antiguos por acceso/modificación; límite por defecto: 50 MiB.
     pub async fn prune(&self, max_bytes: u64) -> Result<()> {
-        let _guard = self.disk.lock().await;
+        let _guard = self.disk.write().await;
+        self.prune_alone(max_bytes).await
+    }
+    /// Quien llama tiene `disk` en exclusiva.
+    async fn prune_alone(&self, max_bytes: u64) -> Result<()> {
         let root = self.root.clone();
         let used = tokio::task::spawn_blocking(move || {
             let mut files = cache_files(&root)?;
@@ -258,7 +268,7 @@ impl CoverArtService for CoverArtCache {
         let cover = self.process_with_blur(url, false).await?.cover;
         let result = path.clone();
         let bytes = tokio::fs::read(cover).await.map_err(error)?;
-        let guard = self.disk.lock().await;
+        let guard = self.disk.read().await;
         let written = tokio::task::spawn_blocking(move || {
             let image = decode(&bytes)?;
             let thumbnail = jpeg(&fit(&image, max_px))?;
