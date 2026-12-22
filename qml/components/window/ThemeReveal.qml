@@ -101,6 +101,8 @@ Item {
         phase = "hold"
         fx.cover = 1
         ticks = 0
+        swell.from = 0
+        swell.to = 1
         swell.start()
         watchdog.restart()
     }
@@ -152,6 +154,9 @@ Item {
             flipped = false
             phase = "hold"
             ticks = 0
+            swell.from = 1                              // the drop sinks into the button
+            swell.to = 0
+            swell.start()
             watchdog.restart()
             leaving = true
         }
@@ -208,7 +213,7 @@ Item {
             if (root.phase === "shoot") {
                 if (root.ticks > 1) root.hold()
             } else if (root.leaving) {
-                if (root.ticks > Theme.reveal.settleFrames) root.clear()
+                if (root.ticks > Theme.reveal.settleFrames && !swell.running) root.clear()
             } else if (!root.flipped) {
                 if (root.ticks > 1) { root.flip(); root.ticks = 0 }
             } else if (root.ticks > Theme.reveal.settleFrames && !swell.running) {
@@ -260,8 +265,6 @@ Item {
         id: swell
         target: fx
         uniform: "gather"
-        from: 0
-        to: 1
         duration: Math.max(1, Theme.reveal.gather)
     }
     UniformAnimator {

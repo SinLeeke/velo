@@ -400,8 +400,8 @@ QtObject {
     }
 
     // Light ↔ dark (components/window/ThemeReveal.qml): the new theme is born in the button and
-    // floods the window. Reducir movimiento keeps the short crossfade (`themeFade`); Modo
-    // rendimiento and the software renderer change at once or fade.
+    // floods the window. Reducir movimiento and high contrast keep the short crossfade
+    // (`themeFade`); Modo rendimiento and the software renderer change at once or fade.
     property Item revealFrom: null          // who asked for the change (taken and cleared by Main)
     property bool flipping: false           // true while every token flips at once under the photo:
                                             // colours that usually glide jump, so nothing is left halfway
@@ -412,7 +412,7 @@ QtObject {
         Backend.Settings.theme = now === "dark" || (now !== "light" && systemDark) ? "light" : "dark"
     }
     readonly property QtObject reveal: QtObject {
-        readonly property bool on: theme.motion.scale > 0
+        readonly property bool on: theme.motion.scale > 0 && !theme.highContrast
         readonly property int ink: 860 * theme.motion.scale     // ms, to dark
         readonly property int dawn: 900 * theme.motion.scale    // ms, to light
         readonly property int back: 520 * theme.motion.scale    // ms from the far corner back to the button
