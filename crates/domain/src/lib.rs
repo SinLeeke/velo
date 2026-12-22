@@ -676,12 +676,12 @@ pub struct PlaybackSettings {
     pub color_theme: String,
 }
 /// IDs aceptados por el barrido del 02-12-2026. La sesión en español usó VOICE1 (Livi).
-/// Los demás nombres quedan pendientes de identificar con muestras.
+/// Las demás no tienen nombre conocido: se numeran y al elegirlas se oye una muestra.
 pub const DJ_VOICES: &[(&str, &str)] = &[
     ("1", "Livi"),
-    ("33", "Voz 33"),
-    ("35", "Voz 35"),
-    ("40", "Voz 40"),
+    ("33", "Voz 2"),
+    ("35", "Voz 3"),
+    ("40", "Voz 4"),
 ];
 impl Default for PlaybackSettings {
     fn default() -> Self {

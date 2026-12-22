@@ -16,10 +16,7 @@ use std::{
     collections::HashMap,
     future::Future,
     io::Cursor,
-    sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Arc, LazyLock, atomic::Ordering},
     time::{Duration, Instant},
 };
 
@@ -119,6 +116,9 @@ pub enum DjError {
     Stopped,
 }
 
+/// `TtsProvider` de las voces del DJ (SONANTIC_FAST).
+const DJ_PROVIDER: u64 = 6;
+
 /// Una narración de Livi tal como la manda la sesión lexicon.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Narration {
@@ -135,6 +135,38 @@ pub struct Narration {
     pub title: String,
     pub artist: String,
     pub album: String,
+}
+
+impl Narration {
+    fn speaker(&self) -> Speaker {
+        Speaker {
+            voice: self.voice,
+            provider: self.provider,
+        }
+    }
+    fn spoken_by(mut self, speaker: Speaker) -> Self {
+        self.voice = speaker.voice;
+        self.provider = speaker.provider;
+        self
+    }
+}
+
+/// Quién habla. El número de voz solo identifica a alguien junto con su proveedor: la 35 de otro
+/// proveedor es otra persona.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Speaker {
+    voice: u64,
+    provider: u64,
+}
+
+impl Speaker {
+    /// La voz elegida por el usuario; `None` = automática.
+    fn chosen(voice: u64) -> Option<Self> {
+        (voice != 0).then_some(Self {
+            voice,
+            provider: DJ_PROVIDER,
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -513,26 +545,19 @@ fn varint(buf: &mut Vec<u8>, mut value: u64) {
     buf.push(value as u8);
 }
 
-/// Voz elegida por el usuario (`TtsVoice`; 0 = la que manda Spotify en cada narración).
-static VOICE_OVERRIDE: AtomicU64 = AtomicU64::new(0);
+/// Voz elegida por el usuario (`TtsVoice`; 0 = automática). Es un `watch` para que el DJ rehaga
+/// en el momento las narraciones que ya había pedido con la voz anterior.
+static CHOSEN_VOICE: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::channel(0).0);
 
 /// `None` = automática. Valores fuera de 1..=40 se ignoran.
 pub fn set_voice_override(voice: Option<u64>) {
-    VOICE_OVERRIDE.store(
-        voice.filter(|v| (1..=40).contains(v)).unwrap_or(0),
-        Ordering::Relaxed,
-    );
+    let voice = voice.filter(|v| (1..=40).contains(v)).unwrap_or(0);
+    CHOSEN_VOICE.send_if_modified(|current| std::mem::replace(current, voice) != voice);
 }
 
 /// `spotify.narration.proto.TtsRequest`: ssml = 2, audio_format = 3, language = 4,
 /// tts_voice = 5, tts_provider = 6, sample_rate_hz = 7.
 pub fn tts_request(narration: &Narration) -> Vec<u8> {
-    tts_request_with(narration, VOICE_OVERRIDE.load(Ordering::Relaxed))
-}
-
-/// `chosen` = 0 conserva la voz de la narración.
-fn tts_request_with(narration: &Narration, chosen: u64) -> Vec<u8> {
-    let voice = if chosen == 0 { narration.voice } else { chosen };
     let mut body = vec![0x12];
     varint(&mut body, narration.ssml.len() as u64);
     body.extend_from_slice(narration.ssml.as_bytes());
@@ -542,7 +567,7 @@ fn tts_request_with(narration: &Narration, chosen: u64) -> Vec<u8> {
     body.extend_from_slice(language.as_bytes());
     for (tag, value) in [
         (0x18, 5),
-        (0x28, voice),
+        (0x28, narration.voice),
         (0x30, narration.provider),
         (0x38, u64::from(narration.sample_rate)),
     ] {
@@ -691,7 +716,7 @@ async fn session_send(
     })
 }
 
-/// La voz de una narración, decodificada a PCM en memoria (sin tocar el disco).
+/// La narración con su propia voz, decodificada a PCM en memoria (sin tocar el disco).
 pub async fn fetch_voice(session: &Session, narration: &Narration) -> Result<VoiceClip, DjError> {
     let mp3 = fetch_voice_mp3(session, tts_request(narration)).await?;
     let gain = voice_gain(narration.loudness_db, narration.true_peak_db);
@@ -744,7 +769,7 @@ pub async fn fetch_phrase_voice(session: &Session, phrase: &str) -> Result<Voice
     let narration = Narration {
         ssml: format!("<speak xml:lang=\"{language}\">{text}</speak>"),
         voice: 1,
-        provider: 6,
+        provider: DJ_PROVIDER,
         sample_rate: 44_100,
         loudness_db: None,
         true_peak_db: None,
@@ -753,7 +778,8 @@ pub async fn fetch_phrase_voice(session: &Session, phrase: &str) -> Result<Voice
         artist: String::new(),
         album: String::new(),
     };
-    fetch_voice(session, &narration).await
+    let speaker = Speaker::chosen(*CHOSEN_VOICE.borrow()).unwrap_or(narration.speaker());
+    fetch_voice(session, &narration.spoken_by(speaker)).await
 }
 
 /// Ganancia lineal que lleva la voz a la referencia de las canciones sin pasar de -1 dBTP.
@@ -955,6 +981,10 @@ pub(crate) trait DjHost: Send + Sync + 'static {
     fn state(&self) -> watch::Receiver<EngineState>;
     fn publish(&self, dj: DjState);
     fn error(&self, error: DjError);
+    /// La voz elegida (0 = automática) y sus cambios.
+    fn chosen_voice(&self) -> watch::Receiver<u64> {
+        CHOSEN_VOICE.subscribe()
+    }
 }
 
 /// Aborta la tarea al soltarse (precargas que ya no hacen falta).
@@ -965,7 +995,12 @@ impl<T> Drop for Pending<T> {
     }
 }
 
-type VoiceTask = Pending<Result<Arc<VoiceClip>, DjError>>;
+/// Una narración pedida por adelantado y en qué voz se pidió.
+struct Prefetched {
+    narration: Narration,
+    speaker: Speaker,
+    task: Pending<Result<Arc<VoiceClip>, DjError>>,
+}
 
 /// El DJ terminó (otra carga, otro dispositivo, motor cerrado o sin más bloques).
 struct End;
@@ -980,7 +1015,10 @@ struct Dj<H: DjHost> {
     host: Arc<H>,
     block: DjBlock,
     next: Option<Pending<Result<DjBlock, DjError>>>,
-    voices: HashMap<String, VoiceTask>,
+    voices: HashMap<String, Prefetched>,
+    chosen_voice: watch::Receiver<u64>,
+    /// En automática, la voz de la primera narración manda en toda la sesión.
+    auto_speaker: Option<Speaker>,
     current: Option<String>,
     armed: Option<(String, watch::Receiver<TrackEndTimerState>)>,
     cmds: mpsc::UnboundedReceiver<DjCommand>,
@@ -994,6 +1032,7 @@ enum Event {
     Cmd(Option<DjCommand>),
     State(bool),
     Boundary(Option<TrackEndTimerState>),
+    Voice,
 }
 
 fn key(uri: &str, kind: &str) -> String {
@@ -1018,6 +1057,8 @@ pub(crate) async fn run<H: DjHost>(
         block: first,
         next: None,
         voices: HashMap::new(),
+        chosen_voice: host.chosen_voice(),
+        auto_speaker: None,
         current: None,
         armed: None,
         cmds,
@@ -1057,6 +1098,7 @@ impl<H: DjHost> Dj<H> {
                 tokio::select! {
                     cmd = self.cmds.recv() => Event::Cmd(cmd),
                     changed = self.state.changed() => Event::State(changed.is_ok()),
+                    Ok(()) = self.chosen_voice.changed() => Event::Voice,
                     boundary = async {
                         match armed {
                             Some((_, rx)) => rx
@@ -1078,24 +1120,54 @@ impl<H: DjHost> Dj<H> {
                     None
                 }
                 Event::Boundary(state) => self.boundary(state).await?,
+                Event::Voice => {
+                    self.revoice();
+                    None
+                }
             };
         }
     }
 
+    fn speaker_for(&mut self, narration: &Narration) -> Speaker {
+        Speaker::chosen(*self.chosen_voice.borrow())
+            .unwrap_or_else(|| *self.auto_speaker.get_or_insert(narration.speaker()))
+    }
+
+    /// Pide la narración por adelantado; si ya estaba pedida con otra voz, la rehace.
     fn prefetch(&mut self, key: String, narration: Option<&Narration>) {
         let Some(narration) = narration.cloned() else {
             return;
         };
-        if self.voices.contains_key(&key) {
+        let speaker = self.speaker_for(&narration);
+        if self.voices.get(&key).is_some_and(|p| p.speaker == speaker) {
             return;
         }
         let host = self.host.clone();
+        let spoken = narration.clone().spoken_by(speaker);
+        let task = Pending(tokio::spawn(async move {
+            host.fetch_voice(spoken).await.map(Arc::new)
+        }));
         self.voices.insert(
             key,
-            Pending(tokio::spawn(async move {
-                host.fetch_voice(narration).await.map(Arc::new)
-            })),
+            Prefetched {
+                narration,
+                speaker,
+                task,
+            },
         );
+    }
+
+    /// Cambió la voz elegida: lo que estaba listo con la anterior se vuelve a pedir ya, para que
+    /// la próxima narración llegue a tiempo con la nueva.
+    fn revoice(&mut self) {
+        let ready: Vec<_> = self
+            .voices
+            .iter()
+            .map(|(key, p)| (key.clone(), p.narration.clone()))
+            .collect();
+        for (key, narration) in ready {
+            self.prefetch(key, Some(&narration));
+        }
     }
 
     async fn take_voice(
@@ -1106,7 +1178,7 @@ impl<H: DjHost> Dj<H> {
     ) -> Option<Arc<VoiceClip>> {
         narration?;
         self.prefetch(key.to_owned(), narration);
-        let mut task = self.voices.remove(key)?;
+        let mut task = self.voices.remove(key)?.task;
         match tokio::time::timeout(wait, &mut task.0).await {
             Ok(Ok(Ok(clip))) => Some(clip),
             Ok(Ok(Err(error))) => {
@@ -1849,6 +1921,8 @@ mod tests {
         voices: Mutex<Vec<watch::Sender<VoiceProgress>>>,
         tts_down: bool,
         blocks: Mutex<Vec<DjBlock>>,
+        chosen: watch::Sender<u64>,
+        requested: Mutex<Vec<Speaker>>,
     }
 
     impl FakeHost {
@@ -1865,10 +1939,15 @@ mod tests {
                 voices: Mutex::new(Vec::new()),
                 tts_down,
                 blocks: Mutex::new(Vec::new()),
+                chosen: watch::channel(0).0,
+                requested: Mutex::new(Vec::new()),
             })
         }
         fn log(&self, entry: impl Into<String>) {
             self.log.lock().unwrap().push(entry.into());
+        }
+        fn spoken(&self) -> Vec<Speaker> {
+            self.requested.lock().unwrap().clone()
         }
         fn entries(&self) -> Vec<String> {
             self.log.lock().unwrap().clone()
@@ -1904,6 +1983,9 @@ mod tests {
     }
 
     impl DjHost for FakeHost {
+        fn chosen_voice(&self) -> watch::Receiver<u64> {
+            self.chosen.subscribe()
+        }
         fn fetch_block(
             &self,
             url: Option<String>,
@@ -1916,6 +1998,7 @@ mod tests {
             &self,
             narration: Narration,
         ) -> impl Future<Output = Result<VoiceClip, DjError>> + Send {
+            self.requested.lock().unwrap().push(narration.speaker());
             let down = self.tts_down;
             async move {
                 if down {
@@ -2277,18 +2360,43 @@ mod tests {
     }
 
     #[test]
-    fn chosen_voice_overrides_spotifys_only_when_set() {
-        let n = narration(&narration_meta("intro", "Hola"), "intro").unwrap();
-        let voice = |chosen| {
-            let body = tts_request_with(&n, chosen);
-            // La voz es el byte tras el último 0x28 (el SSML va antes).
-            body.iter()
-                .rposition(|b| *b == 0x28)
-                .map(|i| body[i + 1])
-                .unwrap()
-        };
-        assert_eq!(voice(0), n.voice as u8);
-        assert_eq!(voice(7), 7);
+    fn the_chosen_voice_travels_with_its_own_provider() {
+        let mut n = narration(&narration_meta("intro", "Hola"), "intro").unwrap();
+        n.provider = 3; // POLLY: su VOICE7 es otra persona
+        assert_eq!(Speaker::chosen(0), None);
+        let spoken = n.spoken_by(Speaker::chosen(7).unwrap());
+        assert_eq!((spoken.voice, spoken.provider), (7, DJ_PROVIDER));
+        assert!(
+            tts_request(&spoken)
+                .windows(4)
+                .any(|w| w == [0x28, 7, 0x30, DJ_PROVIDER as u8])
+        );
+    }
+
+    #[tokio::test]
+    async fn changing_the_voice_redoes_what_was_already_prepared() {
+        let host = FakeHost::new(false);
+        let block = parse_value(&sample_block()).unwrap();
+        let spotify = block.tracks[0].intro.as_ref().unwrap().speaker();
+        let (_commands, cmds) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(host.clone(), block, cmds));
+        until(&host, "voz intro A").await;
+        host.end_voice();
+        until(&host, "reanudar").await;
+        host.set_track(B);
+        until(&host, "armar 7ouM").await;
+        settle().await;
+        // Durante B quedan listos su cierre y la presentación de C, en automática.
+        assert_eq!(host.spoken(), [spotify; 3]);
+        // El usuario cambia de voz a mitad de canción: ambos se rehacen con la nueva.
+        host.chosen.send_replace(33);
+        settle().await;
+        assert_eq!(host.spoken()[3..], [Speaker::chosen(33).unwrap(); 2]);
+        // Elegir la misma otra vez no pide nada.
+        host.chosen.send_replace(33);
+        settle().await;
+        assert_eq!(host.spoken().len(), 5);
+        task.abort();
     }
 
     #[tokio::test]
@@ -2543,6 +2651,8 @@ mod d1_tests {
             block,
             next: None,
             voices: HashMap::new(),
+            chosen_voice: host.chosen_voice(),
+            auto_speaker: None,
             current: Some(uri.into()),
             armed: None,
             cmds,

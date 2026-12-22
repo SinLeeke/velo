@@ -84,6 +84,8 @@ pub struct ActionsCtl {
     credits_generation: AtomicU64,
     dj_busy: AtomicBool,
     dj_request: Mutex<DjRequestTask>,
+    /// Sube con cada voz elegida: solo se oye la muestra de la última.
+    voice_sample: AtomicU64,
 }
 
 /// `spotify:track:ID` → ("track", "ID").
@@ -113,6 +115,7 @@ impl ActionsCtl {
             credits_generation: AtomicU64::new(0),
             dj_busy: AtomicBool::new(false),
             dj_request: Mutex::new(DjRequestTask::default()),
+            voice_sample: AtomicU64::new(0),
         })
     }
 
@@ -412,6 +415,46 @@ impl ActionsCtl {
                 let _ = self.env.errors.send(message);
             }
         }
+    }
+
+    /// La voz recién elegida se presenta, para saber cuál es sin esperar a la próxima narración.
+    /// No interrumpe al DJ si está hablando; sin motor de audio no hay dónde oírla.
+    pub fn preview_dj_voice(self: &Arc<Self>) {
+        let sample = self.voice_sample.fetch_add(1, Ordering::SeqCst) + 1;
+        let this = self.clone();
+        self.env.rt.spawn(async move {
+            // Recorrer las voces con las flechas no pide una muestra por cada una.
+            tokio::time::sleep(Duration::from_millis(350)).await;
+            let current = || this.voice_sample.load(Ordering::SeqCst) == sample;
+            let Some(engine) = this.env.audio.engine().filter(|_| current()) else {
+                return;
+            };
+            let speaking =
+                |engine: &velo_player::Engine| engine.state().borrow().dj.speech.is_some();
+            if speaking(&engine) {
+                return;
+            }
+            let clip = tokio::time::timeout(
+                Duration::from_secs(8),
+                velo_player::dj::fetch_phrase_voice(
+                    engine.session(),
+                    "Hola, así sueno yo cuando soy tu DJ.",
+                ),
+            )
+            .await;
+            if !current() || speaking(&engine) {
+                return;
+            }
+            match clip {
+                Ok(Ok(clip)) => engine.dj_announce(clip),
+                _ => {
+                    let _ = this
+                        .env
+                        .errors
+                        .send("Spotify no entregó esa voz. Prueba con otra.".into());
+                }
+            }
+        });
     }
 
     pub fn dj_next_segment(self: &Arc<Self>) {

@@ -45,6 +45,9 @@ pub mod ffi {
         fn start_dj_for_playlist(self: &Actions, playlist_id: &QString);
         #[qinvokable]
         fn dj_next_segment(self: &Actions);
+        /// Says one line in the DJ voice just chosen (Settings.djVoice).
+        #[qinvokable]
+        fn preview_dj_voice(self: &Actions);
         #[qsignal]
         fn credits_ready(self: Pin<&mut Actions>, uri: QString, json: QString);
 
@@ -218,6 +221,10 @@ impl ffi::Actions {
 
     pub fn dj_next_segment(&self) {
         core().actions.dj_next_segment();
+    }
+
+    pub fn preview_dj_voice(&self) {
+        core().actions.preview_dj_voice();
     }
 
     pub fn set_saved(&self, uri: &QString, saved: bool) {
