@@ -109,7 +109,7 @@ FocusScope {
     // User 2026-10-10: with the background moving the text panels step aside (the moving art is
     // the point); they come back, fading, when the motion is turned off.
     readonly property bool backdropMoving: Settings.coverBlur && Theme.driftActive
-    property real scrimShown: backdropMoving ? 0 : 1
+    property real scrimShown: backdropMoving || stage.covering ? 0 : 1
     Behavior on scrimShown { NumberAnimation { duration: Math.max(1, Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut } }
     // Opening/closing the docked queue resizes the left column: the cover and controls slide to
     // their new centre (with their panel, which lives in the same column) like the lyrics slide.

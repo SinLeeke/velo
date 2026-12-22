@@ -19,7 +19,7 @@ Scene {
 
     // The grids are fixed (the picture stretches a hair with the window): resizing keeps the ink.
     readonly property size flowGrid: Qt.size(192, 120)
-    readonly property size inkGrid: Qt.size(960, 600)
+    readonly property size inkGrid: Qt.size(864, 540)
     readonly property real stepMin: 0.0115         // s: 60 and 75 Hz step every frame, 120 and 144 every other
     readonly property real stepMax: 0.034          // s: a late frame does not tear the water
     readonly property real settleTime: 2.2         // s to come to rest when the music stops ...
@@ -154,7 +154,7 @@ Scene {
     }
     function redraw() {
         tick = 1 - tick
-        if (scene.poured) return; for (const layer of [roomLayer, forceLayer, press1, press2, press3, waterLayer, inkLayer, skinLayer])
+        for (const layer of [roomLayer, forceLayer, press1, press2, press3, waterLayer, inkLayer, skinLayer])
             layer.scheduleUpdate()
     }
     HoverHandler { id: pointer; enabled: scene.live }

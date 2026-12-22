@@ -74,7 +74,7 @@ void main() {
     vec4 ink = sharpRead(inkMap, back, inkCell);
     // Under the text the finest folds dissolve: wide, soft masses.
     if (calm > 0.0)
-        ink = mix(ink, smoothRead(inkMap, back, inkCell), (1.0 - exp(-dt * 5.0 * calm)) * (1.0 - still));
+        ink = mix(ink, 0.5 * (texture(inkMap, back - 0.75 * inkCell) + texture(inkMap, back + 0.75 * inkCell)), (1.0 - exp(-dt * 5.0 * calm)) * (1.0 - still));
 
     ink += (pigment(own.z, 0.9, own.w) - ink) * vec4(1, 1, 0, 1) * (1.0 - exp(-dt * (1.0 - still) * (1.0 + 3.0 * drag.w) / FADE));
     ink.z *= exp(-dt * (1.0 - still) / HEAT);
