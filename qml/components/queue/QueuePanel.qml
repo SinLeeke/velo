@@ -396,6 +396,11 @@ FocusScope {
         seedActions: false
         showDisabled: true
         Action {
+            text: qsTr("Ordenar por mezcla")
+            enabled: root.mixSortable
+            onTriggered: Player.reorderQueueByMix()
+        }
+        Action {
             text: qsTr("Vaciar cola")
             enabled: Player.queueClearable
             onTriggered: Player.clearQueue()
@@ -406,6 +411,63 @@ FocusScope {
             onTriggered: {
                 nameField.text = ""
                 nameDialog.open()
+            }
+        }
+    }
+
+    // «Ordenar por mezcla»: what is left to play, sorted so tempo and key flow from song to song.
+    readonly property bool mixSortable: root.editable && Player.mixAvailable && list.count > 2
+    component MixSortButton: T.AbstractButton {
+        id: sorter
+        objectName: "queueMixSort"
+        visible: root.mixSortable
+        text: qsTr("Ordenar por mezcla")
+        implicitHeight: Theme.pill.compact
+        implicitWidth: sorterRow.implicitWidth + 2 * Theme.space.md
+        padding: 0
+        hoverEnabled: true
+        focusPolicy: Qt.TabFocus
+        Accessible.role: Accessible.Button
+        Accessible.name: text
+        Accessible.description: qsTr("El ritmo y el tono fluyen de una canción a la siguiente")
+        Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
+        Keys.onReturnPressed: clicked()
+        Keys.onEnterPressed: clicked()
+        onClicked: Player.reorderQueueByMix()
+        scale: down && Theme.motion.scale > 0 ? Theme.feel.pressScale : 1
+        Behavior on scale {
+            ScaleAnimator { duration: Math.max(1, sorter.down ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+        }
+        background: PillFrame {
+            hot: sorter.hovered
+            Rectangle {
+                anchors.fill: parent
+                radius: height / 2
+                visible: sorter.visualFocus
+                color: Theme.library.clearPaint
+                border.width: Theme.stroke.focus
+                border.color: Theme.focusRing
+            }
+        }
+        contentItem: Item {
+            Row {
+                id: sorterRow
+                anchors.centerIn: parent
+                spacing: Theme.space.xs
+                IconImage {
+                    anchors.verticalCenter: parent.verticalCenter
+                    source: Qt.resolvedUrl("../../icons/graphic_eq.svg")
+                    sourceSize: Qt.size(Theme.icon.sm, Theme.icon.sm)
+                    color: Theme.text
+                }
+                Text {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: sorter.text
+                    font.family: Theme.family
+                    font.pixelSize: Theme.type.caption
+                    font.weight: Theme.type.semibold
+                    color: Theme.text
+                }
             }
         }
     }
@@ -1199,10 +1261,16 @@ FocusScope {
                     objectName: "queueNextTitle"
                     visible: Player.queueStatus !== "unavailable" && (list.count === 0 || root.firstAutoplayIndex !== 0)
                     width: parent.width
-                    height: visible ? nextTitle.implicitHeight + Theme.space.xs : 0
+                    height: visible ? Math.max(nextTitle.implicitHeight, mixSort.visible ? mixSort.height : 0) + Theme.space.xs : 0
+                    MixSortButton {
+                        id: mixSort
+                        anchors.right: parent.right
+                        anchors.rightMargin: Theme.space.lg
+                    }
                     Text {
                         id: nextTitle
                         x: Theme.space.xl
+                        y: mixSort.visible ? (mixSort.height - implicitHeight) / 2 : 0
                         text: qsTr("A continuación")
                         font.family: Theme.family
                         font.pixelSize: Theme.type.caption

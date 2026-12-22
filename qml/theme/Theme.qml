@@ -470,6 +470,7 @@ QtObject {
     // rim keeps 3:1 against the page and the pill's own fill (scripts/check_contrast.py).
     readonly property QtObject pill: QtObject {
         readonly property int height: Math.max(theme.px(40), theme.size.minimumHitTarget)
+        readonly property int compact: Math.max(theme.px(28), theme.size.minimumHitTarget)   // inside a list header
         readonly property color fill: wash(theme.dark ? 0.30 : 0.12)
         readonly property color fillHover: wash(theme.dark ? 0.48 : 0.24)
         readonly property color border: theme.dark ? Qt.rgba(theme.blendText.r, theme.blendText.g, theme.blendText.b, 0.60) : Qt.rgba(theme.blendA.r, theme.blendA.g, theme.blendA.b, 0.80)
@@ -1078,6 +1079,8 @@ QtObject {
         readonly property int chipHeight: Math.max(theme.size.iconButton - theme.space.xs, theme.size.minimumHitTarget)
         readonly property int chipPadding: theme.space.md
         readonly property int askHeight: Math.max(theme.size.iconButton - theme.space.sm, theme.size.minimumHitTarget)
+        readonly property int moodHeight: theme.px(68)            // a mood tile (DjMoods)
+        readonly property int surpriseHeight: theme.px(48)        // «Sorpréndeme», across the panel
     }
 
     // M2
