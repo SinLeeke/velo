@@ -160,6 +160,14 @@ Item {
         hopDown.from = hopUp.to; hopDown.to = restY
         hop.restart()
     }
+    // The floor got shorter: a little (window resized) she shifts with it; a lot (the queue opened
+    // where she was) she hops to the new edge.
+    function keepInside() {
+        const to = clampX(veli.x)
+        if (veli.x - to > box / 2 && live && !reduced && !still && physical === "") { stopWalk(); flyTo(to) }
+        else if (physical === "fly") { if (hopX.to > maxX) { hop.stop(); physical = ""; veli.y = restY; veli.x = to } }
+        else veli.x = to
+    }
     // Everything back on the floor at once (window hidden, motion off).
     function settle() {
         walker.stop(); falling.stop(); hop.stop()
@@ -416,7 +424,7 @@ Item {
     onRestYChanged: if (physical === "") veli.y = restY
     // First size known: start a little right of centre; later resizes only keep her inside.
     property bool placed: false
-    onMaxXChanged: { if (!placed && maxX > 0) { placed = true; veli.x = Math.round(maxX * 0.62) } else veli.x = clampX(veli.x) }
+    onMaxXChanged: { if (!placed && maxX > 0) { placed = true; veli.x = Math.round(maxX * 0.62) } else keepInside() }
 
     // --- the bird ------------------------------------------------------------------------
     Item {

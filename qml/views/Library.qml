@@ -601,7 +601,7 @@ Item {
     readonly property alias songFlight: songFlight
     // V2: Veli, the optional mascot (Ajustes · mascotEnabled), above everything; nothing runs while off.
     Loader {
-        anchors.fill: parent
+        anchors { fill: parent; rightMargin: root.queueInset }     // the queue would cover her
         z: 50
         active: Backend.Settings.mascotEnabled === true
         source: "../components/mascot/Mascot.qml"

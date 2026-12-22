@@ -65,6 +65,25 @@ TestCase {
         tryVerify(() => loader.item === null)
     }
 
+    // The queue is docked over the right side: she hops to its left edge instead of hiding behind it.
+    function test_the_queue_never_covers_her() {
+        const lib = createTemporaryObject(libraryComponent, test)
+        Backend.Settings.mascotEnabled = true
+        const loader = mascotLoader(lib)
+        tryVerify(() => loader.item !== null && loader.item.placed)
+        const m = loader.item, veli = findChild(m, "veli")
+        m.oneShot = ""
+        veli.x = m.maxX
+        lib.queueInset = 340
+        tryVerify(() => m.physical === "" && veli.x + veli.width <= lib.width - 340, 3000)
+        lib.queueInset = 0
+        Theme.reduceMotion = true
+        veli.x = m.maxX
+        lib.queueInset = 340
+        verify(veli.x + veli.width <= lib.width - 340)      // Reducir movimiento: at once
+        lib.queueInset = 0
+    }
+
     function test_settings_toggle_updates_mascot_enabled() {
         const page = createTemporaryObject(settingsComponent, test)
         verify(page)
