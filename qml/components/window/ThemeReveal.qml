@@ -70,6 +70,7 @@ Item {
         fx.cover = 0
         shot.sourceItem = source
         fx.visible = true
+        ticks = 0
         phase = "shoot"
         shot.scheduleUpdate()
         watchdog.restart()
@@ -110,9 +111,12 @@ Item {
         flipped = true
         if (crossfade && crossfade.visible) crossfade.finish()
         Theme.flipping = true
+        const before = Date.now()
         apply()
+        console.log("MARCA cambio de tema", Date.now() - before, "ms")
         Theme.flipping = false
         if (!photoDark) dress()
+        watchdog.restart()                              // the flip itself does not count as waiting
     }
 
     function open() {
@@ -200,12 +204,15 @@ Item {
         function onVisibleChanged() { if (root.crossfade.visible && root.phase !== "hold") root.settle() }
     }
 
-    // Counts frames of the window: the photo is on screen → flip → the new theme has settled → open.
+    // Counts frames of the window: the photo is taken → it is on screen → flip → the new theme has
+    // settled → open. (ShaderEffectSource.scheduledUpdateCompleted never arrives in Qt 6.10.)
     FrameAnimation {
-        running: root.phase === "hold"
+        running: root.phase === "shoot" || root.phase === "hold"
         onTriggered: {
             root.ticks += 1
-            if (root.leaving) {
+            if (root.phase === "shoot") {
+                if (root.ticks > 1) root.hold()
+            } else if (root.leaving) {
                 if (root.ticks > Theme.reveal.settleFrames) root.clear()
             } else if (!root.flipped) {
                 if (root.ticks > 1) { root.flip(); root.ticks = 0 }
@@ -224,7 +231,6 @@ Item {
         live: false
         hideSource: false
         recursive: true                                  // the effect below hangs from `source` too
-        onScheduledUpdateCompleted: root.hold()
     }
 
     ShaderEffect {
@@ -269,6 +275,7 @@ Item {
         onFinished: root.arrived()
     }
     readonly property alias clock: run_
+    readonly property alias swelling: swell
 
     // The sun or the moon comes up in the button as the liquid uncovers it.
     RotationAnimator {
