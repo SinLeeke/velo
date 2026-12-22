@@ -199,6 +199,15 @@ TestCase {
             Theme.performanceMode = performanceBefore
         }
     }
+    // At 1100 px the field measures 225: the list must still show whole titles.
+    function test_narrow_field_drops_a_readable_list() {
+        box.x = 200
+        box.width = 225
+        typeAndWait()
+        compare(popup.width, Theme.searchBox.popupMinWidth)
+        const left = popup.contentItem.mapToItem(null, 0, 0).x - popup.leftPadding
+        verify(Math.abs(left + popup.width / 2 - (box.x + box.width / 2)) <= 1, "centred under the field")
+    }
     function test_resize_with_popup_open() {
         typeAndWait()
         const win = box.Window.window
@@ -208,9 +217,10 @@ TestCase {
             win.height = 170
             box.width = 230
             wait(0)
-            compare(popup.width, box.width)
+            // Narrower than a readable list: it takes the window, never past its edges.
+            compare(popup.width, win.width - 2 * popup.margins)
             const corner = popup.contentItem.mapToItem(null, 0, 0)
-            verify(Math.abs(corner.x - popup.leftPadding - box.x) <= 1)
+            verify(Math.abs(corner.x - popup.leftPadding - popup.margins) <= 1)
             verify(corner.y >= box.y + box.height)
             verify(corner.y + popup.availableHeight <= win.height)
             const list = findChild(popup.contentItem, "searchSuggestionList")

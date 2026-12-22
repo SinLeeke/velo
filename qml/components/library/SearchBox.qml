@@ -299,8 +299,10 @@ Item {
     }
     Popup {
         id: suggestions
-        width: Math.max(0, Math.min(box.width, (box.Window.window ? box.Window.window.width : box.width) - 2 * margins))
-        x: 0
+        // Never narrower than a readable row, whatever the field measures; centred under it.
+        width: Math.max(0, Math.min(Math.max(box.width, Theme.searchBox.popupMinWidth),
+                                    (box.Window.window ? box.Window.window.width : box.width) - 2 * margins))
+        x: Math.round((box.width - width) / 2)
         y: box.height + Theme.space.xs
         margins: Theme.searchBox.popupMargin
         padding: Theme.space.xs
