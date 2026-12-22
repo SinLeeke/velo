@@ -187,11 +187,19 @@ FocusScope {
             border.width: entry.visualFocus ? Theme.stroke.focus : (entry.rail ? 0 : Theme.stroke.hairline)
             border.color: entry.visualFocus ? Theme.focusRing : Theme.hairline
             // Chips mark their own selection; the rail has one sliding plate (railIndicator).
+            PillFrame {
+                anchors.fill: parent
+                visible: !entry.rail
+                selected: entry.selected
+                hot: entry.hovered
+            }
             Rectangle {
                 anchors.fill: parent
                 radius: parent.radius
-                color: Theme.selection
-                opacity: entry.selected && !entry.rail ? 1 : 0
+                visible: entry.visualFocus && !entry.rail
+                color: Theme.library.clearPaint
+                border.width: Theme.stroke.focus
+                border.color: Theme.focusRing
             }
         }
         contentItem: Item {
@@ -215,7 +223,8 @@ FocusScope {
                     font.family: Theme.family
                     font.pixelSize: entry.rail ? Theme.type.micro : Theme.type.caption
                     font.weight: entry.selected ? Theme.type.semibold : Theme.type.medium
-                    color: entry.selected ? Theme.text : Theme.textSecondary
+                    color: entry.rail ? (entry.selected ? Theme.text : Theme.textSecondary)
+                        : entry.selected ? Theme.blendInk : Theme.text
                 }
             }
         }
@@ -589,21 +598,16 @@ FocusScope {
         Behavior on scale {
             ScaleAnimator { duration: pill.pressed ? Theme.motion.instant : Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
         }
-        background: Rectangle {
-            radius: height / 2
-            color: pill.hovered && pill.enabled ? Theme.surface3 : Theme.surface2
-            border.width: pill.visualFocus ? Theme.stroke.focus : Theme.stroke.hairline
-            border.color: pill.visualFocus ? Theme.focusRing : Theme.hairline
+        background: PillFrame {
+            selected: pill.selected
+            hot: pill.hovered && pill.enabled
             Rectangle {
                 anchors.fill: parent
-                radius: parent.radius
-                color: Theme.selection
-                border.width: Theme.stroke.hairline
-                border.color: Theme.blendText
-                opacity: pill.selected ? 1 : 0
-                Behavior on opacity {
-                    OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-                }
+                radius: height / 2
+                visible: pill.visualFocus
+                color: Theme.library.clearPaint
+                border.width: Theme.stroke.focus
+                border.color: Theme.focusRing
             }
         }
         contentItem: Text {
@@ -614,7 +618,7 @@ FocusScope {
             font.family: Theme.family
             font.pixelSize: Theme.type.caption
             font.weight: pill.selected ? Theme.type.semibold : Theme.type.medium
-            color: pill.selected ? Theme.blendText : Theme.textSecondary
+            color: pill.selected ? Theme.blendInk : Theme.text
         }
     }
 
@@ -795,7 +799,7 @@ FocusScope {
                     text: qsTr("Ajustes")
                     font.pixelSize: Theme.type.display
                     font.weight: Theme.type.bold
-                    font.letterSpacing: Theme.type.tracking(font.pixelSize)
+                    font.letterSpacing: Theme.type.tracking(Theme.type.display)
                     Accessible.role: Accessible.Heading
                 }
                 VTextField {

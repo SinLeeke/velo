@@ -430,6 +430,7 @@ Item {
                     width: Math.min(Theme.p5a.emptyWidth, content.width)
                     centered: false
                     mood: "sleep"
+                    mascotPose: "listen"
                     title: qsTr("Inicio está en silencio")
                     message: qsTr("Escucha algo o guarda una playlist y tus estantes aparecerán aquí.")
                     actionText: qsTr("Volver a cargar")

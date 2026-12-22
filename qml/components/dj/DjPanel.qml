@@ -299,9 +299,8 @@ T.Popup {
         d2.opacity = Theme.djPanel.dotRest
     }
 
-    // A voice as a radio chip: the chosen one is filled with the accent (accentInk on accent keeps
-    // the measured contrast), the others sit on surface1 with a >= 3:1 edge. State changes are
-    // instant; only the press settles (scale, instant in / fast out).
+    // A voice as a radio chip (PillFrame, like every other choice): the chosen one is filled with
+    // the two blending colours. Only the press settles (scale, instant in / fast out).
     component VoiceChip: T.AbstractButton {
         id: chip
         property string voiceId
@@ -318,21 +317,30 @@ T.Popup {
         Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
-        onClicked: Backend.Settings.djVoice = voiceId
+        onClicked: {
+            Backend.Settings.djVoice = voiceId
+            if (voiceId !== "auto") Backend.Actions.previewDjVoice()   // hear who that is
+        }
         scale: down && Theme.motion.scale > 0 ? Theme.feel.pressScale : 1
         Behavior on scale {
             ScaleAnimator { duration: Math.max(1, chip.down ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
         }
-        background: Rectangle {
-            radius: height / 2
-            color: chip.selected ? Theme.accentFill : chip.hovered ? Theme.surface3 : Theme.surface1
-            border.width: chip.visualFocus ? Theme.stroke.focus : chip.selected ? 0 : Theme.stroke.hairline
-            border.color: chip.visualFocus ? Theme.focusRing : Theme.controlBorder
+        background: PillFrame {
+            selected: chip.selected
+            hot: chip.hovered
+            Rectangle {
+                anchors.fill: parent
+                radius: height / 2
+                visible: chip.visualFocus
+                color: Theme.library.clearPaint
+                border.width: Theme.stroke.focus
+                border.color: Theme.focusRing
+            }
         }
         contentItem: LibraryLabel {
             id: chipLabel
             text: chip.text
-            color: chip.selected ? Theme.accentFillInk : Theme.text
+            color: chip.selected ? Theme.blendInk : Theme.text
             font.pixelSize: Theme.type.caption
             font.weight: chip.selected ? Theme.type.semibold : Font.Normal
             horizontalAlignment: Text.AlignHCenter

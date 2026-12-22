@@ -16,6 +16,8 @@ QtObject {
             contributors: [{name: qsTr("Artista de ejemplo"), role: "main_artist"}]}))
     }
     function startDjOn(deviceId) {}
+    property int djVoicePreviews: 0
+    function previewDjVoice() { ++djVoicePreviews }
     // E5b: DJ Livi in Velo. Starts a session (Livi opens with a line) / jumps to the next block.
     function startDj() {
         if (!Player.djAvailable) return

@@ -77,6 +77,7 @@ TestCase {
         verify(voice.activeFocus)
         keyClick(Qt.Key_Return)
         compare(Backend.Settings.djVoice, "35")
+        compare(Backend.Actions.djVoicePreviews, 1, "the chosen voice introduces itself")
         compare(findChild(panel.contentItem, "djPanelVoice").text, "Fabi")
         compare(card.subtitle, "Fabi")
         keyClick(Qt.Key_Tab)

@@ -443,8 +443,8 @@ Item {
                         objectName: "sidebarChip_" + modelData.kind
                         // Podcasts only when the library could read them (showsStatus).
                         visible: modelData.kind !== "show" || Backend.Library.showsStatus !== "unavailable"
-                        leftPadding: Theme.space.md
-                        rightPadding: Theme.space.md
+                        leftPadding: Theme.px(10)       // the three main kinds fit the default sidebar whole
+                        rightPadding: leftPadding
                         text: modelData.label
                         selected: Backend.Library.sidebarFilter === modelData.kind
                         Accessible.name: qsTr("Mostrar solo %1").arg(modelData.label)
