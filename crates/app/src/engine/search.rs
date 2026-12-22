@@ -7,7 +7,10 @@ use std::{
 
 use serde_json::{Value, json};
 use tokio::{sync::watch, task::AbortHandle};
-use velo_domain::{CoverArtService, MusicProvider, SearchResults, VeloError};
+use velo_domain::{
+    Album, Artist, CoverArtService, MusicProvider, Playlist, SearchItem, SearchResults, Track,
+    VeloError,
+};
 use velo_player::LoadTarget;
 
 use super::{
@@ -24,7 +27,9 @@ pub const SEARCH_ROLES: &str = "kind,objectId,uri,title,subtitle,imageUrl,artist
 pub const MODELS: usize = 7;
 pub const PAGE: u32 = 10;
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
-const SUGGESTIONS: usize = 8;
+/// Filas del desplegable: textos completados arriba y luego entidades.
+const COMPLETIONS: usize = 3;
+const SUGGESTIONS: usize = 6;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SearchView {
@@ -87,126 +92,118 @@ fn hit(
     }
 }
 
-/// Orden intercalado por rango de Spotify, conservando el orden dentro de cada tipo.
-fn hits(results: &SearchResults) -> Vec<Hit> {
-    let mut groups: [Vec<Hit>; 4] = Default::default();
-    groups[0] = results
-        .tracks
-        .items
-        .iter()
-        .map(|t| {
-            let mut h = hit(
-                "track",
-                t.id.as_deref().unwrap_or_default(),
-                &t.uri,
-                &t.title,
-                t.artist_line(),
-                image_of(&t.images),
-            );
-            h.row["artistId"] = json!(
-                t.artists
-                    .first()
-                    .and_then(|a| a.id.as_deref())
-                    .unwrap_or_default()
-            );
-            h.row["albumId"] = json!(t.album_id.as_deref().unwrap_or_default());
-            h.row["album"] = json!(t.album);
-            h.row["durationMs"] = json!(t.duration_ms);
-            h
-        })
-        .collect();
-    groups[1] = results
-        .artists
-        .items
-        .iter()
-        .map(|a| {
-            let mut h = hit(
-                "artist",
-                &a.id,
-                &a.uri,
-                &a.name,
-                String::new(),
-                image_of(&a.images),
-            );
-            h.row["artistId"] = json!(a.id);
-            h
-        })
-        .collect();
-    groups[2] = results
-        .playlists
-        .items
-        .iter()
-        .map(|p| {
-            hit(
-                "playlist",
-                &p.id,
-                &p.uri,
-                &p.name,
-                p.owner.clone(),
-                image_of(&p.images),
-            )
-        })
-        .collect();
-    groups[3] = results
-        .albums
-        .items
-        .iter()
-        .map(|a| {
-            let mut h = hit(
-                "album",
-                &a.id,
-                &a.uri,
-                &a.name,
-                a.artists
-                    .iter()
-                    .map(|x| x.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", "),
-                image_of(&a.images),
-            );
-            h.row["albumId"] = json!(a.id);
-            h.row["year"] = json!(super::rows::release_year(&a.release_date));
-            h
-        })
-        .collect();
-    let mut out = Vec::new();
-    for i in 0..groups.iter().map(Vec::len).max().unwrap_or(0) {
-        for group in &groups {
-            if let Some(h) = group.get(i) {
-                out.push(h.clone());
-            }
-        }
-    }
-    out
+fn track_hit(t: &Track) -> Hit {
+    let mut h = hit(
+        "track",
+        t.id.as_deref().unwrap_or_default(),
+        &t.uri,
+        &t.title,
+        t.artist_line(),
+        image_of(&t.images),
+    );
+    h.row["artistId"] = json!(
+        t.artists
+            .first()
+            .and_then(|a| a.id.as_deref())
+            .unwrap_or_default()
+    );
+    h.row["albumId"] = json!(t.album_id.as_deref().unwrap_or_default());
+    h.row["album"] = json!(t.album);
+    h.row["durationMs"] = json!(t.duration_ms);
+    h
+}
+fn artist_hit(a: &Artist) -> Hit {
+    let mut h = hit(
+        "artist",
+        &a.id,
+        &a.uri,
+        &a.name,
+        String::new(),
+        image_of(&a.images),
+    );
+    h.row["artistId"] = json!(a.id);
+    h
+}
+fn playlist_hit(p: &Playlist) -> Hit {
+    hit(
+        "playlist",
+        &p.id,
+        &p.uri,
+        &p.name,
+        p.owner.clone(),
+        image_of(&p.images),
+    )
+}
+fn album_hit(a: &Album) -> Hit {
+    let mut h = hit(
+        "album",
+        &a.id,
+        &a.uri,
+        &a.name,
+        a.artists
+            .iter()
+            .map(|x| x.name.as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
+        image_of(&a.images),
+    );
+    h.row["albumId"] = json!(a.id);
+    h.row["year"] = json!(super::rows::release_year(&a.release_date));
+    h
 }
 
-/// Web API no ofrece «mejor resultado». Coincidencia exacta > prefijo > resto;
-/// empate: artista, canción, álbum, playlist; luego el orden del servidor.
-pub fn best_index(query: &str, rows: &[Value]) -> Option<usize> {
-    let q = query.trim().to_lowercase();
-    if q.is_empty() {
-        return None;
+/// Listas por tipo en el orden del servidor: canciones, artistas, playlists, álbumes.
+fn lists(results: &SearchResults) -> [Vec<Hit>; 4] {
+    [
+        results.tracks.items.iter().map(track_hit).collect(),
+        results.artists.items.iter().map(artist_hit).collect(),
+        results.playlists.items.iter().map(playlist_hit).collect(),
+        results.albums.items.iter().map(album_hit).collect(),
+    ]
+}
+
+/// Lo comparable de una fila; el dueño de una playlist no es su artista.
+fn doc(row: &Value) -> rank::Doc<'_> {
+    let text = |key: &str| row[key].as_str().unwrap_or_default();
+    rank::Doc {
+        uri: text("uri"),
+        title: text("title"),
+        artists: match text("kind") {
+            "track" | "album" => text("subtitle"),
+            _ => "",
+        },
     }
-    rows.iter()
-        .enumerate()
-        .min_by_key(|(_, r)| {
-            let title = r["title"].as_str().unwrap_or_default().to_lowercase();
-            let score = if title == q {
-                0
-            } else if title.starts_with(&q) {
-                1
-            } else {
-                2
-            };
-            let priority = match r["kind"].as_str() {
-                Some("artist") => 0,
-                Some("track") => 1,
-                Some("album") => 2,
-                _ => 3,
-            };
-            (score, priority)
-        })
-        .map(|(i, _)| i)
+}
+
+/// Todas las filas de una respuesta en el orden de «Todo» (ver [`rank::order`]).
+fn ranked(query: &str, results: &SearchResults) -> Vec<Hit> {
+    let [tracks, artists, playlists, albums] = lists(results);
+    // A igual puntuación y sin `top`: por puesto en su lista; artista, canción, álbum, playlist.
+    let groups = [artists, tracks, albums, playlists];
+    let mut all = Vec::new();
+    for i in 0..groups.iter().map(Vec::len).max().unwrap_or(0) {
+        all.extend(groups.iter().filter_map(|group| group.get(i).cloned()));
+    }
+    all.extend(results.top_only.iter().map(|item| match item {
+        SearchItem::Track(t) => track_hit(t),
+        SearchItem::Artist(a) => artist_hit(a),
+        SearchItem::Album(a) => album_hit(a),
+        SearchItem::Playlist(p) => playlist_hit(p),
+    }));
+    let docs: Vec<_> = all.iter().map(|h| doc(&h.row)).collect();
+    rank::order(query, &docs, &results.top)
+        .into_iter()
+        .map(|i| all[i].clone())
+        .collect()
+}
+
+/// Pestañas por tipo: orden del servidor, salvo la guarda de [`rank::guard`].
+fn guard_list<T>(query: &str, items: &mut [T], to_hit: fn(&T) -> Hit) {
+    let hits: Vec<Hit> = items.iter().map(to_hit).collect();
+    let docs: Vec<_> = hits.iter().map(|h| doc(&h.row)).collect();
+    if let Some(i) = rank::guard(query, &docs) {
+        items[..=i].rotate_right(1);
+    }
 }
 
 pub fn valid_type(kind: &str) -> bool {
@@ -300,6 +297,8 @@ struct Inner {
     suggest: Slot,
     full: Slot,
     results: SearchResults,
+    /// Filas de «Todo», ya ordenadas; al paginar solo se añade al final.
+    all: Vec<Hit>,
     next_offset: u32,
     more: [bool; 4], // track, artist, playlist, album
     follows: HashMap<String, Follow>,
@@ -346,6 +345,7 @@ impl SearchCtl {
         state.suggest.cancel();
         state.full.cancel();
         state.results = SearchResults::default();
+        state.all.clear();
         state.follows.clear();
         state.account_generation = state.account_generation.wrapping_add(1);
         self.view.send_replace(SearchView::default());
@@ -364,6 +364,7 @@ impl SearchCtl {
         state.suggest.cancel();
         state.full.cancel();
         state.results = SearchResults::default();
+        state.all.clear();
         state.more = [false; 4];
         state.next_offset = 0;
         self.view.send_replace(SearchView::default());
@@ -397,11 +398,17 @@ impl SearchCtl {
         let task = self.env.rt.spawn(async move {
             tokio::time::sleep(DEBOUNCE).await;
             let result = match this.api() {
-                Some(api) => api.search(&query, 0, PAGE).await,
+                Some(api) => api.search_suggestions(&query).await,
                 None => Err(VeloError::NotAuthenticated),
             };
-            let mut items = result.as_ref().map(hits).unwrap_or_default();
-            items.truncate(SUGGESTIONS);
+            let mut items = Vec::new();
+            if let Ok(found) = &result {
+                items.extend(found.queries.iter().take(COMPLETIONS).map(|text| {
+                    let uri = format!("spotify:search:{text}");
+                    hit("query", "", &uri, text, String::new(), None)
+                }));
+                items.extend(ranked(&query, &found.results).into_iter().take(SUGGESTIONS));
+            }
             {
                 let state = this.inner.lock().unwrap_or_else(|e| e.into_inner());
                 if state.suggest.generation != ticket {
@@ -428,6 +435,7 @@ impl SearchCtl {
         let mut state = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let ticket = state.full.cancel();
         state.results = SearchResults::default();
+        state.all.clear();
         state.next_offset = 0;
         state.more = [false; 4];
         self.view.send_modify(|v| {
@@ -458,7 +466,7 @@ impl SearchCtl {
                     return;
                 }
                 match result {
-                    Ok(page) => {
+                    Ok(mut page) => {
                         state.more = [
                             page.tracks.has_more(),
                             page.artists.has_more(),
@@ -466,27 +474,44 @@ impl SearchCtl {
                             page.albums.has_more(),
                         ];
                         state.next_offset = offset + PAGE;
-                        state.results.tracks.items.extend(page.tracks.items);
-                        state.results.artists.items.extend(page.artists.items);
-                        state.results.playlists.items.extend(page.playlists.items);
-                        state.results.albums.items.extend(page.albums.items);
-                        let mut items = hits(&state.results);
+                        // El orden de relevancia y la guarda valen para la primera página; las
+                        // siguientes se añaden detrás sin mover lo ya mostrado.
+                        if offset > 0 {
+                            page.top.clear();
+                            page.top_only.clear();
+                        }
+                        let fresh = ranked(&query, &page);
+                        if offset == 0 {
+                            guard_list(&query, &mut page.tracks.items, track_hit);
+                            guard_list(&query, &mut page.artists.items, artist_hit);
+                            guard_list(&query, &mut page.playlists.items, playlist_hit);
+                            guard_list(&query, &mut page.albums.items, album_hit);
+                            state.results = page;
+                        } else {
+                            state.results.tracks.items.extend(page.tracks.items);
+                            state.results.artists.items.extend(page.artists.items);
+                            state.results.playlists.items.extend(page.playlists.items);
+                            state.results.albums.items.extend(page.albums.items);
+                        }
+                        for h in fresh {
+                            if !state.all.iter().any(|old| old.row["uri"] == h.row["uri"]) {
+                                state.all.push(h);
+                            }
+                        }
+                        let mut lists = lists(&state.results);
                         this.view.send_modify(|v| {
                             // Mantener miniaturas ya obtenidas al paginar; solo descargar las nuevas.
-                            let images: HashMap<_, _> = v.models[2..6]
+                            let images: HashMap<String, String> = v.models[1..]
                                 .iter()
                                 .flatten()
+                                .chain(state.all.iter().map(|h| &h.row))
                                 .filter_map(|r| {
                                     let uri = r["uri"].as_str()?;
                                     let url = r["imageUrl"].as_str()?;
-                                    if url.is_empty() {
-                                        None
-                                    } else {
-                                        Some((uri.to_string(), url.to_string()))
-                                    }
+                                    (!url.is_empty()).then(|| (uri.to_string(), url.to_string()))
                                 })
                                 .collect();
-                            for h in &mut items {
+                            for h in lists.iter_mut().flatten().chain(state.all.iter_mut()) {
                                 if let Some(url) = h.row["uri"].as_str().and_then(|u| images.get(u))
                                 {
                                     h.row["imageUrl"] = json!(url);
@@ -498,18 +523,22 @@ impl SearchCtl {
                             for rows in &mut v.models[2..6] {
                                 rows.clear();
                             }
-                            for h in &items {
+                            for h in lists.iter().flatten() {
                                 if let Some(i) = h.row["kind"].as_str().and_then(type_model) {
                                     v.models[i].push(h.row.clone());
                                 }
                             }
-                            let rows: Vec<_> = items.iter().map(|h| h.row.clone()).collect();
-                            v.models[6] = best_index(&v.query, &rows)
-                                .map(|i| vec![rows[i].clone()])
-                                .unwrap_or_default();
+                            v.models[6] = state.all.iter().take(1).map(|h| h.row.clone()).collect();
                             rebuild_filtered(v, &state);
                             update_follow_rows(v, &state.follows);
                         });
+                        // Lo que solo vino en `top` no está en las listas: también lleva portada.
+                        let mut items: Vec<Hit> = lists.into_iter().flatten().collect();
+                        for h in &state.all {
+                            if !items.iter().any(|item| item.row["uri"] == h.row["uri"]) {
+                                items.push(h.clone());
+                            }
+                        }
                         items
                     }
                     Err(e) => {
@@ -546,6 +575,7 @@ impl SearchCtl {
             this.view.send_modify(|v| {
                 if v.kind == kind {
                     rebuild_filtered(v, &state);
+                    update_follow_rows(v, &state.follows);
                 }
             });
         });
@@ -599,7 +629,7 @@ impl SearchCtl {
                         return;
                     }
                 };
-                let state = this.inner.lock().unwrap_or_else(|e| e.into_inner());
+                let mut state = this.inner.lock().unwrap_or_else(|e| e.into_inner());
                 if (if suggest {
                     state.suggest.generation
                 } else {
@@ -607,6 +637,13 @@ impl SearchCtl {
                 }) != ticket
                 {
                     return;
+                }
+                if !suggest {
+                    for h in &mut state.all {
+                        if h.row["uri"] == uri {
+                            h.row["imageUrl"] = json!(file_url(&path));
+                        }
+                    }
                 }
                 this.view.send_modify(|v| {
                     let models = if suggest {
@@ -770,15 +807,7 @@ fn rebuild_filtered(v: &mut SearchView, state: &Inner) {
     if let Some(model) = type_model(&v.kind) {
         v.models[1] = v.models[model].clone();
     } else {
-        let mut rows = Vec::new();
-        for i in 0..v.models[2..6].iter().map(Vec::len).max().unwrap_or(0) {
-            for group in &v.models[2..6] {
-                if let Some(row) = group.get(i) {
-                    rows.push(row.clone());
-                }
-            }
-        }
-        v.models[1] = rows;
+        v.models[1] = state.all.iter().map(|h| h.row.clone()).collect();
     }
     v.has_more = has_more(state, &v.kind);
 }
@@ -809,6 +838,319 @@ fn update_follow_rows(v: &mut SearchView, follows: &HashMap<String, Follow>) {
         v.artist_followed = f.known.unwrap_or(false);
         v.artist_followed_known = f.known.is_some();
         v.artist_follow_busy = f.busy;
+    }
+}
+
+/// Orden de los resultados de búsqueda: puro, sin red ni estado.
+pub mod rank {
+    use std::cmp::Reverse;
+
+    use super::super::tracklist::fold;
+
+    /// Lo que se compara de un resultado. `artists` vale menos que `title`.
+    #[derive(Debug, Clone, Copy)]
+    pub struct Doc<'a> {
+        pub uri: &'a str,
+        pub title: &'a str,
+        pub artists: &'a str,
+    }
+
+    /// Palabras sin mayúsculas, tildes ni signos («Guns N' Roses» → guns, n, roses).
+    fn words(text: &str) -> Vec<String> {
+        fold(text)
+            .replace(['\'', '’'], "")
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_string)
+            .collect()
+    }
+
+    struct Text {
+        /// Palabras, parejas vecinas pegadas («macmiller») y todo junto («acdc»).
+        parts: Vec<String>,
+        squashed: String,
+    }
+
+    fn text(value: &str) -> Text {
+        let mut parts = words(value);
+        let squashed = parts.concat();
+        let pairs: Vec<String> = parts.windows(2).map(|pair| pair.concat()).collect();
+        if parts.len() > 2 {
+            parts.push(squashed.clone());
+        }
+        parts.extend(pairs);
+        Text { parts, squashed }
+    }
+
+    /// Distancia de edición; trasponer dos letras vecinas cuenta como un error.
+    fn distance(a: &str, b: &str) -> usize {
+        let a: Vec<char> = a.chars().collect();
+        let b: Vec<char> = b.chars().collect();
+        let mut table = vec![vec![0; b.len() + 1]; a.len() + 1];
+        for (i, row) in table.iter_mut().enumerate() {
+            row[0] = i;
+        }
+        for (j, cell) in table[0].iter_mut().enumerate() {
+            *cell = j;
+        }
+        for i in 1..=a.len() {
+            for j in 1..=b.len() {
+                let change = usize::from(a[i - 1] != b[j - 1]);
+                let mut best = (table[i - 1][j] + 1)
+                    .min(table[i][j - 1] + 1)
+                    .min(table[i - 1][j - 1] + change);
+                if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                    best = best.min(table[i - 2][j - 2] + 1);
+                }
+                table[i][j] = best;
+            }
+        }
+        table[a.len()][b.len()]
+    }
+
+    /// 4 igual, 3 palabra cortada, 2 errata, 1 cortada y con errata, 0 nada.
+    fn word_score(query: &str, prefix: bool, text: &Text) -> u32 {
+        let len = query.chars().count();
+        // Errores tolerados según el largo de lo escrito.
+        let slack = match len {
+            0..=3 => 0,
+            4..=7 => 1,
+            _ => 2,
+        };
+        text.parts
+            .iter()
+            .map(|word| {
+                if word == query {
+                    4
+                } else if prefix && word.starts_with(query) {
+                    3
+                } else if slack == 0 {
+                    0
+                } else if distance(query, word) <= slack {
+                    2
+                } else {
+                    let cut: String = word.chars().take(len).collect();
+                    u32::from(distance(query, &cut) <= slack)
+                }
+            })
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// El orden de los campos es el de importancia.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
+    struct Score {
+        /// Palabras buscadas que aparecen en el título o en el artista.
+        matched: usize,
+        /// El título es justo lo buscado.
+        exact: bool,
+        quality: u32,
+    }
+
+    fn score(query: &[String], doc: &Doc) -> Score {
+        let (title, artists) = (text(doc.title), text(doc.artists));
+        let mut score = Score::default();
+        for (i, word) in query.iter().enumerate() {
+            // Una letra suelta solo vale como comienzo si es lo último que se está escribiendo.
+            let prefix = i + 1 == query.len() || word.chars().count() > 1;
+            let best =
+                (word_score(word, prefix, &title) * 2).max(word_score(word, prefix, &artists));
+            score.matched += usize::from(best > 0);
+            score.quality += best;
+        }
+        if !query.is_empty() && query.concat() == title.squashed {
+            score.matched = query.len();
+            score.exact = true;
+        }
+        score
+    }
+
+    /// ¿Comparte alguna palabra, comienzo o errata con lo buscado?
+    pub fn matches(query: &str, doc: &Doc) -> bool {
+        score(&words(query), doc).matched > 0
+    }
+
+    /// Guarda de cordura: el índice que debe pasar al frente cuando el primero no tiene
+    /// nada que ver con lo buscado. El que lo desplaza coincide en al menos la mitad de las
+    /// palabras, para que una suelta no mueva una búsqueda por letra.
+    pub fn guard(query: &str, docs: &[Doc]) -> Option<usize> {
+        let query = words(query);
+        if query.is_empty() || score(&query, docs.first()?).matched > 0 {
+            return None;
+        }
+        docs.iter()
+            .position(|doc| score(&query, doc).matched * 2 >= query.len())
+    }
+
+    /// Índices de `docs` en el orden final. Manda `top` (URIs por relevancia del servidor); el
+    /// resto va detrás por puntuación local, y los empates conservan el orden recibido.
+    pub fn order(query: &str, docs: &[Doc], top: &[String]) -> Vec<usize> {
+        let mut order = Vec::with_capacity(docs.len());
+        for uri in top {
+            if let Some(i) = docs.iter().position(|doc| doc.uri == uri) {
+                if !order.contains(&i) {
+                    order.push(i);
+                }
+            }
+        }
+        let words = words(query);
+        let mut rest: Vec<usize> = (0..docs.len()).filter(|i| !order.contains(i)).collect();
+        rest.sort_by_cached_key(|&i| Reverse(score(&words, &docs[i])));
+        order.extend(rest);
+        let sorted: Vec<Doc> = order.iter().map(|&i| docs[i]).collect();
+        if let Some(i) = guard(query, &sorted) {
+            order[..=i].rotate_right(1);
+        }
+        order
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn doc<'a>(title: &'a str, artists: &'a str) -> Doc<'a> {
+            Doc {
+                uri: title,
+                title,
+                artists,
+            }
+        }
+        /// Títulos en el orden final.
+        fn titles<'a>(query: &str, docs: &[Doc<'a>], top: &[&str]) -> Vec<&'a str> {
+            let top: Vec<String> = top.iter().map(|s| s.to_string()).collect();
+            order(query, docs, &top)
+                .into_iter()
+                .map(|i| docs[i].title)
+                .collect()
+        }
+
+        #[test]
+        fn mac_never_brings_an_unrelated_artist_first() {
+            let docs = [
+                doc("Gustavo Cerati", ""),
+                doc("Mac Miller", ""),
+                doc("Mac DeMarco", ""),
+                doc("Fleetwood Mac", ""),
+            ];
+            // Sin top (Web API): lo que no coincide queda al final; empates, orden del servidor.
+            assert_eq!(
+                titles("Mac", &docs, &[]),
+                [
+                    "Mac Miller",
+                    "Mac DeMarco",
+                    "Fleetwood Mac",
+                    "Gustavo Cerati"
+                ]
+            );
+            // Con top: la guarda adelanta al primero que sí coincide y el resto conserva el orden.
+            assert_eq!(
+                titles(
+                    "Mac",
+                    &docs,
+                    &["Gustavo Cerati", "Fleetwood Mac", "Mac Miller"]
+                ),
+                [
+                    "Fleetwood Mac",
+                    "Gustavo Cerati",
+                    "Mac Miller",
+                    "Mac DeMarco"
+                ]
+            );
+        }
+
+        #[test]
+        fn top_order_wins_when_its_first_entry_matches_even_by_artist() {
+            let docs = [
+                doc("Mac", "Otro"),
+                doc("Self Care", "Mac Miller"),
+                doc("Mac Miller", ""),
+            ];
+            assert_eq!(
+                titles("mac", &docs, &["Self Care", "Mac Miller"]),
+                ["Self Care", "Mac Miller", "Mac"]
+            );
+        }
+
+        #[test]
+        fn accents_cut_words_typos_and_word_order() {
+            let docs = [
+                doc("Ruido", ""),
+                doc("Beyoncé", ""),
+                doc("Fleetwood Mac", ""),
+                doc("Metallica", ""),
+                doc("Swimming", "Mac Miller"),
+                doc("Guns N' Roses", ""),
+                doc("AC/DC", ""),
+            ];
+            for (query, expected) in [
+                ("beyonce", "Beyoncé"),
+                ("BEYONCÉ!", "Beyoncé"),
+                ("fleetw", "Fleetwood Mac"),
+                ("metalica", "Metallica"),
+                ("metlalica", "Metallica"),
+                ("mac fleetwood", "Fleetwood Mac"),
+                ("miller swimming", "Swimming"),
+                ("guns n roses", "Guns N' Roses"),
+                ("acdc", "AC/DC"),
+            ] {
+                assert_eq!(titles(query, &docs, &[])[0], expected, "{query}");
+                assert_eq!(titles(query, &docs, &["Ruido"])[0], expected, "top {query}");
+            }
+        }
+
+        #[test]
+        fn title_weighs_more_than_artist_and_exact_title_wins() {
+            let docs = [
+                doc("Dreams", "Queen Tribute"),
+                doc("Queens of the Stone Age", ""),
+                doc("Queen", ""),
+            ];
+            assert_eq!(
+                titles("queen", &docs, &[]),
+                ["Queen", "Queens of the Stone Age", "Dreams"]
+            );
+            // Dos palabras buscadas pesan más que una.
+            let docs = [doc("Mac", ""), doc("Mac Miller", "")];
+            assert_eq!(titles("mac miller", &docs, &[])[0], "Mac Miller");
+            assert_eq!(titles("macmiler", &docs, &[])[0], "Mac Miller");
+        }
+
+        #[test]
+        fn a_query_that_matches_nothing_keeps_the_server_order() {
+            let docs = [
+                doc("Bohemian Rhapsody", "Queen"),
+                doc("Lágrimas", ""),
+                doc("Max", ""),
+            ];
+            for query in ["is this the real life", "mac", "zzz", "", "  ¿? "] {
+                let same = ["Bohemian Rhapsody", "Lágrimas", "Max"];
+                assert_eq!(titles(query, &docs, &[]), same, "{query}");
+                assert_eq!(
+                    titles(query, &docs, &["Bohemian Rhapsody"]),
+                    same,
+                    "{query}"
+                );
+                assert_eq!(guard(query, &docs), None, "{query}");
+            }
+        }
+
+        #[test]
+        fn a_stray_word_does_not_displace_the_top_result_of_a_lyric_search() {
+            let docs = [doc("Bohemian Rhapsody", "Queen"), doc("Real Love", "")];
+            assert_eq!(
+                titles("is this the real life", &docs, &["Bohemian Rhapsody"])[0],
+                "Bohemian Rhapsody"
+            );
+        }
+
+        #[test]
+        fn top_entries_that_are_unknown_or_repeated_are_ignored() {
+            let docs = [doc("Uno", ""), doc("Dos", "")];
+            assert_eq!(
+                titles("zzz", &docs, &["spotify:show:x", "Dos", "Dos"]),
+                ["Dos", "Uno"]
+            );
+        }
     }
 }
 
@@ -973,7 +1315,7 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(750)).await;
             let v = ctl.view.borrow();
             assert_eq!(v.suggestion_query, "nuevo");
-            assert_eq!(v.models[0][1]["title"], "Nuevo");
+            assert_eq!(v.models[0][0]["title"], "Nuevo");
         });
     }
 
@@ -1074,13 +1416,9 @@ mod tests {
     }
 
     #[test]
-    fn best_result_and_thumbnail_changes_preserve_identity() {
-        let mut rows = vec![
-            json!({"kind":"track","uri":"t","title":"Mac","subtitle":"x","imageUrl":"","following":false,"followingKnown":false,"followingBusy":false}),
-            json!({"kind":"artist","uri":"a","title":"Mac","subtitle":"","imageUrl":"","following":false,"followingKnown":false,"followingBusy":false}),
-        ];
-        assert_eq!(best_index(" mac ", &rows), Some(1));
-        assert_eq!(best_index("", &rows), None);
+    fn thumbnail_changes_preserve_identity() {
+        let mut rows =
+            vec![json!({"kind":"track","uri":"t","title":"Mac","subtitle":"x","imageUrl":""})];
         let old = rows.clone();
         rows[0]["imageUrl"] = json!("file:///cover.png");
         assert!(matches!(
@@ -1091,6 +1429,73 @@ mod tests {
                 ..
             }]
         ));
+    }
+
+    fn named(id: &str, name: &str) -> Artist {
+        Artist {
+            id: id.into(),
+            uri: format!("spotify:artist:{id}"),
+            name: name.into(),
+            images: vec![],
+            genres: vec![],
+            followers: None,
+        }
+    }
+
+    #[test]
+    fn search_ranking_mixes_top_only_entries_without_repeating_them() {
+        let mut results = SearchResults::default();
+        results.artists.items = vec![named("c", "Gustavo Cerati"), named("m", "Mac Miller")];
+        results.top_only = vec![SearchItem::Artist(named("d", "Mac DeMarco"))];
+        results.top = ["c", "d", "m"]
+            .map(|id| format!("spotify:artist:{id}"))
+            .into();
+        let titles: Vec<_> = ranked("mac", &results)
+            .iter()
+            .map(|h| h.row["title"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(titles, ["Mac DeMarco", "Gustavo Cerati", "Mac Miller"]);
+    }
+
+    #[test]
+    fn search_mac_never_leads_with_an_unrelated_artist_and_paging_only_appends() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let (_dir, server, ctl) = fixture_ctl(&rt).await;
+            let artist = |id: &str, name: &str| json!({"id":id,"uri":format!("spotify:artist:{id}"),"name":name,"images":[]});
+            let mut first = fixture();
+            first["artists"] = json!({"offset":0,"limit":10,"total":21,
+                "items":[artist("c", "Gustavo Cerati"), artist("m", "Mac Miller")]});
+            first["tracks"]["items"] = json!([]);
+            let mut second = first.clone();
+            second["artists"] = json!({"offset":10,"limit":10,"total":21,"items":[artist("e", "Mac")]});
+            for (offset, body) in [("0", first), ("10", second)] {
+                Mock::given(path("/search"))
+                    .and(query_param("offset", offset))
+                    .respond_with(ResponseTemplate::new(200).set_body_json(body))
+                    .mount(&server)
+                    .await;
+            }
+            let titles = |model: usize| -> Vec<String> {
+                ctl.view.borrow().models[model]
+                    .iter()
+                    .map(|r| r["title"].as_str().unwrap().to_string())
+                    .collect()
+            };
+            ctl.suggest("mac".into());
+            idle(&ctl, true).await;
+            assert_eq!(titles(0), ["Mac Miller", "Gustavo Cerati"]);
+            ctl.submit("mac".into());
+            idle(&ctl, false).await;
+            assert_eq!(titles(6), ["Mac Miller"]);
+            assert_eq!(titles(3), ["Mac Miller", "Gustavo Cerati"]);
+            assert_eq!(titles(1), ["Mac Miller", "Gustavo Cerati"]);
+            ctl.more();
+            idle(&ctl, false).await;
+            assert_eq!(titles(6), ["Mac Miller"]);
+            assert_eq!(titles(3), ["Mac Miller", "Gustavo Cerati", "Mac"]);
+            assert_eq!(titles(1), ["Mac Miller", "Gustavo Cerati", "Mac"]);
+        });
     }
 
     #[test]

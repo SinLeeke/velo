@@ -116,8 +116,12 @@ QtObject {
     }
     property int suggestionDelay: 0
     property Timer suggestionTimer: Timer { interval: suggestionDelay; onTriggered: finishSuggestions() }
+    // Completed texts Spotify would offer above the entities (rows of kind "query").
+    property var suggestionTexts: []
     function finishSuggestions() {
         searchSuggestions.clear()
+        for (const text of suggestionTexts)
+            searchSuggestions.append({ kind: "query", objectId: "", uri: "spotify:search:" + text, title: text, subtitle: "", imageUrl: "", artistId: "", albumId: "", album: "", year: 0, durationMs: 0, following: false, followingKnown: false, followingBusy: false })
         for (const row of mockSearchRows()) searchSuggestions.append(row)
         searchSuggesting = false
     }

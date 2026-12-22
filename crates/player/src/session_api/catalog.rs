@@ -5,7 +5,8 @@ use librespot_core::Session;
 use serde_json::{Value, json};
 use std::future::Future;
 use velo_domain::{
-    Album, Artist, Page, Playlist, PublicProfile, Result, SearchResults, Track, VeloError,
+    Album, Artist, Page, Playlist, PublicProfile, Result, SearchResults, SearchSuggestions, Track,
+    VeloError,
 };
 
 #[path = "parse.rs"]
@@ -14,6 +15,10 @@ mod parse;
 const SEARCH: (&str, &str) = (
     "searchDesktop",
     "eef7cc54888d91bdd6802623477873caa3948ae173a0c34fd86827b267e94c03",
+);
+const SUGGESTIONS: (&str, &str) = (
+    "searchSuggestions",
+    "f244254b94c0e824d458ac216e0f8406a73f2f69a9ff52831a2f78fa774ff6ce",
 );
 const ALBUM: (&str, &str) = (
     "getAlbum",
@@ -49,6 +54,23 @@ fn search_variables(query: &str, offset: u32, limit: u32) -> Value {
         "includeLocalConcertsField": false, "includeAuthors": false})
 }
 
+fn suggestion_variables(query: &str) -> Value {
+    json!({"query": query, "limit": 10, "numberOfTopResults": 10, "offset": 0,
+        "includeAuthors": false})
+}
+
+/// Textos completados y entidades de Spotify para lo que se lleva escrito.
+pub async fn suggest(session: &Session, query: &str) -> Result<SearchSuggestions> {
+    let data = super::pathfinder::query(
+        session,
+        SUGGESTIONS.0,
+        &suggestion_variables(query),
+        SUGGESTIONS.1,
+    )
+    .await?;
+    parse::parse_suggestions(&data)
+}
+
 fn album_variables(id: &str, offset: u32, limit: u32) -> Result<Value> {
     Ok(json!({"uri": uri(id, "album")?, "locale": "", "offset": offset, "limit": limit}))
 }
@@ -81,6 +103,7 @@ pub async fn search(
             playlists: window(Page::default(), offset, limit),
             albums: window(Page::default(), offset, limit),
             artists: window(Page::default(), offset, limit),
+            ..Default::default()
         });
     }
     let data = super::pathfinder::query(
@@ -96,6 +119,7 @@ pub async fn search(
         playlists: window(results.playlists, offset, limit),
         albums: window(results.albums, offset, limit),
         artists: window(results.artists, offset, limit),
+        ..results
     })
 }
 
@@ -505,6 +529,11 @@ mod tests {
                 .unwrap();
         for (file, operation, vars) in [
             ("search.json", SEARCH, search_variables("queen", 0, 10)),
+            (
+                "search_suggestions.json",
+                SUGGESTIONS,
+                suggestion_variables("quee"),
+            ),
             (
                 "album.json",
                 ALBUM,

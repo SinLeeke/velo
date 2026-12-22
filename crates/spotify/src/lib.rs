@@ -1005,6 +1005,7 @@ impl MusicProvider for SpotifyProvider {
                 playlists: empty(offset, limit),
                 albums: empty(offset, limit),
                 artists: empty(offset, limit),
+                ..Default::default()
             });
         }
         let mut params = pagination(offset, limit);
@@ -1018,6 +1019,7 @@ impl MusicProvider for SpotifyProvider {
             playlists: models::page(&value["playlists"], models::playlist),
             albums: models::page(&value["albums"], models::album),
             artists: models::page(&value["artists"], models::artist),
+            ..Default::default()
         })
     }
 }

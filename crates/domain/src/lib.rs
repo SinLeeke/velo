@@ -227,6 +227,38 @@ pub struct SearchResults {
     pub playlists: Page<Playlist>,
     pub albums: Page<Album>,
     pub artists: Page<Artist>,
+    /// URIs en el orden de relevancia de Spotify; vacío si el proveedor no lo da (Web API).
+    pub top: Vec<String>,
+    /// Elementos de `top` que no vienen en ninguna de las listas por tipo.
+    pub top_only: Vec<SearchItem>,
+}
+
+/// Un resultado suelto de la búsqueda, de cualquier tipo.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SearchItem {
+    Track(Track),
+    Artist(Artist),
+    Album(Album),
+    Playlist(Playlist),
+}
+
+impl SearchItem {
+    pub fn uri(&self) -> &str {
+        match self {
+            Self::Track(t) => &t.uri,
+            Self::Artist(a) => &a.uri,
+            Self::Album(a) => &a.uri,
+            Self::Playlist(p) => &p.uri,
+        }
+    }
+}
+
+/// Lo que se ofrece mientras se escribe.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SearchSuggestions {
+    /// Textos completados («quee» → «queen»).
+    pub queries: Vec<String>,
+    pub results: SearchResults,
 }
 
 impl<T> Default for Page<T> {
@@ -312,6 +344,14 @@ pub trait MusicProvider: Send + Sync {
     async fn remove_from_playlist(&self, playlist_id: &str, uris: &[String]) -> Result<()>;
     /// Spotify Development Mode caps `limit` at 10.
     async fn search(&self, query: &str, offset: u32, limit: u32) -> Result<SearchResults>;
+    /// Sugerencias mientras se escribe. Por defecto (Web API, dobles de test): la búsqueda
+    /// normal, sin textos completados.
+    async fn search_suggestions(&self, query: &str) -> Result<SearchSuggestions> {
+        Ok(SearchSuggestions {
+            queries: Vec::new(),
+            results: self.search(query, 0, 10).await?,
+        })
+    }
 
     // profile pages (U4). Additive: providers without profiles keep the defaults.
     /// `user_id == "me"`: the signed-in account (`GET /me`); else `GET /users/{id}`.

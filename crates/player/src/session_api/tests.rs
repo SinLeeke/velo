@@ -149,6 +149,40 @@ async fn without_a_session_reads_fall_back_to_the_web_api_and_429_is_reported() 
     }
 }
 
+#[tokio::test]
+async fn suggestions_without_the_session_query_use_the_plain_search() {
+    use wiremock::{Mock, MockServer, ResponseTemplate, matchers::*};
+    struct Fixed;
+    #[async_trait]
+    impl TokenSource for Fixed {
+        async fn token(&self, _: Option<&str>) -> Result<(String, Duration)> {
+            Ok(("t".into(), Duration::from_secs(3600)))
+        }
+    }
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/search"))
+        .and(query_param("q", "mac"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "artists": {"items": [{"id": "a", "uri": "spotify:artist:a", "name": "Mac Miller",
+                "images": []}], "total": 1, "offset": 0, "limit": 10}
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let config = SpotifyConfig {
+        client_id: String::new(),
+        api_base: server.uri(),
+        accounts_base: server.uri(),
+        redirect_port: 0,
+    };
+    let web = Arc::new(SpotifyProvider::with_token_source(config, Arc::new(Fixed)));
+    let api = SessionApi::with_web(Arc::new(NoSession), web);
+    let found = api.search_suggestions("mac").await.unwrap();
+    assert!(found.queries.is_empty() && found.results.top.is_empty());
+    assert_eq!(found.results.artists.items[0].name, "Mac Miller");
+}
+
 struct ConnectFixture(std::sync::Mutex<Option<Vec<Device>>>);
 #[async_trait]
 impl SessionSource for ConnectFixture {
