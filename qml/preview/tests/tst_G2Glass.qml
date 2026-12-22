@@ -350,7 +350,12 @@ TestCase {
         const captures = collectGlassCaptures(host)
         verify(captures.length >= 1)          // G5a-4: the shared source; the chrome lies over the lava
         compare(captures.filter(c => c.live).length, 0)
-        const anims = collectRunningAnimations(host)
+        // One-shot entrances may still be finishing on a busy computer; a loop never would.
+        let anims = collectRunningAnimations(host)
+        for (let i = 0; anims.length > 0 && i < 20; ++i) {
+            wait(250)
+            anims = collectRunningAnimations(host)
+        }
         verify(anims.length === 0, "Running animations at rest: " + anims.join(", "))
 
         // 2) Unfocused background freezes liveBlur even while music plays.

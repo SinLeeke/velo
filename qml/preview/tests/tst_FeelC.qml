@@ -82,18 +82,22 @@ TestCase {
         Backend.Player.contextTitle = ""
         compare(header.text, Backend.Player.album)
     }
-    function test_play_disc_glyph_swap_final_state() {
+    function test_play_disc_glyph_becomes_the_other_one() {
         const disc = make(discComponent)
-        const playG = findChild(disc, "playGlyph")
-        const pauseG = findChild(disc, "pauseGlyph")
-        Theme.reduceMotion = true
+        const glyph = findChild(disc, "playDiscGlyph")
+        Theme.reduceMotion = false
         disc.playing = false
-        tryCompare(playG, "opacity", 1)
-        compare(pauseG.visible, false)
+        tryCompare(glyph, "morphing", false)
+        compare(glyph.t, 0)
         disc.playing = true
-        tryCompare(pauseG, "opacity", 1)
-        tryCompare(playG, "opacity", 0)
-        compare(playG.visible, false)
+        verify(glyph.morphing, "the triangle turns into the bars")
+        disc.playing = false                 // a change of mind halfway comes back
+        tryCompare(glyph, "morphing", false)
+        compare(glyph.t, 0)
+        Theme.reduceMotion = true
+        disc.playing = true
+        verify(!glyph.morphing, "Reducir movimiento: the icon just changes")
+        compare(glyph.t, 1)
     }
     function test_play_disc_halo_off_when_paused_or_performance() {
         const disc = make(discComponent)

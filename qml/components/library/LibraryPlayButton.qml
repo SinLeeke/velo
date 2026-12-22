@@ -5,12 +5,14 @@ import QtQuick.Controls.impl
 import "../../theme"
 import "../skeleton"
 import "../glass"
+import "../motion"
 
 // Round accent play/pause disc of the library player bar.
 // Disabled: neutral disc, no hover, whole control at Theme.library.disabledOpacity.
 // Keyboard focus (visualFocus only): ring inset by Theme.stroke.focus in
 // Theme.library.focusOnAccent, so accent surrounds it on both sides (>= 3:1 in both modes).
 // `text` is the accessible name and must be a qsTr() string.
+// Play and pause become each other (PlayPauseGlyph).
 // F1: `size` "sm" (player bar, default, as it was) | "md" | "lg" (big play of page headers),
 // Theme.button.play; `busy` swaps the glyph for three dots and ignores presses.
 T.AbstractButton {
@@ -94,10 +96,10 @@ T.AbstractButton {
         }
     }
     contentItem: Item {
-        IconImage {
+        PlayPauseGlyph {
             anchors.centerIn: parent
             source: control.iconSource
-            sourceSize: Qt.size(control.iconSize, control.iconSize)
+            size: control.iconSize
             color: control.dimmed ? Theme.textSecondary : Theme.accentFillInk
             opacity: control.busy ? 0 : 1
         }

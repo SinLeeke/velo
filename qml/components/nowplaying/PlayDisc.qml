@@ -1,9 +1,9 @@
 import QtQuick
 import QtQuick.Effects
 import QtQuick.Templates as T
-import QtQuick.Controls.impl
 import "../../theme"
 import "../glass"
+import "../motion"
 
 // Play/pause on a clean round disc in the cover's standout colour (Theme.trio.pop) with a soft RectangularShadow and, only while
 // music plays, a faint halo ring that breathes around it. The user asked for a plain circle or a
@@ -13,7 +13,7 @@ import "../glass"
 //  - press: the whole control settles to pressScale in `instant` (<= 90 ms), back in `fast`;
 //  - hover (mouse only): lifts to hoverLift;
 //  - play: the face pops (1 -> 1.1 -> 1) when playback starts;
-//  - play <-> pause: the two glyphs swap by crossfade + scale from toolMarkFrom (`fast`, easeOut).
+//  - play <-> pause: the triangle splits into the two bars and back (PlayPauseGlyph).
 T.AbstractButton {
     id: control
 
@@ -130,34 +130,12 @@ T.AbstractButton {
     }
 
     contentItem: Item {
-        // Two stacked glyphs swap by crossfade + scale (opacity and transform only).
-        component Glyph: IconImage {
-            id: glyph
-            property bool shown
+        PlayPauseGlyph {
+            objectName: "playDiscGlyph"
             anchors.centerIn: parent
-            sourceSize: Qt.size(Theme.icon.play, Theme.icon.play)
+            source: control.playing ? Qt.resolvedUrl("../../icons/pause_fill.svg") : Qt.resolvedUrl("../../icons/play_arrow_fill.svg")
+            size: Theme.icon.play
             color: Theme.trio.ink
-            opacity: shown ? 1 : 0
-            scale: shown ? 1 : Theme.feel.toolMarkFrom
-            visible: opacity > 0
-            Behavior on opacity {
-                enabled: control.animatable
-                OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-            }
-            Behavior on scale {
-                enabled: control.animatable
-                ScaleAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-            }
-        }
-        Glyph {
-            objectName: "playGlyph"
-            shown: !control.playing
-            source: Qt.resolvedUrl("../../icons/play_arrow_fill.svg")
-        }
-        Glyph {
-            objectName: "pauseGlyph"
-            shown: control.playing
-            source: Qt.resolvedUrl("../../icons/pause_fill.svg")
         }
     }
 }
