@@ -378,7 +378,8 @@ FocusScope {
             color: "transparent"
             border.width: Theme.stroke.hairline
             border.color: Theme.cover.ink
-            opacity: Theme.v7.sleeveEdge
+            // It goes with the rim: a loose sleeve has no straight edge to finish.
+            opacity: Theme.v7.sleeveEdge * (1 - cover.looseness)
             Accessible.ignored: true
         }
     }
@@ -555,6 +556,9 @@ FocusScope {
                 circular: root.circular
                 frame: root.coverReactive && !root.circular
                 aura: root.coverReactive
+                // No shard over the lyrics nor the title.
+                auraSideRoom: root.rightColumnShown ? rightStage.x - leftArea.width / 2 : leftArea.width / 2
+                auraBelowRoom: (height - artSize) / 2 + Theme.space.lg
                 tiltEnabled: !root.morphing
                 reactive: !root.morphing && !root.idle
                 ringReveal: root.enterStep(Theme.motion.npWinRing, Theme.motion.npEase)

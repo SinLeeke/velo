@@ -603,10 +603,6 @@ QtObject {
         // Square cover with its reactive frame (v0.9.2): the art's side vs the slot (the slot is
         // ringSlotRatio × the cover size, as in circular mode).
         readonly property real squareArtRatio: 0.88
-        // Aura (CoverAura): how far the light goes past the sleeve, a share of the art's side
-        // capped so it dies before the title below.
-        readonly property real auraReach: 0.26
-        readonly property int auraReachMax: theme.px(76)
         // Extras of the left column (quality line, «Siguiente» pill) show only while the cover
         // keeps this share of the size it wants: the album comes first.
         readonly property real extrasCoverShare: 0.88
@@ -1386,8 +1382,16 @@ QtObject {
         property real kick: 0          // 0..1 how far a register jumps above its own running average: the beat
         property real energy: 0        // 0..1 where `bass` is heading
         property real flow: 0          // turns; grows with the music, drifts the aura's pattern
-        // Age (0..1, 1 = gone) of the last three beats, for the rings that leave the sleeve.
+        property real flowSpeed: 0     // turns per second
+        // Age (0..1, 1 = gone) of the last three beats (the album's matter: each one bursts and is reabsorbed).
         property vector4d waves: Qt.vector4d(1, 1, 1, 1)
+        // Where on the album's outline each of those beats strikes, in turns from the top. The
+        // golden ratio spreads them: each one lands far from the last and the whole rim gets its share.
+        property vector4d spots: Qt.vector4d(0, 0, 0, 0)
+        property real _spot: 0.09
+        property real swell: 0         // 0..1 slow tide of the energy (seconds, not beats)
+        // Bass, voice and treble, each with its own soft envelope, and how loud it all is (0..1).
+        property vector4d tones: Qt.vector4d(0, 0, 0, 0)
 
         // The pulse listens to three registers (30-160 Hz, to 1.5 kHz, above), each measured
         // against its own recent crest. It used to be the lowest four bands against a fixed 0..1:
@@ -1431,17 +1435,20 @@ QtObject {
             bass = 0; kick = 0; energy = 0
             _crest = [0, 0, 0]; _mean = [0, 0, 0]; _top = 0; _sinceBeat = 1
             waves = Qt.vector4d(1, 1, 1, 1)
+            swell = 0; tones = Qt.vector4d(0, 0, 0, 0)
         }
-        function approach(value, target, dt, tau) {
+        function approach(value, target, dt, tau, near) {
             const delta = (value - target) * Math.exp(-dt / tau)
-            return Math.abs(delta) < 0.001 ? target : target + delta
+            return Math.abs(delta) < (near || 0.001) ? target : target + delta
         }
+        signal stepped()               // after each step, with every value of the frame in place
         readonly property FrameAnimation clock: FrameAnimation {
             running: v6.live && !v6._settled
             onTriggered: v6.step(Math.min(0.1, frameTime))
         }
         function step(dt) {
             let target = 0, onset = 0, moving = false
+            const tone = [tones.x, tones.y, tones.z]
             for (let g = 0; g < 3; ++g) {
                 const r = raw[g]
                 _crest[g] = approach(_crest[g], r, dt, r > _crest[g] ? crestAttack : crestRelease)
@@ -1452,33 +1459,53 @@ QtObject {
                 _mean[g] = approach(before, n, dt, averageTau)
                 moving = moving || _mean[g] !== n
                 onset = Math.max(onset, weights[g] * Math.min(1, Math.max(0, n - before) * kickGain))
+                const heardTone = n * heard
+                tone[g] = approach(tone[g], heardTone, dt, heardTone > tone[g] ? toneAttack : toneRelease, 0.004)
+                moving = moving || tone[g] !== heardTone
             }
             _top = approach(_top, raw[3], dt, raw[3] > _top ? crestAttack : crestRelease)
             energy = target * heard
             bass = approach(bass, energy, dt, energy > bass ? attackTau : releaseTau)
+            const loud = Math.min(1, raw[3] / loudAt) * heard
+            tones = Qt.vector4d(tone[0], tone[1], tone[2], approach(tones.w, loud, dt, loud > tones.w ? swellAttack : swellRelease, 0.02))
+            const tide = energy * tones.w
+            swell = approach(swell, tide, dt, tide > swell ? swellAttack : swellRelease, 0.02)
+            moving = moving || swell !== tide || tones.w !== loud
             onset *= heard
             kick = Math.max(onset, approach(kick, 0, dt, kickTau))
-            flow = (flow + dt * (flowRest + flowPush * bass)) % 1000
+            flowSpeed = flowRest + flowPush * bass
+            flow = (flow + dt * flowSpeed) % 1000
             _sinceBeat += dt
             let w = [waves.x, waves.y, waves.z].map(a => Math.min(1, a + dt / waveLife))
             if (onset > beatAt && _sinceBeat > beatGap) {
                 _sinceBeat = 0
-                w[w.indexOf(Math.max(w[0], w[1], w[2]))] = 0
+                const slot = w.indexOf(Math.max(w[0], w[1], w[2]))
+                const at = [spots.x, spots.y, spots.z]
+                _spot = (_spot + 0.381966) % 1
+                at[slot] = _spot
+                w[slot] = 0
+                spots = Qt.vector4d(at[0], at[1], at[2], 0)
             }
             waves = Qt.vector4d(w[0], w[1], w[2], 1)
             _settled = !moving && kick === 0 && bass === energy && w[0] + w[1] + w[2] >= 3
+            stepped()
         }
         // Envelope (seconds).
         readonly property real attackTau: 0.035
         readonly property real releaseTau: 0.22
         readonly property real averageTau: 0.6
         readonly property real kickTau: 0.14
+        readonly property real toneAttack: 0.08
+        readonly property real toneRelease: 0.40
+        readonly property real swellAttack: 0.45
+        readonly property real swellRelease: 1.0
+        readonly property real loudAt: 0.62        // peak band level that counts as a full, loud song
         readonly property real kickGain: 3.2
         readonly property real crestAttack: 0.05
         readonly property real crestRelease: 5
         readonly property real crestFloor: 0.18
         readonly property real contrast: 1.7       // opens the distance between the bed and the hit
-        readonly property real beatAt: 0.42        // onset that sends a ring out ...
+        readonly property real beatAt: 0.42        // onset that counts as a beat ...
         readonly property real beatGap: 0.17       // ... at most this often
         readonly property real waveLife: 0.95
         readonly property real flowRest: 0.012     // turns per second
@@ -1514,6 +1541,28 @@ QtObject {
         // Now Playing with Glass: the cover veil washed over the frosted plate (keeps the
         // cover's hue; it only moves the plate toward the veil Rust measured the ink against).
         readonly property real npGlassVeil: 0.55
+    }
+
+    // The album made of matter (nowplaying/CoverAura, CoverSleeve; shaders/matter.glsl): the cover
+    // is thousands of shards that leave its rim with the music and always come home.
+    readonly property QtObject aura: QtObject {
+        readonly property real shard: 2.4               // side of a shard, px ...
+        readonly property int gridMin: 48               // ... as cells per side of the art
+        readonly property int gridMax: 112              // two meshes of 112 x 112 fragments 
+        readonly property int meshMax: 16383            // fragments in one GridMesh: 65535 vertices, four each
+        readonly property int dust: 4000                // specks of mica around them
+        readonly property real reach: 0.42              // how far matter travels, share of the art's side ...
+        readonly property int reachMax: theme.px(150)   // ... and at most this
+        readonly property real fadeEnd: 1.18            // x reach: nothing is left past it (matter.vert, fading)
+        readonly property int below: theme.px(27)       // room it takes under the sleeve, at most (less if the title is nearer)
+        // The band at the bottom, in the same matter: a dune (wave) or stacks of slabs (bars).
+        readonly property real duneStep: 3.2            // px between fragments along the dune
+        readonly property int duneRows: 46              // from the far ridge to the near slope
+        readonly property real stackStep: 9             // px between stacks
+        readonly property real slabStep: 3.6            // px between slabs of a stack
+        readonly property int stackRows: 2              // stacks behind stacks
+        readonly property int wakeMs: 700               // shards let go when the music starts ...
+        readonly property int settleMs: 950             // ... and come home when it stops
     }
 
     // G3

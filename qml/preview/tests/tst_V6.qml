@@ -123,4 +123,68 @@ TestCase {
         keyClick(Qt.Key_Escape)
         tryCompare(popup, "opened", false)
     }
+
+    // The album made of matter: a stage with a cover, following `bands`.
+    function matterStage(bands) {
+        Backend.Player.coverUrl = Qt.resolvedUrl("../../mock/assets/cover_teal.png")
+        Backend.Visualizer.enabled = true
+        Backend.Visualizer.bands = Array(48).fill(0)
+        Backend.Visualizer.running = true
+        const stage = createTemporaryObject(stageComponent, tests)
+        tryVerify(() => stage.coverArt.hasArt)
+        Backend.Visualizer.bands = bands
+        return stage
+    }
+
+    function test_matter_hears_every_register_data() {
+        return [{ tag: "bass", from: 0, to: 12, tone: "x" }, { tag: "voice", from: 12, to: 30, tone: "y" },
+                { tag: "treble", from: 30, to: 48, tone: "z" }]
+    }
+    function test_matter_hears_every_register(d) {
+        const stage = matterStage(Array.from({ length: 48 }, (_, i) => i >= d.from && i < d.to ? 0.7 : 0))
+        const matter = findChild(stage, "npCoverMatter")
+        tryCompare(matter, "wake", 1)
+        tryVerify(() => matter.pulse.x > 0.2, 3000, "the rim lets go")
+        verify(Math.min(matter.waves.x, matter.waves.y, matter.waves.z) < 1, "the entrance strikes the rim")
+        for (const tone of ["x", "y", "z"])
+            compare(matter.tones[tone] > 0.3, tone === d.tone, tone)
+        verify(findChild(stage, "npCoverAura").visible)
+    }
+
+    function test_matter_rests_whole_data() {
+        return [{ tag: "paused", owner: Backend.Player, prop: "isPlaying", off: false },
+                { tag: "hidden", owner: Theme, prop: "windowVisible", off: false },
+                { tag: "reduceMotion", owner: Theme, prop: "reduceMotion", off: true },
+                { tag: "performance", owner: Theme, prop: "performanceMode", off: true }]
+    }
+    function test_matter_rests_whole(d) {
+        const stage = matterStage(Array(48).fill(0.7))
+        const matter = findChild(stage, "npCoverMatter")
+        tryCompare(matter, "wake", 1)
+        tryVerify(() => matter.pulse.x > 0.2)
+        d.owner[d.prop] = d.off
+        if (d.tag === "paused")
+            verify(matter.pulse.x > 0.2, "what is in the air comes home from where it was")
+        tryCompare(matter, "wake", 0)
+        verify(stage.coverArt.hasArt)
+        const aura = findChild(stage, "npCoverAura")      // gone altogether in Modo rendimiento
+        verify(!aura || !aura.visible, "nothing in the air")
+        verify(!Theme.v6.clock.running)
+        const flow = matter.flow
+        Backend.Visualizer.bands = Array(48).fill(0.2)
+        wait(60)
+        compare(matter.flow, flow)
+        compare(matter.wake, 0)
+        d.owner[d.prop] = !d.off
+    }
+
+    function test_matter_leaves_with_the_visualizer() {
+        const stage = matterStage(Array(48).fill(0.7))
+        verify(findChild(stage, "npCoverAura"))
+        Backend.Visualizer.enabled = false
+        tryVerify(() => !findChild(stage, "npCoverAura"))
+        compare(stage.coverArt.looseness, 0)
+        verify(stage.coverArt.hasArt)
+        Backend.Visualizer.enabled = true
+    }
 }
