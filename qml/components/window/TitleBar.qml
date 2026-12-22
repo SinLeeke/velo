@@ -54,8 +54,9 @@ Item {
     TrafficLights {
         id: lights
         visible: bar.controlsStyle === "mac"
-        x: Theme.windowControls.trafficHitSlop
-        y: Theme.windowControls.trafficHitSlop
+        // Inside the library's sidebar sheet, clear of its corner; centred over the rail when folded.
+        x: Theme.frame.lightsX
+        y: Theme.frame.lightsY
     }
 
     WindowButtons {

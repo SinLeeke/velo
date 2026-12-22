@@ -34,17 +34,25 @@ T.AbstractButton {
     // and knob inks crossfade (OpacityAnimator, fast). One shot per click; a second click
     // retargets mid-way. Transform and opacity only.
     background: Item {
-        Rectangle {   // off track
+        ButtonBody {   // off: a groove
+            anchors.fill: parent
+            kind: "well"
+            fillA: Theme.relief.groove
+            fillB: fillA
+            hot: control.live
+        }
+        Rectangle {   // its edge, >= 3:1 so the switch is findable without its knob
             anchors.fill: parent
             radius: height / 2
-            color: control.live ? Theme.surface2 : Theme.surface3
+            color: Theme.library.clearPaint
             border.width: Theme.stroke.hairline
             border.color: Theme.controlBorder
+            opacity: control.checked ? 0 : 1
         }
-        Rectangle {   // on track
+        ButtonBody {   // on: the colour that stands out fills it
             anchors.fill: parent
-            radius: height / 2
-            color: control.live ? Theme.accentFillHover : Theme.accentFill
+            kind: "primary"
+            hot: control.live
             opacity: control.checked ? 1 : 0
             Behavior on opacity {
                 OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
@@ -77,15 +85,16 @@ T.AbstractButton {
             Behavior on x {
                 XAnimator { duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
             }
-            Rectangle {
+            ButtonBody {   // a pearl
                 anchors.fill: parent
-                radius: width / 2
-                color: Theme.textSecondary
+                fillA: Theme.textSecondary
+                fillB: fillA
             }
-            Rectangle {
+            ButtonBody {
                 anchors.fill: parent
-                radius: width / 2
-                color: Theme.dark ? Theme.accentFillInk : Theme.g5.thumbFill
+                fillA: Theme.g5.thumbFill
+                fillB: fillA
+                shade: Theme.relief.pearlShade
                 opacity: control.checked ? 1 : 0
                 Behavior on opacity {
                     OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
@@ -105,7 +114,7 @@ T.AbstractButton {
                 source: Qt.resolvedUrl("../../icons/check.svg")
                 sourceSize: Qt.size(width, width)
                 width: Math.round(parent.width * 0.7); height: width
-                color: Theme.accent
+                color: Theme.dark ? Theme.bg : Theme.accent
                 opacity: control.checked ? 1 : 0
                 scale: control.checked ? 1 : Theme.feel.dotFrom
                 Behavior on opacity {

@@ -7,7 +7,8 @@ import "../../theme"
 // buttons' container, as its sibling or in any ancestor (not inside a Row/Column: they would lay
 // it out); it covers the visible members' rects plus `pad`:
 //   GlassGroup { members: [shuffleBtn, prevBtn] }
-// Draws nothing without Glass (GlassLens rules: static at rest, springs only with motion).
+// Without Glass it is the same capsule in satin (glass/ButtonBody). The light follows the pointer
+// across the whole capsule; a member that is on sits in its own well (IconButton `active`).
 Item {
     id: group
     objectName: "glassGroup"
@@ -33,23 +34,25 @@ Item {
         void (host ? host.width + host.height : 0)
         return isFinite(x0) ? Qt.rect(x0, y0, x1 - x0, y1 - y0) : Qt.rect(0, 0, 0, 0)
     }
-    visible: Theme.g5.glass && shown.length > 0
+    visible: shown.length > 0
     x: area.x - pad
     y: area.y - pad
     width: area.width + 2 * pad
     height: area.height + 2 * pad
-    Rectangle {   // the glass's resting frost (the lens draws its rim and light)
+    ButtonBody {
         anchors.fill: parent
-        radius: height / 2
-        color: Theme.g3.controlFill
-        border.width: Theme.stroke.hairline
-        border.color: Theme.g3.edge
+        hot: group.hot
+        down: false                          // one member sinks, not the whole capsule
+        pointerArea: group.parent
+        lens: lens
     }
     GlassLens {
         id: lens
+        z: -1                          // the bent light lies under the piece
         anchors.fill: parent
         radius: height / 2
         rest: true
+        rimLight: 0
         hot: group.hot
         down: group.down
     }

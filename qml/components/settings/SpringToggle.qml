@@ -10,15 +10,6 @@ import "../glass"
 // hidden window): it jumps. A spring per click, nothing in rest.
 VToggle {
     id: control
-    // G3: light catch on the track with Glass (over VToggle's own fills, under the knob).
-    GlassSheen {
-        parent: control.background
-        anchors.fill: parent
-        rest: "glint"
-        hoverFrost: !control.checked
-        hot: control.hovered && control.enabled
-        down: control.pressed
-    }
     contentItem: Item {
         Item {
             id: knob
@@ -37,15 +28,16 @@ VToggle {
                 enabled: knob.springs
                 NumberAnimation { duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
             }
-            Rectangle {
+            ButtonBody {   // a pearl, as in VToggle
                 anchors.fill: parent
-                radius: height / 2
-                color: Theme.textSecondary
+                fillA: Theme.textSecondary
+                fillB: fillA
             }
-            Rectangle {
+            ButtonBody {
                 anchors.fill: parent
-                radius: height / 2
-                color: Theme.dark ? Theme.accentFillInk : Theme.g5.thumbFill
+                fillA: Theme.g5.thumbFill
+                fillB: fillA
+                shade: Theme.relief.pearlShade
                 opacity: control.checked ? 1 : 0
                 Behavior on opacity {
                     OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
@@ -57,7 +49,7 @@ VToggle {
                 source: Qt.resolvedUrl("../../icons/check.svg")
                 width: Math.round(knob.d * 0.7); height: width
                 sourceSize: Qt.size(width, width)
-                color: Theme.accent
+                color: Theme.dark ? Theme.bg : Theme.accent
                 opacity: control.checked ? 1 : 0
                 scale: control.checked ? 1 : Theme.feel.dotFrom
                 Behavior on opacity {

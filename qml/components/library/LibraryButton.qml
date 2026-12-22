@@ -8,8 +8,8 @@ import "../glass"
 
 // Text button of the library world: sidebar entries (selected = the blend wash), ghost actions,
 // and the primary accent action (Reproducir, Iniciar sesión).
-// F1 variants (`variant`, or `primary: true`): "primary" accent fill · "secondary" a PillFrame
-// (tinted, rimmed, round ends; `iconOnly` folds it to its glyph and the label moves to a tooltip,
+// F1 variants (`variant`, or `primary: true`): "primary" the colour that stands out (one per
+// view) · "secondary" glass / satin, round ends (glass/ButtonBody; `iconOnly` folds it to its glyph and the label moves to a tooltip,
 // for narrow action rows) · "ghost" no fill until hover (default, as before). `size`: "sm" | "md" | "lg"
 // (Theme.button; md is the size it always had). `busy`: the label gives way to three dots and
 // presses are ignored (enabled is bound to !busy unless the consumer binds `enabled` itself).
@@ -23,6 +23,7 @@ T.Button {
     property bool glassLensEnabled: kind !== "ghost"
     property bool primary: false
     property bool selected: false
+    property bool ownSelection: true                 // false: a shared light behind the group marks the choice
     property string variant: "ghost"                  // "primary" | "secondary" | "ghost"
     property string size: "md"                        // "sm" | "md" | "lg"
     property bool busy: false
@@ -76,49 +77,34 @@ T.Button {
     }
     SpringAnimation { id: release; target: control; property: "pressFactor"; to: 1; spring: Theme.button.spring; damping: Theme.button.damping; epsilon: Theme.button.epsilon }
     background: Rectangle {
-        radius: control.pill ? height / 2 : Theme.button.radius[control.size] || Theme.radius.md
-        // G3: with Glass the primary is translucent accent and a secondary rests on frost.
-        color: control.accentFill ? (control.dimmed ? Theme.surface3 : Theme.g3.glass ? Theme.g3.primaryFill : Theme.accentFill)
-             : control.restFill
-        PillFrame {
-            anchors.fill: parent
-            visible: control.pill && (!Theme.g3.glass || control.selected)
-            hot: control.hoverShown
-            selected: control.selected
-        }
+        radius: control.kind !== "ghost" ? height / 2 : Theme.button.radius[control.size] || Theme.radius.md
+        color: control.kind === "ghost" ? control.restFill : Theme.library.clearPaint
         Rectangle {   // selected fill
             anchors.fill: parent
             radius: parent.radius
-            visible: !control.pill
+            visible: control.kind === "ghost"
             color: Theme.selection
-            opacity: control.selected && !control.accentFill ? 1 : 0
+            opacity: control.selected && control.ownSelection && !control.accentFill ? 1 : 0
             Behavior on opacity {
                 OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
             }
         }
-        Rectangle {   // hover / pressed fill (Glass, neutral kinds: GlassSheen frost instead)
-            anchors.fill: parent
-            visible: !control.pill && (control.accentFill || !Theme.g3.glass)
-            radius: parent.radius
-            color: control.accentFill ? Theme.accentFillHover : Theme.surface3
-            opacity: control.hoverShown ? 1 : 0
-            Behavior on opacity {
-                OpacityAnimator { duration: Math.max(1, control.hoverShown ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-            }
-        }
-        GlassSheen {
+        ButtonBody {
             anchors.fill: parent
             radius: parent.radius
-            rest: control.accentFill && !control.dimmed ? "glint" : control.kind === "secondary" ? "frost" : "none"
-            hoverFrost: !control.accentFill
-            hot: control.hoverShown
-            down: control.down
+            kind: control.accentFill ? (control.dimmed ? "secondary" : "primary") : control.pill ? (control.selected ? "chosen" : "secondary") : "ghost"
+            hot: control.live && (control.kind !== "ghost" || !control.selected)
+            down: control.enabled && control.down
+            dimmed: control.dimmed
+            lens: lens
         }
         GlassLens {
             id: lens
+            z: -1                      // the bent light lies under the piece
             anchors.fill: parent
             radius: parent.radius
             rest: true
+            rimLight: 0
             hot: control.hovered && control.enabled
             down: control.down
             pressAt: Qt.point(control.pressX, control.pressY)

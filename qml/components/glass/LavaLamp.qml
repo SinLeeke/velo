@@ -1,22 +1,26 @@
 import QtQuick
 import Velo.Backend as Backend
 import "../../theme"
+import "../../theme/trio.js" as Trio
 
-// G5a-4: the lava lamp (shaders/lava.frag). Big blurred blobs in up to four tones of the playing
-// cover (the preset's two blends without music) drift and melt into one another; the colours crossfade
-// on a song change. While music plays they breathe with it: the visualizer's bass (Theme.v6.bass,
-// already smoothed: quick rise, slow fall) swells and lifts the blobs and pushes them a little.
-//  - Cost: drawn at 1/Theme.g5.lavaScale of its size and scaled up (the low resolution is the
-//    blur); its time is a UniformAnimator (render thread); the pulse is one uniform. No Timer, no
-//    JS of its own per frame.
+// The light behind the app (shaders/lava.frag): the trio's two blending colours (Theme.light: the
+// playing cover's, or the preset's) as big soft lamps that drift, bend and melt into one another
+// and fall to the ground. While music plays they breathe with it: the visualizer's bass
+// (Theme.v6.bass, already smoothed: quick rise, slow fall) swells and brightens them.
+//  - Cost: drawn at 1/Theme.g5.lavaScale of its size (the low resolution is the blur) and scaled
+//    up with a dither (shaders/lavafinish.frag); its time is a UniformAnimator (render thread);
+//    the pulse is one uniform. No Timer, no JS of its own per frame.
 //  - Still (paused where it was) without music, without motion, off screen or in the background.
-//  - Every pixel is held to a luminance bound (`lum`: a ceiling in dark mode, a floor in light),
-//    so the text over it keeps its contrast.
+//  - The luminance bends towards a bound (`lum`: a ceiling in dark mode, a floor in light), so the
+//    text over it keeps its contrast. `pageRect`, if set, is where page text lies: outside it
+//    only glass covers the light, which may then burn up to `openLum`.
 ShaderEffect {
     id: lava
     objectName: "glassLava"
 
     property real lum: Theme.g5.ambientLum
+    property real openLum: lum
+    property rect pageRect: Qt.rect(0, 0, 0, 0)
     property real amount: Theme.g5.lavaAmount
     property real react: Theme.g5.lavaReact          // how much the bass moves it
     property color ground: Theme.bg
@@ -29,34 +33,25 @@ ShaderEffect {
     property real phase: 0
     readonly property real aspect: width / Math.max(1, height)
     readonly property real dark: Theme.dark ? 1 : 0
-    // Up to four tones of the cover (heaviest first), each held to the bound.
-    readonly property var tones: {
-        const src = []
-        if (Backend.Player.hasSession && Backend.Settings.coverBlur)
-            for (const c of Theme.cover.colors.slice(0, 4))
-                src.push(Qt.color(c))
-        if (src.length === 0)
-            src.push(Theme.blendA, Theme.blendB, Theme.blendA, Theme.blendB)
-        while (src.length < 4)
-            src.push(src[src.length % Math.max(1, src.length)])
-        const hueOf = c => c.hslHue >= 0 ? c.hslHue : Theme.blendA.hslHue
-        return src.map(c => Theme.g5.toneAt(hueOf(c), c.hslSaturation, lava.lum))
-    }
-    property color c0: tones[0]
-    property color c1: tones[1]
-    property color c2: tones[2]
-    property color c3: tones[3]
-    readonly property bool blends: visible && Theme.motion.scale > 0
-    Behavior on c0 { enabled: lava.blends; ColorAnimation { duration: Theme.g5.lavaBlend; easing.type: Easing.InOutSine } }
-    Behavior on c1 { enabled: lava.blends; ColorAnimation { duration: Theme.g5.lavaBlend; easing.type: Easing.InOutSine } }
-    Behavior on c2 { enabled: lava.blends; ColorAnimation { duration: Theme.g5.lavaBlend; easing.type: Easing.InOutSine } }
-    Behavior on c3 { enabled: lava.blends; ColorAnimation { duration: Theme.g5.lavaBlend; easing.type: Easing.InOutSine } }
+    readonly property real open: openLum
+    readonly property vector4d page: Qt.vector4d(pageRect.x / Math.max(1, width), pageRect.y / Math.max(1, height),
+                                                 pageRect.width / Math.max(1, width), pageRect.height / Math.max(1, height))
+    // They cross to the next song's with every other colour of the app (Theme).
+    property color c0: Theme.light.a
+    property color c1: Theme.light.b
+
+    readonly property real gold: 0.45 * Trio.warmth(Trio.lch(c0).h) * Math.min(1, Trio.lch(c0).c / 0.05)
 
     visible: width > 0 && height > 0
     layer.enabled: visible
     layer.smooth: true
+    layer.format: ShaderEffectSource.RGBA16F
     layer.textureSize: Qt.size(Math.max(1, Math.ceil(width / Theme.g5.lavaScale)),
                                Math.max(1, Math.ceil(height / Theme.g5.lavaScale)))
+    layer.effect: ShaderEffect {
+        readonly property size texel: Qt.size(Theme.g5.lavaScale / Math.max(1, width), Theme.g5.lavaScale / Math.max(1, height))
+        fragmentShader: Qt.resolvedUrl("shaders/lavafinish.frag.qsb")
+    }
     fragmentShader: Qt.resolvedUrl("shaders/lava.frag.qsb")
 
     // Every motion in the shader is a whole number of turns of `phase`: the loop is seamless.

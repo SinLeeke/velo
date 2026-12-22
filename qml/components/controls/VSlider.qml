@@ -52,8 +52,8 @@ T.Slider {
         readonly property bool clear: Theme.g5.lens && control.pressed
         x: control.leftPadding + control.visualPosition * (control.availableWidth - width)
         y: control.topPadding + control.availableHeight / 2 - height / 2
-        width: Theme.g5.glass ? Theme.g5.thumbWidth : Theme.stroke.progress
-        height: Theme.g5.glass ? Theme.g5.thumbHeight : Theme.control.sliderKnobHeight
+        width: Theme.g5.thumbWidth
+        height: Theme.g5.thumbHeight
         property real heldScale: clear ? Theme.g5.thumbHeldScale : 1
         scale: Theme.g5.glass ? (Theme.g5.lens ? heldScale : 1)
                              : control.pressed ? Theme.feel.knobGrow : 1
@@ -65,13 +65,22 @@ T.Slider {
             enabled: !Theme.g5.glass
             ScaleAnimator { duration: Math.max(1, control.pressed ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
         }
-        Rectangle {
+        Rectangle {   // keyboard focus
             anchors.fill: parent
-            radius: Math.min(width, height) / 2
-            color: !control.enabled ? Theme.textDisabled : Theme.g5.glass ? Theme.g5.thumbFill
-                  : control.hovered || control.pressed ? Theme.accentFillHover : Theme.accentFill
-            border.width: control.visualFocus ? Theme.stroke.focus : Theme.g5.glass ? Theme.stroke.hairline : 0
-            border.color: control.visualFocus || !Theme.g5.glass ? Theme.text : Theme.g5.thumbEdge
+            anchors.margins: -2 * Theme.stroke.focus
+            radius: height / 2
+            visible: control.visualFocus
+            color: Theme.library.clearPaint
+            border.width: Theme.stroke.focus
+            border.color: Theme.focusRing
+        }
+        ButtonBody {   // a pearl in both finishes, as GlassThumb
+            anchors.fill: parent
+            fillA: control.enabled ? Theme.g5.thumbFill : Theme.textDisabled
+            fillB: fillA
+            shade: Theme.relief.pearlShade
+            rim: Theme.g5.thumbEdge
+            hot: control.hovered || control.pressed
             opacity: knob.clear && !control.visualFocus ? 0 : 1
             Behavior on opacity {
                 enabled: Theme.g5.lens

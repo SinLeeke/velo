@@ -35,8 +35,9 @@ Item {
         category: "layout"
         property bool nowPlayingPanel: true
     }
-    readonly property bool sidePanelFits: width - queueInset - Theme.size.sidebarMin - Theme.resize.minPage
-                                          >= Theme.sidePanel.width + Theme.space.gutter
+    readonly property bool sidePanelFits: width - queueInset - Theme.frame.rail - Theme.resize.minPage
+                                          >= Theme.sidePanel.width + 2 * Theme.frame.gutter
+    Binding { target: Theme.frame; property: "window"; value: root.width; when: root.visible && root.width > 0 }
     readonly property bool sidePanelShown: sidePanelWanted && Backend.Player.hasSession && sidePanelFits
                                            && queueInset === 0 && !nowPlayingVisible
     readonly property real sidePanelInset: sidePanelShown ? Theme.sidePanel.width : 0
@@ -55,15 +56,28 @@ Item {
         id: layoutStore
         category: "layout"
         property real sidebarWidth: 0       // at zoom 1; 0 = default
+        property bool sidebarRail: false    // folded by hand (its button, or dragged to the edge)
+    }
+    // The sidebar folds into a rail of covers by hand, or by itself when the page would otherwise
+    // fall under Theme.frame.pageComfort. From the rail, «Biblioteca» opens the whole of it over
+    // the page (`libraryDrawer`), so nothing it does is ever out of reach.
+    readonly property bool railForced: width > 0 && width - rightInset - Theme.size.sidebar - 2 * Theme.frame.gutter < Theme.frame.pageComfort
+    readonly property bool sidebarRail: railForced || (layoutStore.sidebarRail && sidebarDragWidth < 0)
+    property bool libraryDrawer: false
+    onSidebarRailChanged: if (!sidebarRail) libraryDrawer = false
+    function toggleRail() {
+        if (railForced) libraryDrawer = !libraryDrawer
+        else if (libraryDrawer) libraryDrawer = false
+        else layoutStore.sidebarRail = !layoutStore.sidebarRail
     }
     // T8: nor so wide that the top bar's search box (beside Atrás/Adelante) drops under its
     // minimum width (Windows caption buttons at the minimum window width used to squeeze it to
     // a sliver). Depends only on the window width, never on the sidebar itself.
-    readonly property real sidebarStripCap: settingsButton.x - 2 * Theme.searchBox.gap - Theme.searchBox.minWidth
-                                            - navigation.width - Theme.space.gutter
+    readonly property real sidebarStripCap: windowTools.x - 2 * Theme.searchBox.gap - Theme.searchBox.minWidth
+                                            - navigation.width - Theme.frame.gutter
     readonly property real sidebarCeiling: Math.max(Theme.size.sidebarMin,
         Math.min(Theme.size.sidebarMax, width - rightInset - Theme.resize.minPage, sidebarStripCap))
-    readonly property real sidebarWidth: Math.round(Math.max(Theme.size.sidebarMin, Math.min(sidebarCeiling,
+    readonly property real sidebarWidth: sidebarRail ? Theme.frame.rail : Math.round(Math.max(Theme.size.sidebarMin, Math.min(sidebarCeiling,
         sidebarDragWidth > 0 ? sidebarDragWidth
         : layoutStore.sidebarWidth > 0 ? Theme.px(layoutStore.sidebarWidth) : Theme.size.sidebar)))
     readonly property real titleInset: Theme.size.titleBar
@@ -286,6 +300,7 @@ Item {
         playerY: player.y
         playerHeight: player.height
         mica: root.mica
+        pageRect: Qt.rect(pageArea.x, pageArea.y, pageArea.width, pageArea.height)
     }
     readonly property alias glassBackdrop: glassBackdrop
     // Mouse side buttons (XButton1 / XButton2): Atrás / Adelante, like Alt+← / Alt+→. Under
@@ -299,20 +314,37 @@ Item {
         onClicked: mouse => mouse.button === Qt.BackButton ? root.goBack() : root.goForward()
     }
     LibrarySidebar {
+        id: librarySidebar
         objectName: "librarySidebar"
         backdrop: glassBackdrop
-        x: Theme.glass.enabled ? Theme.glass.chromeInset : Theme.space.md
-        y: root.titleInset + Theme.space.sm
-        width: root.sidebarWidth - 2 * x
-        height: player.y - y - (Theme.glass.enabled ? Theme.space.sm : Theme.space.md)
+        // A sheet from the top of the window: the window controls sit in its own first row.
+        x: Theme.frame.margin
+        y: Theme.frame.margin
+        z: root.libraryDrawer ? 30 : 0
+        width: (root.libraryDrawer ? Theme.frame.drawer : root.sidebarWidth) - x
+        height: player.y - y
+        rail: root.sidebarRail && !root.libraryDrawer
+        floating: root.libraryDrawer
+        onRailToggled: root.toggleRail()
         // G4: dragged narrow, the list switches to compact rows on its own.
         narrow: root.sidebarWidth < Theme.size.sidebarCompactBelow
         currentPage: root.pageKind
         currentId: root.itemId
-        onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner)
+        onNavigate: (kind, itemId, owner) => { root.libraryDrawer = false; root.navigate(kind, itemId, owner) }
         onSettingsRequested: root.openSettings("")
-        onSearchRequested: root.focusSearch()
+        onSearchRequested: { root.libraryDrawer = false; root.focusSearch() }
     }
+    // The drawer closes on a click anywhere else, or with Escape.
+    MouseArea {
+        anchors.fill: parent
+        z: 29
+        visible: root.libraryDrawer
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        onPressed: root.libraryDrawer = false
+        onWheel: wheel => wheel.accepted = true
+    }
+    Shortcut { sequence: "Escape"; enabled: root.libraryDrawer && root.visible; onActivated: root.libraryDrawer = false }
     // G4: the sidebar's right edge; double click = default width.
     ResizeHandle {
         objectName: "sidebarResizeHandle"
@@ -320,6 +352,7 @@ Item {
         y: root.titleInset
         height: player.y - y
         z: 1
+        visible: !root.sidebarRail
         growsRight: true
         value: root.sidebarWidth
         minimum: Theme.size.sidebarMin
@@ -328,84 +361,75 @@ Item {
         onCommitted: w => { layoutStore.sidebarWidth = w / Theme.zoomFactor; root.sidebarDragWidth = -1 }
         onResetRequested: { layoutStore.sidebarWidth = 0; root.sidebarDragWidth = -1 }
     }
+    // Atrás | Adelante: one capsule on the page's own left edge, in the title strip (buttons there
+    // stay clickable: Controls).
+    GlassGroup { objectName: "libraryNavGlass"; members: [backButton, forwardButton]; pad: Theme.space.xxs }
     Row {
         id: navigation
-        // Beside the sidebar when the centred search box leaves room; otherwise wholly over the
-        // sidebar's own title strip, never straddling its edge.
-        readonly property real beside: root.sidebarWidth + Theme.space.gutter
-        readonly property real room: searchBox.x - Theme.searchBox.gap - width
-        x: room >= beside ? beside : Math.min(root.sidebarWidth - Theme.space.sm - width, room)
-        // Inside the title strip, like the official app (buttons there stay clickable: Controls).
-        y: Math.round((root.titleInset - height) / 2)
-        spacing: Theme.space.sm
-        IconButton { text: qsTr("Atrás"); iconSource: Qt.resolvedUrl("../icons/arrow_back.svg"); enabled: root.historyIndex > 0; onClicked: root.goBack() }
-        IconButton { text: qsTr("Adelante"); iconSource: Qt.resolvedUrl("../icons/arrow_back.svg"); rotation: 180; enabled: root.historyIndex + 1 < root.history.length; onClicked: root.goForward() }
-    }
-    LibraryLabel {
-        id: crumb
-        objectName: "libraryCrumb"
-        anchors.left: navigation.right
-        anchors.leftMargin: Theme.space.md
-        anchors.verticalCenter: navigation.verticalCenter
-        visible: width >= implicitWidth
-        width: Math.max(0, Math.min(implicitWidth, searchBox.x - Theme.searchBox.gap - x))
-        text: qsTr("Biblioteca")
-        font.pixelSize: Theme.type.caption
-        color: Theme.textSecondary
+        readonly property real beside: root.sidebarWidth + Theme.frame.gutter
+        x: beside
+        y: Math.round((root.titleInset + Theme.frame.margin - height) / 2)
+        IconButton { id: backButton; glassLensEnabled: false; text: qsTr("Atrás"); iconSource: Qt.resolvedUrl("../icons/arrow_back.svg"); enabled: root.historyIndex > 0; onClicked: root.goBack() }
+        IconButton { id: forwardButton; glassLensEnabled: false; text: qsTr("Adelante"); iconSource: Qt.resolvedUrl("../icons/arrow_back.svg"); flipIcon: true; enabled: root.historyIndex + 1 < root.history.length; onClicked: root.goForward() }
     }
     readonly property real searchLeftBare: navigation.x + navigation.width + Theme.searchBox.gap
-    readonly property real searchLeftWithCrumb: crumb.visible ? crumb.x + crumb.width + Theme.searchBox.gap : searchLeftBare
     // T8: the window's sleep-timer indicator (TitleBar) sits just left of Ajustes; Main tells its
     // width here and the box keeps clear of it as of the buttons.
     property real titleTimerWidth: 0
-    readonly property real titleTrailingReserve: width - settingsButton.x + Theme.space.md
-    readonly property real searchRight: settingsButton.x - Theme.searchBox.gap
+    readonly property real titleTrailingReserve: width - windowTools.x + Theme.space.md
+    readonly property real searchRight: windowTools.x - Theme.searchBox.gap
                                         - (titleTimerWidth > 0 ? titleTimerWidth + Theme.space.md : 0)
     SearchBox {
         id: searchBox
         objectName: "librarySearchBox"
         // Reserve the same space on both sides, including the timer while it is visible.
         readonly property real navigationReserve: navigation.beside + navigation.width + Theme.searchBox.gap
-        readonly property real sideReserve: Math.max(Theme.size.sidebarMin, root.width - root.searchRight,
+        readonly property real sideReserve: Math.max(root.width - root.searchRight,
             root.width - 2 * navigationReserve >= Theme.searchBox.minWidth ? navigationReserve : 0)
         width: Math.max(Theme.size.iconButton, Math.min(Theme.searchBox.maxWidth, root.width - 2 * sideReserve))
         height: Theme.searchBox.height
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.round((root.titleInset - height) / 2)
+        y: Math.round((root.titleInset + Theme.frame.margin - height) / 2)
         onSubmitted: query => root.showSearchResults(query)
         onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner)
     }
     readonly property alias searchBox: searchBox
-    IconButton {
-        id: themeButton
+    // Ajustes | tema: one capsule over the right panel's edge. Only the caption buttons push it.
+    GlassGroup { objectName: "libraryToolsGlass"; members: [settingsButton, themeButton]; pad: Theme.space.xxs }
+    Row {
+        id: windowTools
         anchors.right: parent.right
-        // In the title strip, above the docked queue panel: only the caption buttons push it.
-        anchors.rightMargin: Theme.space.gutter + root.chromeTrailing
+        anchors.rightMargin: Theme.frame.margin + Theme.space.xs + root.chromeTrailing
         y: navigation.y
-        text: Theme.dark ? qsTr("Usar tema claro") : qsTr("Usar tema oscuro")
-        iconSource: Theme.dark ? Qt.resolvedUrl("../icons/light_mode.svg") : Qt.resolvedUrl("../icons/dark_mode.svg")
-        // Main.qml photographs the window and crossfades to the new theme (A1).
-        onClicked: Backend.Settings.theme = Theme.dark ? "light" : "dark"
-    }
-    // No hay settings.svg de Material Symbols Rounded en el repo: tune.svg es el más cercano.
-    IconButton {
-        id: settingsButton
-        objectName: "openSettingsButton"
-        anchors.right: themeButton.left; anchors.rightMargin: Theme.space.sm
-        y: navigation.y; text: qsTr("Ajustes")
-        iconSource: Qt.resolvedUrl("../icons/tune.svg")
-        active: root.pageKind === "settings"
-        toggle: true
-        onClicked: root.openSettings("")
+        // No hay settings.svg de Material Symbols Rounded en el repo: tune.svg es el más cercano.
+        IconButton {
+            id: settingsButton
+            objectName: "openSettingsButton"
+            glassLensEnabled: false
+            text: qsTr("Ajustes")
+            iconSource: Qt.resolvedUrl("../icons/tune.svg")
+            active: root.pageKind === "settings"
+            activeInk: Theme.accent
+            toggle: true
+            onClicked: root.openSettings("")
+        }
+        IconButton {
+            id: themeButton
+            glassLensEnabled: false
+            text: Theme.dark ? qsTr("Usar tema claro") : qsTr("Usar tema oscuro")
+            iconSource: Theme.dark ? Qt.resolvedUrl("../icons/light_mode.svg") : Qt.resolvedUrl("../icons/dark_mode.svg")
+            // Main.qml photographs the window and crossfades to the new theme (A1).
+            onClicked: Backend.Settings.theme = Theme.dark ? "light" : "dark"
+        }
     }
     Loader {
         id: audioNotice
         objectName: "audioSetupNotice"
         active: root.noticeOn
         visible: active
-        x: root.sidebarWidth + Theme.space.gutter
+        x: root.sidebarWidth + Theme.frame.gutter
         y: root.titleInset + Theme.space.sm
-        width: Math.max(0, root.width - x - Theme.space.gutter - root.rightInset)
+        width: Math.max(0, root.width - x - Theme.frame.gutter - root.rightInset)
         height: item ? item.implicitHeight : 0
         sourceComponent: AudioSetupNotice { width: audioNotice.width }
     }
@@ -445,13 +469,13 @@ Item {
     Item {
         id: pageArea
         anchors.left: parent.left
-        anchors.leftMargin: root.sidebarWidth + Theme.space.gutter
+        anchors.leftMargin: root.sidebarWidth + Theme.frame.gutter
         anchors.right: parent.right
-        anchors.rightMargin: Theme.space.gutter + root.rightInset
+        anchors.rightMargin: Theme.frame.gutter + root.rightInset
         anchors.top: parent.top
         anchors.topMargin: root.titleInset + Theme.space.sm + (root.noticeOn ? audioNotice.height + Theme.space.xl : 0)
         anchors.bottom: player.top
-        anchors.bottomMargin: Theme.space.xl
+        anchors.bottomMargin: Theme.frame.margin
         clip: pageLoader.moving
         PageTransition {
             id: pageLoader
@@ -569,8 +593,8 @@ Item {
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.bottom: player.top
-        anchors.topMargin: Theme.size.titleBar + Theme.queue.inset
-        anchors.bottomMargin: Theme.queue.inset
+        anchors.topMargin: Theme.size.titleBar + Theme.frame.margin
+        anchors.bottomMargin: 0
         width: Theme.sidePanel.width
         onQueueRequested: root.queueRequested()
     }

@@ -10,7 +10,7 @@ LibraryButton {
     id: control
     property string kind: "default"
     primary: kind === "accent"
-    restFill: Theme.surface2
+    variant: "secondary"
     ink: !enabled ? Theme.textSecondary : primary ? Theme.accentFillInk
          : kind === "danger" ? Theme.danger : Theme.text
     glassLensEnabled: true

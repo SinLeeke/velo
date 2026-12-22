@@ -45,13 +45,14 @@ Item {
         yScale: thumb.grow * (1 - 0.4 * thumb.stretch)
     }
 
-    Rectangle {   // the resting pill: white, fading out as the glass clears
+    ButtonBody {   // the resting pill: a pearl, fading out as the glass clears
         objectName: "glassThumbPill"
         anchors.fill: parent
-        radius: height / 2
-        color: Theme.g5.thumbFill
-        border.width: Theme.stroke.hairline
-        border.color: Theme.g5.thumbEdge
+        fillA: Theme.g5.thumbFill
+        fillB: fillA
+        shade: Theme.relief.pearlShade
+        rim: Theme.g5.thumbEdge
+        hot: thumb.hot
         opacity: thumb.clear ? 0 : 1
         Behavior on opacity {
             enabled: thumb.moves

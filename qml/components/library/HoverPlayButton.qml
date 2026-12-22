@@ -54,22 +54,15 @@ LibraryPlayButton {
         },
         Scale { origin.x: disc.width / 2; origin.y: disc.height / 2; xScale: disc.pop; yScale: disc.pop }
     ]
-    GlassSheen {
-        parent: disc.background
-        anchors.fill: parent
-        visible: Theme.g3.glass && !disc.overlayLensEnabled
-        radius: height / 2
-        rest: "glint"
-        hot: disc.hovered && disc.enabled
-        down: disc.down
-    }
     GlassLens {
         id: overlayLens
+        z: -1                          // the bent light lies under the piece
         parent: disc.background
         visible: disc.overlayLensEnabled
         anchors.fill: parent
         radius: height / 2
         rest: true
+        rimLight: 0
         image: disc.lensImage
         imageRect: disc.lensImageRect
         clearMiddle: true

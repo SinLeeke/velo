@@ -14,10 +14,16 @@ import ".."
 // «Biblioteca» header (search in the library, create playlist, compact view), the kind chips,
 // the sort selector and one list (Library.sidebarItems: playlists, albums, artists, podcasts;
 // pins first, then Settings.librarySort, both applied in Rust).
+// A floating sheet from the top of the window: its first row holds the window controls (TitleBar)
+// and the button that folds it. `rail`: folded, only icons and covers (names in tooltips), with
+// «Biblioteca» to open the whole of it over the page (the host sets `floating` then).
 Item {
     id: sidebar
     property Item backdrop: null
-    readonly property int contentInset: Theme.glass.enabled ? Theme.space.sm : 0
+    property bool rail: false
+    property bool floating: false
+    signal railToggled()
+    readonly property int contentInset: Theme.frame.pad
     onContentInsetChanged: Qt.callLater(playlists.positionViewAtBeginning)
     Component.onCompleted: Qt.callLater(playlists.positionViewAtBeginning)
     readonly property alias glassSurface: sidebarGlass
@@ -34,12 +40,16 @@ Item {
     GlassSurface {
         id: sidebarGlass
         objectName: "sidebarGlassSurface"
-        visible: Theme.glass.enabled
         anchors.fill: parent
-        material: "chrome"
-        radius: Theme.glass.radiusLg
+        // Over the page it needs more body than beside it.
+        material: sidebar.floating ? "thick" : "chrome"
+        radius: Theme.frame.radius
         backdrop: sidebar.backdrop
+        neutralShadow: sidebar.floating
+        shadowEnabled: true
     }
+    // Swallows the clicks that would reach the page under the drawer.
+    MouseArea { anchors.fill: parent; enabled: sidebar.floating; acceptedButtons: Qt.AllButtons }
     property bool creating: false
     property bool searchOpen: false
 
@@ -47,7 +57,7 @@ Item {
     // compact then whatever the user's choice (which comes back as soon as it is wide again).
     property bool narrow: false
     readonly property bool userCompact: Backend.Settings.sidebarCompact === true
-    readonly property bool compact: narrow || userCompact
+    readonly property bool compact: !rail && (narrow || userCompact)
     readonly property string sortKey: Backend.Settings.librarySort
     function toggleCompact() { Backend.Settings.sidebarCompact = !userCompact }
     function setSort(key) { Backend.Settings.librarySort = key }
@@ -101,9 +111,9 @@ Item {
         searchOpen = false
     }
 
-    // Row metrics: 48 px art in a 64 px row; compact rows are one line of text.
-    readonly property int artSize: Theme.size.trackRow - Theme.space.sm
-    readonly property int rowHeight: compact ? Theme.trackList.compactRow : Theme.size.trackRow + Theme.space.sm
+    // Row metrics: 44 px art in a 56 px row; compact rows are one line of text.
+    readonly property int artSize: Theme.frame.entryArt
+    readonly property int rowHeight: compact ? Theme.trackList.compactRow : Theme.frame.entryRow
 
     // S1: the list re-enters (fade + 4 px rise, `fast`, easeOut) when the chip, the sort or the
     // compact view changes, so the new content reads as a new view instead of a jump. Not on
@@ -114,6 +124,7 @@ Item {
         listIn.start()
     }
     onCompactChanged: relist()
+    onRailChanged: { if (rail) { creating = false; closeSearch() } relist() }
     onSortKeyChanged: relist()
     Connections {
         target: Backend.Library
@@ -123,52 +134,6 @@ Item {
         id: listIn
         OpacityAnimator { target: playlists; from: 0; to: 1; duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
         NumberAnimation { target: listShift; property: "y"; from: Theme.space.xs; to: 0; duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-    }
-
-    // Small text button with a trailing chevron (the sort selector).
-    component SortButton: T.AbstractButton {
-        id: sortControl
-        hoverEnabled: true
-        focusPolicy: Qt.TabFocus
-        implicitHeight: Theme.size.iconButton
-        implicitWidth: sortRow.implicitWidth + 2 * Theme.space.sm
-        Accessible.role: Accessible.Button
-        Accessible.name: text
-        readonly property bool hot: enabled && (hovered || pressed)
-        scale: pressed ? Theme.feel.pressScale : 1
-        Behavior on scale {
-            ScaleAnimator { duration: sortControl.pressed ? Theme.motion.instant : Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-        }
-        background: Rectangle {
-            radius: Theme.radius.md
-            color: Theme.surface2
-            opacity: sortControl.hot ? 1 : 0
-            Behavior on opacity {
-                OpacityAnimator { duration: Math.max(1, sortControl.hot ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-            }
-            border.width: sortControl.visualFocus ? Theme.stroke.focus : 0
-            border.color: Theme.focusRing
-        }
-        contentItem: Item {
-            Row {
-                id: sortRow
-                anchors.centerIn: parent
-                spacing: Theme.space.xs
-                LibraryLabel {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: sortControl.text
-                    color: sortControl.hot ? Theme.text : Theme.textSecondary
-                    font.pixelSize: Theme.type.caption
-                    font.weight: Theme.type.semibold
-                }
-                IconImage {
-                    anchors.verticalCenter: parent.verticalCenter
-                    source: Qt.resolvedUrl("../../icons/expand_more.svg")
-                    sourceSize: Qt.size(Theme.icon.sm, Theme.icon.sm)
-                    color: sortControl.hot ? Theme.text : Theme.textSecondary
-                }
-            }
-        }
     }
 
     // Art slot of a row: the cover (round for artists) or, without one, a soft accent plate with
@@ -221,65 +186,99 @@ Item {
         }
     }
 
-    // P5b: accent bar that slides to the active section (Inicio / Buscar).
-    Rectangle {
+    // The window controls' row. With Windows' own buttons (top right) the app signs here instead.
+    IconImage {
+        objectName: "sidebarMark"
+        visible: Backend.Settings.windowControls === "windows"
+        x: sidebar.rail ? (parent.width - width) / 2 : sidebar.contentInset + Theme.space.md
+        y: (Theme.frame.strip + sidebar.contentInset - height) / 2
+        source: Qt.resolvedUrl("../../icons/velo_mono.svg")
+        sourceSize: Qt.size(Theme.icon.lg, Theme.icon.lg)
+        color: Theme.text
+        Accessible.ignored: true
+    }
+    IconButton {
+        id: foldButton
+        objectName: "sidebarFoldButton"
+        visible: !sidebar.rail
+        anchors.right: parent.right
+        anchors.rightMargin: sidebar.contentInset
+        y: (Theme.frame.strip + sidebar.contentInset - height) / 2
+        text: sidebar.floating ? qsTr("Cerrar la biblioteca") : qsTr("Plegar la biblioteca")
+        iconSource: Qt.resolvedUrl("../../icons/right_panel_open.svg")
+        iconSize: Theme.icon.sm
+        ink: Theme.textSecondary
+        onClicked: sidebar.railToggled()
+    }
+    // P5b: the light of the section in force; it glides from one to the other.
+    ButtonBody {
         objectName: "sidebarSectionIndicator"
         readonly property Item target: sidebar.currentPage === "home" ? navHome : sidebar.currentPage === "search" ? navSearch : null
         visible: !!target
-        z: 1
         x: fixedNav.x
-        y: target ? fixedNav.y + target.y + (target.height - height) / 2 : fixedNav.y
-        width: Theme.stroke.focus
-        height: Theme.icon.md
-        radius: width / 2
-        color: Theme.blendText
+        y: target ? fixedNav.y + target.y : fixedNav.y
+        width: fixedNav.width
+        height: Theme.frame.navRow
+        radius: Theme.frame.innerRadius
+        fillA: Theme.relief.section(0)
+        fillB: Theme.relief.section(1)
+        shade: Theme.library.clearPaint
+        hot: target ? target.hovered : false
         Behavior on y { enabled: Theme.p5b.move; SpringAnimation { spring: 4; damping: 0.4 } }
+    }
+    component NavEntry: LibraryButton {
+        id: navEntry
+        width: parent.width
+        height: Theme.frame.navRow
+        ownSelection: false
+        ink: Theme.text
+        iconOnly: sidebar.rail
+        leftPadding: sidebar.rail ? (width - iconSize) / 2 : Theme.space.md
+        spacing: Theme.space.md
     }
     Column {
         id: fixedNav
         x: sidebar.contentInset
-        y: sidebar.contentInset
+        y: Theme.frame.strip
         width: parent.width - 2 * sidebar.contentInset
         spacing: Theme.space.xs
-        LibraryButton { id: navHome; width: parent.width; text: qsTr("Inicio"); iconSource: Qt.resolvedUrl("../../icons/home.svg"); selected: sidebar.currentPage === "home"; onClicked: sidebar.navigate("home", "", "") }
+        NavEntry { id: navHome; text: qsTr("Inicio"); iconSource: selected ? Qt.resolvedUrl("../../icons/home_fill.svg") : Qt.resolvedUrl("../../icons/home.svg"); selected: sidebar.currentPage === "home"; onClicked: sidebar.navigate("home", "", "") }
         // T3: focuses the search box of the top bar (Library.focusSearch) instead of an empty page.
-        LibraryButton { id: navSearch; objectName: "sidebarSearchButton"; width: parent.width; text: qsTr("Buscar"); iconSource: Qt.resolvedUrl("../../icons/search.svg"); selected: sidebar.currentPage === "search"; onClicked: sidebar.searchRequested() }
-        Item { width: parent.width; height: Theme.space.sm }
-        // «Biblioteca» header: search in the library, create playlist, compact view.
+        NavEntry { id: navSearch; objectName: "sidebarSearchButton"; text: qsTr("Buscar"); iconSource: selected ? Qt.resolvedUrl("../../icons/search_fill.svg") : Qt.resolvedUrl("../../icons/search.svg"); selected: sidebar.currentPage === "search"; onClicked: sidebar.searchRequested() }
+        NavEntry {
+            objectName: "sidebarOpenLibrary"
+            visible: sidebar.rail
+            text: qsTr("Tu biblioteca")
+            iconSource: Qt.resolvedUrl("../../icons/library_music.svg")
+            onClicked: sidebar.railToggled()
+        }
+        Item { width: parent.width; height: Theme.space.xs; visible: !sidebar.rail }
+        // «Biblioteca» header: search in the library, create playlist, order and view.
         Item {
             width: parent.width
             height: Theme.size.iconButton
-            Row {
-                x: Theme.space.sm
+            visible: !sidebar.rail
+            LibraryLabel {
+                x: Theme.space.md
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.space.sm
-                IconImage {
-                    anchors.verticalCenter: parent.verticalCenter
-                    source: Qt.resolvedUrl("../../icons/library_music.svg")
-                    sourceSize: Qt.size(Theme.icon.md, Theme.icon.md)
-                    color: Theme.textSecondary
-                }
-                LibraryLabel {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(0, fixedNav.width - 3 * Theme.size.iconButton - Theme.icon.md - 2 * Theme.space.sm)
-                    text: qsTr("Biblioteca")
-                    font.weight: Theme.type.semibold
-                }
+                width: Math.max(0, libraryTools.x - x - Theme.space.xs)
+                text: qsTr("Biblioteca")
+                font.pixelSize: Theme.type.title
+                font.weight: Theme.type.bold
             }
-            GlassGroup { members: [searchTool, createTool, compactTool] }
             Row {
+                id: libraryTools
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 IconButton {
                     id: searchTool
-                    glassLensEnabled: false
                     objectName: "sidebarSearchButton"
                     text: qsTr("Buscar en tu biblioteca")
                     iconSource: Qt.resolvedUrl("../../icons/search.svg")
                     iconSize: Theme.icon.sm
                     ink: Theme.textSecondary
                     active: searchField.visible
-                    activeFill: Theme.selection; activeInk: Theme.blendText
+                    activeInk: Theme.blendText
                     onClicked: {
                         if (searchField.visible) sidebar.closeSearch()
                         else { sidebar.searchOpen = true; searchField.forceActiveFocus() }
@@ -287,7 +286,6 @@ Item {
                 }
                 IconButton {
                     id: createTool
-                    glassLensEnabled: false
                     objectName: "sidebarCreateButton"
                     text: qsTr("Crear playlist")
                     iconSource: Qt.resolvedUrl("../../icons/add.svg")
@@ -296,18 +294,15 @@ Item {
                     onClicked: { sidebar.creating = !sidebar.creating; if (sidebar.creating) playlistName.forceActiveFocus() }
                 }
                 IconButton {
-                    id: compactTool
-                    glassLensEnabled: false
-                    objectName: "sidebarCompactButton"
-                    text: sidebar.compact ? qsTr("Mostrar carátulas en la biblioteca") : qsTr("Vista compacta de la biblioteca")
-                    iconSource: Qt.resolvedUrl("../../icons/queue_music.svg")
+                    id: sortButton
+                    objectName: "sidebarSortButton"
+                    text: qsTr("Ordenar por: %1").arg(sidebar.sortLabel(sidebar.sortKey))
+                    iconSource: Qt.resolvedUrl("../../icons/sort.svg")
                     iconSize: Theme.icon.sm
                     ink: Theme.textSecondary
-                    active: sidebar.compact
-                    activeFill: Theme.selection; activeInk: Theme.blendText
-                    enabled: !sidebar.narrow   // G4: forced compact while dragged narrow
-                    Accessible.checkable: true
-                    onClicked: sidebar.toggleCompact()
+                    active: sortMenu.visible
+                    activeInk: Theme.blendText
+                    onClicked: sortMenu.popup(sortButton, sortButton.width - sortMenu.width, sortButton.height + Theme.space.xs)
                 }
             }
         }
@@ -316,7 +311,7 @@ Item {
             id: searchField
             objectName: "sidebarSearchField"
             width: parent.width
-            visible: sidebar.searchOpen || Backend.Library.sidebarQuery !== ""
+            visible: !sidebar.rail && (sidebar.searchOpen || Backend.Library.sidebarQuery !== "")
             leftPadding: Theme.space.md + Theme.icon.sm + Theme.space.sm
             placeholderText: qsTr("Buscar en tu biblioteca")
             onTextEdited: Backend.Library.searchLibrary(text)
@@ -336,7 +331,7 @@ Item {
         Row {
             id: createRow
             width: parent.width
-            visible: sidebar.creating
+            visible: sidebar.creating && !sidebar.rail
             spacing: Theme.space.sm
             // G2 (A-SB1): fades in when opened (fast, easeOut), like the search field; closing is instant.
             onVisibleChanged: if (visible && Theme.motion.fast > 0) createIn.restart()
@@ -362,6 +357,7 @@ Item {
         Flickable {
             id: chipStrip
             objectName: "sidebarChips"
+            visible: !sidebar.rail
             width: parent.width
             height: Theme.library.chipHeight
             contentWidth: chipRow.width
@@ -424,8 +420,7 @@ Item {
                     text: qsTr("Quitar el filtro")
                     iconSource: Qt.resolvedUrl("../../icons/close.svg")
                     iconSize: Theme.icon.sm
-                    restFill: Theme.surface2
-                    hoverFill: Theme.surface3
+                    variant: "glass"
                     onClicked: Backend.Library.setSidebarFilter("all")
                 }
                 Repeater {
@@ -443,7 +438,7 @@ Item {
                         objectName: "sidebarChip_" + modelData.kind
                         // Podcasts only when the library could read them (showsStatus).
                         visible: modelData.kind !== "show" || Backend.Library.showsStatus !== "unavailable"
-                        leftPadding: Theme.px(10)       // the three main kinds fit the default sidebar whole
+                        leftPadding: Theme.px(9)        // the three main kinds fit the default sidebar whole
                         rightPadding: leftPadding
                         text: modelData.label
                         selected: Backend.Library.sidebarFilter === modelData.kind
@@ -451,20 +446,6 @@ Item {
                         onClicked: Backend.Library.setSidebarFilter(selected ? "all" : modelData.kind)
                     }
                 }
-            }
-        }
-        Item {
-            width: parent.width
-            height: Theme.size.iconButton
-            SortButton {
-                id: sortButton
-                objectName: "sidebarSortButton"
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, parent.width)
-                text: sidebar.sortLabel(sidebar.sortKey)
-                Accessible.name: qsTr("Ordenar por: %1").arg(text)
-                onClicked: sortMenu.popup(sortButton, sortButton.width - sortMenu.width, sortButton.height)
             }
         }
     }
@@ -496,6 +477,10 @@ Item {
         SortMenu.Choice { objectName: "sidebarSortRecentAdded"; text: sidebar.sortLabel("recent_added"); selected: sidebar.sortKey === "recent_added"; onTriggered: sidebar.setSort("recent_added") }
         SortMenu.Choice { objectName: "sidebarSortAlphabetical"; text: sidebar.sortLabel("alphabetical"); selected: sidebar.sortKey === "alphabetical"; onTriggered: sidebar.setSort("alphabetical") }
         SortMenu.Choice { objectName: "sidebarSortCreator"; text: sidebar.sortLabel("creator"); selected: sidebar.sortKey === "creator"; onTriggered: sidebar.setSort("creator") }
+        SortMenu.SectionLabel { text: qsTr("Ver como") }
+        // G4: one line per item on its own while the sidebar is dragged narrow.
+        SortMenu.Choice { objectName: "sidebarCompactButton"; text: qsTr("Lista compacta"); selected: sidebar.compact; enabled: !sidebar.narrow; onTriggered: if (!sidebar.compact) sidebar.toggleCompact() }
+        SortMenu.Choice { objectName: "sidebarCoversButton"; text: qsTr("Con carátulas"); selected: !sidebar.compact; enabled: !sidebar.narrow; onTriggered: if (sidebar.compact) sidebar.toggleCompact() }
     }
     // Lookup of a playlist's description for «Editar detalles» (sidebarItems has no such role).
     DelegateModel { id: playlistLookup; model: Backend.Library.playlists; delegate: Item {} }
@@ -530,12 +515,14 @@ Item {
             readonly property bool menuShown: !isDj && playlistMenu.visible && playlistMenu.uri === uri
             // "…" while pointed at, focused or showing its menu; otherwise the pin, if pinned.
             readonly property bool showMore: !isDj && hovered || more.hovered || activeFocus || more.activeFocus || menuShown
-            width: playlists.width - Theme.space.sm
+            width: playlists.width - (sidebar.rail ? 0 : Theme.space.sm)
             height: sidebar.rowHeight
             text: shownName
             Accessible.name: qsTr("%1, %2").arg(shownName).arg(isDj ? qsTr("Música elegida por el DJ") : sidebar.subtitleFor(kind, creator))
-            leftPadding: sidebar.compact ? Theme.space.md : Theme.space.sm
-            rightPadding: Theme.size.iconButton
+            leftPadding: sidebar.rail ? (width - sidebar.artSize) / 2 : sidebar.compact ? Theme.space.md : Theme.frame.pad - Theme.space.xxs
+            rightPadding: sidebar.rail ? leftPadding : Theme.size.iconButton
+            iconOnly: sidebar.rail
+            toolTip: qsTr("%1 · %2").arg(shownName).arg(isDj ? qsTr("Música elegida por el DJ") : sidebar.subtitleFor(kind, creator))
             selected: !isDj && sidebar.currentPage === kind && sidebar.currentId === objectId
             onClicked: {
                 if (isDj) { if (Backend.Player.djActive) Backend.Actions.djNextSegment(); else Backend.Actions.startDj() }
@@ -593,12 +580,13 @@ Item {
                         iconSize: Theme.g3.playRowIcon
                         uri: entry.isDj ? "" : entry.uri
                         name: entry.shownName
-                        shown: entry.hovered || entry.visualFocus || more.hovered
+                        shown: !sidebar.rail && (entry.hovered || entry.visualFocus || more.hovered)
                     }
                 }
                 Column {
+                    visible: !sidebar.rail
                     anchors.verticalCenter: parent.verticalCenter
-                    width: entry.availableWidth - (sidebar.compact ? 0 : sidebar.artSize + parent.spacing)
+                    width: Math.max(0, entry.availableWidth - (sidebar.compact ? 0 : sidebar.artSize + parent.spacing))
                     spacing: Theme.space.xxs
                     LibraryLabel {
                         width: parent.width
@@ -714,7 +702,7 @@ Item {
                 Behavior on opacity {
                     OpacityAnimator { duration: Math.max(1, entry.showMore ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
                 }
-                visible: !entry.isDj
+                visible: !entry.isDj && !sidebar.rail
                 text: qsTr("Más opciones para %1").arg(entry.name)
                 iconSource: Qt.resolvedUrl("../../icons/more_horiz.svg")
                 iconSize: Theme.icon.sm
@@ -796,9 +784,9 @@ Item {
         objectName: "sidebarPlaylists"
         x: sidebar.contentInset
         anchors.top: fixedNav.bottom
-        anchors.topMargin: Theme.space.xs
+        anchors.topMargin: Theme.space.sm
         anchors.bottom: account.top
-        anchors.bottomMargin: Theme.space.md
+        anchors.bottomMargin: Theme.space.xs
         width: parent.width - 2 * sidebar.contentInset
         clip: true
         reuseItems: true
@@ -810,11 +798,12 @@ Item {
         header: LibraryButton {
             id: liked
             objectName: "sidebarLiked"
-            width: playlists.width - Theme.space.sm
+            width: playlists.width - (sidebar.rail ? 0 : Theme.space.sm)
             height: sidebar.likedShown ? sidebar.rowHeight : 0
             visible: sidebar.likedShown
             text: qsTr("Tus me gusta")
-            leftPadding: sidebar.compact ? Theme.space.md : Theme.space.sm
+            leftPadding: sidebar.rail ? (width - sidebar.artSize) / 2 : sidebar.compact ? Theme.space.md : Theme.frame.pad - Theme.space.xxs
+            iconOnly: sidebar.rail
             selected: sidebar.currentPage === "liked"
             onClicked: sidebar.navigate("liked", "", "")
             onActiveFocusChanged: if (activeFocus) playlists.positionViewAtBeginning()
@@ -843,8 +832,9 @@ Item {
                     liked: true
                 }
                 Column {
+                    visible: !sidebar.rail
                     anchors.verticalCenter: parent.verticalCenter
-                    width: liked.availableWidth - (sidebar.compact ? 0 : sidebar.artSize + parent.spacing)
+                    width: Math.max(0, liked.availableWidth - (sidebar.compact ? 0 : sidebar.artSize + parent.spacing))
                     spacing: Theme.space.xxs
                     LibraryLabel { width: parent.width; text: liked.text; color: liked.selected ? Theme.blendText : Theme.text; font.weight: Theme.type.medium }
                     Row {
@@ -909,6 +899,8 @@ Item {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: sidebar.contentInset
         width: parent.width - 2 * sidebar.contentInset
+        iconOnly: sidebar.rail
+        leftPadding: sidebar.rail ? (width - Theme.size.iconButton + Theme.space.sm) / 2 : Theme.space.md
         text: Backend.Account.displayName !== "" ? Backend.Account.displayName : qsTr("Mi cuenta")
         Accessible.name: qsTr("Cuenta de %1").arg(text)
         contentItem: Row {
@@ -923,8 +915,9 @@ Item {
                 fallback: Qt.resolvedUrl("../../icons/person.svg")
             }
             LibraryLabel {
+                visible: !sidebar.rail
                 anchors.verticalCenter: parent.verticalCenter
-                width: account.availableWidth - Theme.size.iconButton
+                width: Math.max(0, account.availableWidth - Theme.size.iconButton)
                 text: account.text; font.weight: Theme.type.semibold
             }
         }

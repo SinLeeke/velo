@@ -14,9 +14,9 @@ Rectangle {
     // S1-NP: NowPlayingMorph finds the bar by name and flies the big cover out of `coverTile`.
     objectName: "libraryPlayerBar"
     property Item backdrop: null
-    readonly property int edgeInset: Theme.glass.enabled ? Theme.glass.chromeInset : 0
-    readonly property int topInset: Theme.glass.enabled ? Theme.space.xxs : 0
-    readonly property int bottomInset: Theme.glass.enabled ? Theme.glass.chromeInset : 0
+    readonly property int edgeInset: Theme.frame.margin
+    readonly property int topInset: Theme.frame.margin
+    readonly property int bottomInset: Theme.frame.margin
     readonly property alias glassSurface: barGlass
     readonly property Item coverTile: tileSlot
     signal nowPlayingRequested()
@@ -30,20 +30,18 @@ Rectangle {
         if (event.key === Qt.Key_Space && w && w.activeFocusItem && w.activeFocusItem.activeFocusOnTab)
             event.accepted = true
     }
-    color: Theme.glass.enabled ? Theme.library.clearPaint : Theme.surface1
-    implicitHeight: Theme.glass.enabled ? Theme.size.playerBar + topInset + bottomInset : Theme.size.playerBar
-    Rectangle { visible: !Theme.glass.enabled; width: parent.width; height: Theme.stroke.hairline; color: Theme.hairline }
+    color: Theme.library.clearPaint
+    implicitHeight: Theme.frame.bar + topInset + bottomInset
     GlassSurface {
         id: barGlass
         objectName: "playerBarGlassSurface"
-        visible: Theme.glass.enabled
         anchors.fill: parent
         anchors.leftMargin: bar.edgeInset
         anchors.rightMargin: bar.edgeInset
         anchors.topMargin: bar.topInset
         anchors.bottomMargin: bar.bottomInset
         material: "chrome"
-        radius: Theme.glass.radiusLg
+        radius: Theme.frame.radius
         backdrop: bar.backdrop
     }
 
@@ -82,7 +80,7 @@ Rectangle {
     // T4: free space = not within barMargin of the song button, the transport buttons, the
     // progress slider or the action buttons (their rows include the gaps between buttons).
     function freeAt(x, y) {
-        if (Theme.glass.enabled && (x < barGlass.x || x > barGlass.x + barGlass.width
+        if ((x < barGlass.x || x > barGlass.x + barGlass.width
                 || y < barGlass.y || y > barGlass.y + barGlass.height))
             return false
         const m = Theme.nowPlayingClicks.barMargin
@@ -340,7 +338,12 @@ Rectangle {
     }
     // B1bar: the heart follows the title (as in Spotify); the track button hugs its text, inside a
     // fixed slot, so the transport never moves when the song changes.
-    readonly property real trackSlotWidth: Math.min(barGlass.width / 3, Theme.size.coverMax + Theme.space.xxl)
+    // Three zones: the song at the left, the transport on the bar's own centre, the tools at the
+    // right. The sides get the same width, so the transport is centred in the window, not in what
+    // is left over.
+    readonly property real centreWidth: Math.max(transportButtons.fullWidth, Math.min(Theme.frame.barSeekMax,
+        barGlass.width - 2 * (actions.width + Theme.space.lg + Theme.space.xl)))
+    readonly property real trackSlotWidth: Math.max(0, (barGlass.width - centreWidth) / 2 - Theme.frame.pad - Theme.space.lg)
     IconButton {
         id: likeButton
         objectName: "playerBarLike"
@@ -382,7 +385,7 @@ Rectangle {
         id: track
         objectName: "playerBarTrack"
         anchors.left: barGlass.left
-        anchors.leftMargin: Theme.space.lg
+        anchors.leftMargin: Theme.frame.pad + Theme.space.xxs
         anchors.verticalCenter: barGlass.verticalCenter
         width: Math.min(bar.trackSlotWidth - likeButton.width - Theme.space.xs, Theme.size.trackRow + Theme.space.md
                         + Math.ceil(Math.max(liveTitle.implicitWidth, liveArtist.implicitWidth)))
@@ -465,26 +468,22 @@ Rectangle {
             else if (Backend.Player.hasSession) bar.nowPlayingRequested()
         }
     }
-    // G5a-3: Liquid Glass. Shuffle + previous and next + repeat each share one glass, the tools on
-    // the right share one (ButtonGroup: one lens, swells as a whole), play is its own lens.
-    GlassGroup { objectName: "playerBarGlassLeft"; members: [shuffleBtn, prevButton] }
-    GlassGroup { objectName: "playerBarGlassRight"; members: [nextButton, repeatBtn] }
+    // The five of the transport share one long lens with the play disc set in it like a stone.
+    GlassGroup { objectName: "playerBarGlassTransport"; members: [shuffleBtn, prevButton, nextButton, repeatBtn] }
     GlassGroup {
         objectName: "playerBarGlassTools"
         members: [mixButton, lyricsButton, queueButton, devicesButton, djButton, volumeButton, moreButton]
     }
     Column {
         id: transport
-        anchors.left: barGlass.left
-        anchors.right: actions.left
-        anchors.leftMargin: Theme.space.lg + bar.trackSlotWidth + Theme.space.xl
-        anchors.rightMargin: Theme.space.xl
+        anchors.horizontalCenter: barGlass.horizontalCenter
+        width: bar.centreWidth
         anchors.verticalCenter: barGlass.verticalCenter
-        spacing: Theme.space.sm
+        spacing: Theme.space.xxs
         Row {
             id: transportButtons
             anchors.horizontalCenter: parent.horizontalCenter
-            spacing: Theme.space.lg
+            spacing: Theme.space.sm
             // v0.9.2: shuffle and repeat flank previous/next, as in Now Playing (accent when on).
             // Narrow windows keep only previous/play/next, so the row never runs under the title.
             readonly property real fullWidth: 4 * Math.max(Theme.size.iconButton, Theme.size.minimumHitTarget)
@@ -492,6 +491,7 @@ Rectangle {
             readonly property bool roomy: transport.width >= fullWidth
             IconButton {
                 id: shuffleBtn
+                anchors.verticalCenter: parent.verticalCenter
                 glassLensEnabled: false
                 objectName: "playerBarShuffle"
                 visible: transportButtons.roomy
@@ -499,62 +499,15 @@ Rectangle {
                 iconSource: Qt.resolvedUrl("../../icons/shuffle.svg")
                 toggle: true
                 active: Backend.Player.shuffle
-                ink: Theme.library.clearPaint
-                activeInk: Theme.library.clearPaint
-                inkDisabled: Theme.library.clearPaint
+                activeInk: Theme.accent
                 enabled: Backend.Player.canControl
-                property bool morphReady: false
-                Component.onCompleted: morphReady = true
-                onActiveChanged: if (morphReady && visible && bar.animatable()) shuffleFlip.restart()
                 onClicked: Backend.Player.toggleShuffle()
-                Item {
-                    objectName: "playerBarShuffleMorph"
-                    anchors.fill: parent
-                    IconImage {
-                        id: shuffleMorphGlyph
-                        anchors.centerIn: parent
-                        source: Qt.resolvedUrl("../../icons/shuffle.svg")
-                        sourceSize: Qt.size(shuffleBtn.iconSize, shuffleBtn.iconSize)
-                        color: !shuffleBtn.enabled ? Theme.textDisabled : shuffleBtn.active ? Theme.accent : Theme.text
-                        transform: Scale {
-                            id: shuffleScale
-                            origin.x: shuffleMorphGlyph.width / 2
-                            origin.y: shuffleMorphGlyph.height / 2
-                            xScale: 1
-                            yScale: 1
-                        }
-                        SequentialAnimation {
-                            id: shuffleFlip
-                            ParallelAnimation {
-                                NumberAnimation { target: shuffleScale; property: "yScale"; from: 1; to: -0.45; duration: Math.max(1, Theme.motion.instant); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-                                NumberAnimation { target: shuffleScale; property: "xScale"; from: 1; to: 1.08; duration: Math.max(1, Theme.motion.instant); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-                            }
-                            ParallelAnimation {
-                                NumberAnimation { target: shuffleScale; property: "yScale"; to: 1; duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-                                NumberAnimation { target: shuffleScale; property: "xScale"; to: 1; duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-                            }
-                        }
-                    }
-                    Rectangle {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: Theme.space.xxs
-                        width: Theme.v5.activeDotSize
-                        height: width
-                        radius: width / 2
-                        color: Theme.accent
-                        opacity: shuffleBtn.active ? 1 : 0
-                        scale: shuffleBtn.active ? 1 : Theme.feel.dotFrom
-                        visible: opacity > 0
-                        Behavior on opacity { OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
-                        Behavior on scale { ScaleAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
-                    }
-                }
             }
-            IconButton { id: prevButton; glassLensEnabled: false; text: qsTr("Anterior"); iconSource: Qt.resolvedUrl("../../icons/skip_previous.svg"); enabled: Backend.Player.canControl; onClicked: Backend.Player.previous() }
+            IconButton { id: prevButton; anchors.verticalCenter: parent.verticalCenter; glassLensEnabled: false; text: qsTr("Anterior"); iconSource: Qt.resolvedUrl("../../icons/skip_previous.svg"); enabled: Backend.Player.canControl; onClicked: Backend.Player.previous() }
             LibraryPlayButton {
                 id: playButton
                 objectName: "playerBarPlay"
+                implicitWidth: Theme.frame.barPlay
                 text: Backend.Player.isPlaying ? qsTr("Pausar") : qsTr("Reproducir")
                 iconSource: Backend.Player.isPlaying ? Qt.resolvedUrl("../../icons/pause_fill.svg") : Qt.resolvedUrl("../../icons/play_arrow_fill.svg")
                 // E2b: also before Velo's audio is enabled (play opens its one-time login).
@@ -563,9 +516,10 @@ Rectangle {
                 onClicked: Backend.Player.playPause()
                 glassLensName: "playerBarPlayLens"
             }
-            IconButton { id: nextButton; glassLensEnabled: false; text: qsTr("Siguiente"); iconSource: Qt.resolvedUrl("../../icons/skip_next.svg"); enabled: Backend.Player.canControl; onClicked: Backend.Player.next() }
+            IconButton { id: nextButton; anchors.verticalCenter: parent.verticalCenter; glassLensEnabled: false; text: qsTr("Siguiente"); iconSource: Qt.resolvedUrl("../../icons/skip_next.svg"); enabled: Backend.Player.canControl; onClicked: Backend.Player.next() }
             IconButton {
                 id: repeatBtn
+                anchors.verticalCenter: parent.verticalCenter
                 glassLensEnabled: false
                 objectName: "playerBarRepeat"
                 visible: transportButtons.roomy
@@ -574,83 +528,18 @@ Rectangle {
                 iconSource: Backend.Player.repeatMode === 2 ? Qt.resolvedUrl("../../icons/repeat_one.svg") : Qt.resolvedUrl("../../icons/repeat.svg")
                 toggle: true
                 active: Backend.Player.repeatMode > 0
-                ink: Theme.library.clearPaint
-                activeInk: Theme.library.clearPaint
-                inkDisabled: Theme.library.clearPaint
+                activeInk: Theme.accent
                 enabled: Backend.Player.canControl
                 Accessible.description: Backend.Player.repeatMode === 0 ? qsTr("Repetición desactivada")
                                       : Backend.Player.repeatMode === 1 ? qsTr("Repitiendo la lista") : qsTr("Repitiendo la canción")
-                // Shape changes with the mode (repeat -> repeat_one); each step up pops/spins, switching off settles.
+                // The icon changes with the mode (repeat -> repeat_one) and turns with every step.
                 property int lastMode: Backend.Player.repeatMode
                 readonly property int mode: Backend.Player.repeatMode
                 onModeChanged: {
-                    if (mode !== lastMode && visible && bar.animatable()) {
-                        if (mode === 1) repeatTurnAnim.restart()
-                        else if (mode === 2) pop()
-                    }
+                    if (mode === 2 && lastMode === 1 && visible) pop()
                     lastMode = mode
                 }
                 onClicked: Backend.Player.cycleRepeat()
-                Item {
-                    objectName: "playerBarRepeatMorph"
-                    anchors.fill: parent
-                    transform: Rotation {
-                        id: repeatRot
-                        origin.x: repeatBtn.width / 2
-                        origin.y: repeatBtn.height / 2
-                        angle: 0
-                    }
-                    NumberAnimation {
-                        id: repeatTurnAnim
-                        target: repeatRot
-                        property: "angle"
-                        from: -Theme.v5.morphSpinDeg
-                        to: 0
-                        duration: Math.max(1, Theme.motion.base)
-                        easing.type: Easing.Bezier
-                        easing.bezierCurve: Theme.motion.easeOut
-                    }
-                    IconImage {
-                        objectName: "repeatAllGlyph"
-                        anchors.centerIn: parent
-                        source: Qt.resolvedUrl("../../icons/repeat.svg")
-                        sourceSize: Qt.size(repeatBtn.iconSize, repeatBtn.iconSize)
-                        color: !repeatBtn.enabled ? Theme.textDisabled : repeatBtn.active ? Theme.accent : Theme.text
-                        readonly property bool shown: repeatBtn.mode !== 2
-                        opacity: shown ? 1 : 0
-                        scale: shown ? 1 : Theme.v5.morphFromScale
-                        visible: opacity > 0
-                        Behavior on opacity { enabled: bar.animatable(); OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
-                        Behavior on scale { enabled: bar.animatable(); ScaleAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
-                    }
-                    IconImage {
-                        objectName: "repeatOneGlyph"
-                        anchors.centerIn: parent
-                        source: Qt.resolvedUrl("../../icons/repeat_one.svg")
-                        sourceSize: Qt.size(repeatBtn.iconSize, repeatBtn.iconSize)
-                        color: !repeatBtn.enabled ? Theme.textDisabled : Theme.accent
-                        readonly property bool shown: repeatBtn.mode === 2
-                        opacity: shown ? 1 : 0
-                        scale: shown ? 1 : Theme.v5.morphFromScale
-                        visible: opacity > 0
-                        Behavior on opacity { enabled: bar.animatable(); OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
-                        Behavior on scale { enabled: bar.animatable(); ScaleAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
-                    }
-                    Rectangle {
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: Theme.space.xxs
-                        width: Theme.v5.activeDotSize
-                        height: width
-                        radius: width / 2
-                        color: Theme.accent
-                        opacity: repeatBtn.active ? 1 : 0
-                        scale: repeatBtn.active ? 1 : Theme.feel.dotFrom
-                        visible: opacity > 0
-                        Behavior on opacity { OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
-                        Behavior on scale { ScaleAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut } }
-                    }
-                }
             }
         }
         // m:ss, or h:mm:ss for episodes of an hour or more (R3). Both times share the width of
@@ -868,10 +757,11 @@ Rectangle {
         anchors.right: barGlass.right
         anchors.rightMargin: Theme.space.lg
         anchors.verticalCenter: barGlass.verticalCenter
-        spacing: Theme.space.sm
+        spacing: Theme.space.xs
         readonly property real slot: Math.max(Theme.size.iconButton, Theme.size.minimumHitTarget) + spacing
-        readonly property real budget: barGlass.width - 2 * Theme.space.lg - bar.trackSlotWidth
-                                       - 2 * Theme.space.xl - transportButtons.fullWidth
+        // Half of the bar, less half of the narrowest centre: the tools never push it aside.
+        readonly property real budget: (barGlass.width - Math.max(transportButtons.fullWidth, Theme.frame.barSeekMin)) / 2
+                                       - Theme.space.lg - Theme.space.xl
         readonly property real fixedWidth: volumeButton.width + spacing + moreButton.width
                                            + (Backend.Player.djAvailable ? djButton.width + spacing : 0)
         readonly property int spare: Math.max(0, Math.floor((budget - fixedWidth) / slot))

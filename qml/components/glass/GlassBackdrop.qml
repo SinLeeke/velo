@@ -20,10 +20,13 @@ Item {
     property real playerY: height
     property real playerHeight: 0
     property bool mica: false
+    property rect pageRect: Qt.rect(0, 0, 0, 0)   // where page text lies (Library): the light holds back there
     property bool lavaEnabled: true          // NowPlaying's room under its cover: no second lava
 
     readonly property bool lavaOn: lavaEnabled && Theme.glass.enabled && !Theme.glass.effectiveHighContrast
-    readonly property bool lavaMoving: lava.moving
+    // Without Glass the same light shows behind the page, still: painted once, nothing runs.
+    readonly property bool lightOn: lavaEnabled && Theme.relief.drawn
+    readonly property bool lavaMoving: lavaOn && lava.moving
     readonly property Item sceneItem: scene
     readonly property Item sharedSource: sharedLoader.item
     readonly property int revision: _rev
@@ -45,31 +48,18 @@ Item {
         anchors.fill: parent
 
         Rectangle {
-            visible: !Theme.glass.enabled
-            width: root.sidebarWidth
-            height: parent.height
-            color: Theme.surface1
-            opacity: root.mica ? Theme.library.sidebarMicaOpacity : 1
-        }
-        Rectangle {
-            x: Theme.glass.enabled ? 0 : root.sidebarWidth
-            width: parent.width - x
-            height: parent.height
+            anchors.fill: parent
             color: Theme.bg
         }
 
         LavaLamp {
             id: lava
             anchors.fill: parent
-            visible: root.lavaOn && width > 0 && height > 0 && root.visible
-            onC3Changed: if (!moving) Qt.callLater(root.requestRefresh)
-        }
-
-        // «Teñir la interfaz» (Settings.tintUi): flat cover-hue wash over the ground.
-        Rectangle {
-            anchors.fill: parent
-            visible: Backend.Settings.tintUi && Backend.Player.hasSession && !Theme.glass.effectiveHighContrast
-            color: Qt.rgba(Theme.cover.base.r, Theme.cover.base.g, Theme.cover.base.b, Theme.tint.alpha)
+            visible: root.lightOn && width > 0 && height > 0 && root.visible
+            allowMotion: root.lavaOn
+            openLum: root.lavaOn ? Theme.light.open : Theme.light.page
+            pageRect: root.pageRect
+            onC1Changed: if (!moving) Qt.callLater(root.requestRefresh)
         }
     }
 
