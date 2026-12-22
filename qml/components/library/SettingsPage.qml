@@ -890,6 +890,7 @@ FocusScope {
                             hintColor: audioRow.failure !== "" ? Theme.danger : Theme.textTertiary
                             hint: audioRow.failure !== "" ? audioRow.failure
                                 : Backend.Account.audioReady ? qsTr("Velo suena en este PC sin abrir la app de Spotify.")
+                                : !Backend.Account.audioNeedsLogin ? qsTr("Conectando…")
                                 : Backend.Account.audioBusy ? qsTr("Termina el inicio de sesión en el navegador.")
                                 : qsTr("Escucha en Velo sin abrir la app de Spotify. Se pide permiso una sola vez en el navegador.")
                             Connections {
@@ -916,7 +917,7 @@ FocusScope {
                                     color: Theme.accent
                                 }
                                 VButton {
-                                    visible: !Backend.Account.audioReady
+                                    visible: !Backend.Account.audioReady && Backend.Account.audioNeedsLogin
                                     kind: "accent"
                                     text: Backend.Account.audioBusy ? qsTr("Esperando…") : qsTr("Activar")
                                     enabled: !Backend.Account.audioBusy

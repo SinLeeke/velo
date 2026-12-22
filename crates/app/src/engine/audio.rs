@@ -47,11 +47,14 @@ impl SessionSource for EngineSession {
     }
 }
 
-/// `Account.audioReady` / `Account.audioBusy`.
+/// `Account.audioReady` / `Account.audioBusy` / `Account.audioNeedsLogin`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AudioView {
     pub ready: bool,
     pub busy: bool,
+    /// Solo el usuario puede arreglarlo (autorizar el audio). `false` mientras conecta o
+    /// reconecta: ahí no hay nada que pedirle.
+    pub needs_login: bool,
 }
 
 /// After an unexpected stop (network loss): retry this many times, then wait for the user.
@@ -59,6 +62,13 @@ const RECONNECT_DELAYS: [Duration; 3] = [
     Duration::from_secs(2),
     Duration::from_secs(10),
     Duration::from_secs(30),
+];
+/// Al arrancar: un intento inmediato y luego el mismo backoff que al reconectar.
+const STARTUP_DELAYS: [Duration; 4] = [
+    Duration::ZERO,
+    RECONNECT_DELAYS[0],
+    RECONNECT_DELAYS[1],
+    RECONNECT_DELAYS[2],
 ];
 const EXIT_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -341,6 +351,14 @@ impl AudioCtl {
                 tracing::warn!(error = %e, "audio engine unavailable at startup");
             }
         });
+    }
+
+    async fn connect_stored<F, Fut>(&self, _generation: u64, _delays: &[Duration], mut launch: F)
+    where
+        F: FnMut() -> Fut,
+        Fut: std::future::Future<Output = Result<(), PlayerError>>,
+    {
+        let _ = launch().await;
     }
 
     /// `Account.enableAudio()`: the one-time browser login, then the engine.
@@ -787,6 +805,74 @@ fn private_session_needs_apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Los carteles del arranque: mientras conecta o reconecta no se pide nada al usuario.
+    #[tokio::test(start_paused = true)]
+    async fn the_login_is_asked_only_after_giving_up() {
+        let (errors, mut toasts) = broadcast::channel(8);
+        let audio = AudioCtl::new(tokio::runtime::Handle::current(), errors, "Velo");
+
+        // Sin red al arrancar: reintenta en silencio y solo al rendirse lo pide.
+        let mut attempts = 0;
+        audio
+            .connect_stored(0, &STARTUP_DELAYS, || {
+                attempts += 1;
+                assert!(!audio.view.borrow().needs_login, "intento {attempts}");
+                async { Err(PlayerError::OAuthNetwork) }
+            })
+            .await;
+        assert_eq!(attempts, 1 + RECONNECT_DELAYS.len());
+        assert!(audio.view.borrow().needs_login);
+        assert!(toasts.try_recv().is_err(), "el arranque no lanza carteles");
+
+        // El login guardado ya no vale: no tiene sentido reintentar.
+        audio.view.send_modify(|v| v.needs_login = false);
+        let mut attempts = 0;
+        audio
+            .connect_stored(0, &STARTUP_DELAYS, || {
+                attempts += 1;
+                async { Err(PlayerError::NotSignedIn) }
+            })
+            .await;
+        assert_eq!(attempts, 1);
+        assert!(audio.view.borrow().needs_login);
+
+        // Conecta al segundo intento: nunca se pidió nada.
+        audio.view.send_modify(|v| v.needs_login = false);
+        let mut attempts = 0;
+        audio
+            .connect_stored(0, &STARTUP_DELAYS, || {
+                attempts += 1;
+                let result = if attempts == 1 {
+                    Err(PlayerError::SessionTimeout)
+                } else {
+                    Ok(())
+                };
+                async move { result }
+            })
+            .await;
+        assert_eq!(attempts, 2);
+        assert!(!audio.view.borrow().needs_login);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_dropped_session_asks_for_the_login_only_when_the_budget_runs_out() {
+        let (errors, mut toasts) = broadcast::channel(8);
+        let audio = AudioCtl::new(tokio::runtime::Handle::current(), errors, "Velo");
+        audio.view.send_modify(|v| v.ready = true);
+        assert!(audio.retire(0));
+        assert!(!audio.view.borrow().needs_login, "reconectando");
+        for _ in 0..6 {
+            audio
+                .reconnects
+                .lock()
+                .unwrap()
+                .record(std::time::Instant::now());
+        }
+        audio.stopped(0).await;
+        assert!(audio.view.borrow().needs_login);
+        assert!(toasts.try_recv().is_ok(), "rendirse sí se avisa");
+    }
 
     #[tokio::test]
     async fn mix_marked_context_reaches_initial_options_before_an_engine_exists() {

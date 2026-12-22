@@ -136,6 +136,12 @@ pub struct AccountView {
     pub app_warning: String,
 }
 
+impl AccountView {
+    pub fn premium_missing(&self) -> bool {
+        self.signed_in && !self.is_premium
+    }
+}
+
 pub struct Account {
     session_queue: watch::Sender<Option<velo_player::queue::connect_snapshot::Snapshot>>,
     queue_revision: std::sync::atomic::AtomicU64,
@@ -875,6 +881,44 @@ mod tests {
         *account.session_api.write().unwrap() = None;
         account.view.send_modify(|v| v.signed_in = false);
         assert!(!account.session_mode() && account.api().is_none());
+    }
+
+    #[test]
+    fn background_loads_never_raise_account_or_limit_banners() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (_dir, env) = super::super::test_env(&rt);
+        let mut errors = env.errors.subscribe();
+        for error in [
+            VeloError::NotAuthenticated,
+            VeloError::PremiumRequired,
+            VeloError::NoActiveDevice,
+            VeloError::RateLimited(Duration::from_secs(30)),
+            VeloError::Forbidden("top".into()),
+        ] {
+            env.report_background(&error);
+            assert!(errors.try_recv().is_err(), "{error}");
+        }
+        // Quedarse sin conexión sí se cuenta (y lo de una acción del usuario, siempre).
+        env.report_background(&VeloError::Network("x".into()));
+        assert!(errors.try_recv().is_ok());
+        env.report(&VeloError::PremiumRequired);
+        assert!(errors.try_recv().is_ok());
+    }
+
+    #[test]
+    fn premium_is_only_missing_once_the_profile_says_so() {
+        let mut view = AccountView {
+            signed_in: true,
+            ..AccountView::default()
+        };
+        assert!(!view.premium_missing(), "el perfil aún no llega");
+        view.user_id = "juan".into();
+        assert!(view.premium_missing());
+        view.is_premium = true;
+        assert!(!view.premium_missing());
     }
 
     #[test]

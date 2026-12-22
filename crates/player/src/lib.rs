@@ -34,6 +34,7 @@ pub mod playlist;
 pub mod queue;
 pub mod session_api;
 mod state;
+mod volume_gate;
 
 pub use dj::{DjSpeech, DjState};
 pub use engine::{Engine, EngineConfig, EngineOptions, LoadTarget, stable_device_id};

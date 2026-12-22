@@ -134,6 +134,11 @@ impl Env {
         let _ = self.errors.send(user_message(e));
     }
 
+    /// Fallo de una carga que nadie pidió (arranque, refrescos de fondo).
+    pub fn report_background(&self, e: &VeloError) {
+        self.report(e);
+    }
+
     pub fn update_flags(&self, f: impl FnOnce(&mut Flags)) {
         self.flags.send_if_modified(|flags| {
             let before = *flags;

@@ -3782,6 +3782,56 @@ mod tests {
             assert!(!player.lock().volume_recheck);
         });
     }
+    /// El bug del volumen que sube y baja solo: ecos de valores que mandó Velo, atrasados y
+    /// desordenados, durante el arrastre y mucho después de soltar.
+    #[test]
+    fn volume_late_and_out_of_order_echoes_never_move_the_users_value() {
+        use super::super::r4b_test_support::{ManualTime, runtime, settle};
+        let rt = runtime();
+        let (_dir, env) = super::super::test_env(&rt);
+        rt.block_on(async {
+            let _manual = ManualTime::start().await;
+            env.account.view.send_modify(|v| {
+                v.signed_in = true;
+                v.is_premium = true;
+            });
+            let (tx, mut requests) = mpsc::unbounded_channel();
+            let mut state = snapshot(0, true);
+            state.volume = Some(10);
+            let source = Arc::new(VolumeSource {
+                state: watch::channel(state.clone()).0,
+                requests: tx,
+            });
+            let player = PlayerCtl::new(&env, vec![source]);
+            player.apply(0, state.clone());
+            let mut report = |volume: u8| {
+                state.volume = Some(volume);
+                player.apply(0, state.clone());
+                player.view.borrow().volume
+            };
+            for v in [20, 40, 60, 80, 70, 55] {
+                player.set_volume(v);
+            }
+            for echo in [20, 10, 40] {
+                assert_eq!(report(echo), 55, "eco {echo} durante el arrastre");
+            }
+            player.lock().volume_set_at = Some(Instant::now() - VOLUME_HOLD);
+            for echo in [60, 20, 80, 40, 70, 55, 20] {
+                assert_eq!(report(echo), 55, "eco {echo} después de soltar");
+            }
+            // Un eco nunca vuelve a salir hacia la fuente.
+            assert!(requests.try_recv().is_err());
+            // Otro dispositivo pone un volumen que Velo no mandó: se refleja.
+            assert_eq!(report(33), 33);
+            // Pasado el plazo de los ecos, cualquier valor es del otro dispositivo.
+            player.lock().volume_set_at = Some(Instant::now() - Duration::from_secs(11));
+            assert_eq!(report(20), 20);
+            assert_eq!(player.view.borrow().volume_memory.audible(), 20);
+            tokio::time::advance(Duration::from_millis(20)).await;
+            settle().await;
+        });
+    }
+
     #[test]
     fn s9_volume_bursts_hold_and_last_command_reaches_local_and_remote() {
         use super::super::r4b_test_support::{ManualTime, runtime, settle};

@@ -27,6 +27,7 @@ pub mod ffi {
         #[qproperty(QString, app_warning, READ, NOTIFY)]
         #[qproperty(bool, audio_ready, READ, NOTIFY)]
         #[qproperty(bool, audio_busy, READ, NOTIFY)]
+        #[qproperty(bool, audio_needs_login, READ, NOTIFY)]
         type Account = super::AccountRust;
 
         #[qsignal]
@@ -80,6 +81,7 @@ pub struct AccountRust {
     app_warning: QString,
     audio_ready: bool,
     audio_busy: bool,
+    audio_needs_login: bool,
 }
 
 impl Default for AccountRust {
@@ -89,6 +91,7 @@ impl Default for AccountRust {
         Self {
             audio_ready: audio.ready,
             audio_busy: audio.busy,
+            audio_needs_login: audio.needs_login,
             signed_in: v.signed_in,
             display_name: QString::from(v.display_name.as_str()),
             avatar_url: QUrl::from(v.avatar_url.as_str()),
@@ -203,6 +206,12 @@ impl ffi::Account {
     fn apply_audio(mut self: Pin<&mut Self>, v: AudioView) {
         set_ro!(self, audio_ready, audio_ready_changed, v.ready);
         set_ro!(self, audio_busy, audio_busy_changed, v.busy);
+        set_ro!(
+            self,
+            audio_needs_login,
+            audio_needs_login_changed,
+            v.needs_login
+        );
     }
 
     /// Opens the browser once for the audio login, then starts the Connect device "Velo".
