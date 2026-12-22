@@ -28,6 +28,8 @@ Item {
     id: root
 
     // Now Playing uses this GPU path; the compact Library player keeps the geometry below.
+    // It is the album's matter (CoverAura) lying at the bottom: the 48 bands raise a dune of
+    // fragments with depth ("wave") or stacks of slabs that jump and fall back ("bars").
     component Spectrum: ShaderEffect {
         id: spectrum
         objectName: "npSpectrum"
@@ -48,6 +50,19 @@ Item {
         readonly property color colorB: Theme.trio.b
         readonly property color pop: Theme.trio.pop
         readonly property real flow: Theme.v6.flow
+        readonly property real dark: Theme.dark ? 1 : 0
+        readonly property real unit: Screen.devicePixelRatio
+        readonly property vector4d pulse: Qt.vector4d(Theme.v6.swell, Theme.v6.kick, Theme.v6.bass, Theme.v6.tones.z)
+
+        // Fragments: `across` along the band, `deep` behind each other (or stacked, times the rows).
+        readonly property real across: Math.min(Math.ceil(width / (bars ? Theme.aura.stackStep : Theme.aura.duneStep)),
+                                                Math.floor(Theme.aura.meshMax / deep))
+        readonly property real rows: Theme.aura.stackRows
+        readonly property real slab: Theme.aura.slabStep
+        readonly property real deep: bars ? (Math.floor(maxHeight / slab) + 1) * rows : Theme.aura.duneRows
+        readonly property real count: Math.max(1, across * deep)
+        mesh: GridMesh { resolution: Qt.size(1, 2 * spectrum.count - 1) }
+        cullMode: ShaderEffect.FrontFaceCulling
 
         // Rust supplies the already smoothed display-rate spectrum. Bindings only pack it;
         // the shader samples the bands and draws both silhouettes without a UI animation clock.
@@ -68,6 +83,7 @@ Item {
         readonly property vector4d bins10: pack(40)
         readonly property vector4d bins11: pack(44)
 
+        vertexShader: Qt.resolvedUrl("shaders/spectrum.vert.qsb")
         fragmentShader: Qt.resolvedUrl("shaders/spectrum.frag.qsb")
     }
 

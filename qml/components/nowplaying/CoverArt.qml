@@ -13,6 +13,8 @@ import "../motion/morph.js" as Morph
 // The art is painted by a Shape whose ShapePath.fillItem samples the Image texture (Qt 6.8+),
 // so the clipping costs no shader or layer: the circle is the same PathRectangle as the square
 // with its radius at half the side (PathRectangle clamps it), so both modes share one path.
+// With the reactive on (`aura`) CoverSleeve paints it instead, minus the shards CoverAura has in
+// the air; at rest both paint the same whole cover.
 // The larger layout slot leaves room for hover tilt. The reactive rim sits directly on the art
 // in both shapes so it follows that tilt and the cover flight.
 // T4: the art itself is a button (`artButton`, round in circular mode): a click, Enter or Space
@@ -39,6 +41,9 @@ Item {
     property bool circular: false
     property bool frame: false           // square art with room for the reactive frame (v0.9.2)
     property bool aura: false            // the light around the sleeve (NowPlaying: visualizer on)
+    // Free room for that matter: from the art's centre to the text beside it, and under the art.
+    property real auraSideRoom: Infinity
+    property real auraBelowRoom: Infinity
     property alias ringSlot: ring
     property bool tiltEnabled: true      // NowPlaying turns it off while the cover is flying
     property bool playing: Player.isPlaying
@@ -62,6 +67,7 @@ Item {
     readonly property real artSize: Math.min(width, height) * (circular ? Theme.nowPlaying.cookieRatio
                                                                : frame ? Theme.nowPlaying.squareArtRatio : 1)
     readonly property real artCorner: art.cornerRadius
+    readonly property real looseness: stuff.give     // 0 = whole sleeve, 1 = its rim follows the music
 
 
     // ------------------------------------------------------------ tilt
@@ -121,29 +127,23 @@ Item {
         }
     }
 
-    // The art's own reactive (CoverAura), behind the sleeve and its shadow. It shares the tilt and
-    // the lift, and trails the pointer a little less than the art, so it reads as a layer behind.
-    Loader {
-        id: auraLayer
-        objectName: "npAuraLayer"
-        anchors.centerIn: parent
-        active: root.aura
-        visible: active && root.hasArt && opacity > 0
-        opacity: root.ringReveal
-        scale: root.lift
-        transform: [
-            Matrix4x4 {
-                matrix: root.aimX === 0 && root.aimY === 0 ? Qt.matrix4x4()
-                    : Qt.matrix4x4(Morph.tilt(auraLayer.width / 2, auraLayer.height / 2, -root.aimY * Theme.motion.tiltMax,
-                                              root.aimX * Theme.motion.tiltMax, Theme.motion.tiltPerspective))
-            },
-            Translate { x: root.aimX * Theme.v5.parallaxArt / 2; y: root.aimY * Theme.v5.parallaxArt / 2 }
-        ]
-        sourceComponent: CoverAura {
-            artSize: root.artSize
-            artCorner: root.artCorner
-            shape: Visualizer.shape
-            reach: Math.min(root.artSize * Theme.nowPlaying.auraReach, Theme.nowPlaying.auraReachMax)
+    // The art's own reactive: the cover made of matter. What its three layers share.
+    CoverMatter {
+        id: stuff
+        artSize: root.artSize
+        artCorner: root.artCorner
+        sideRoom: root.auraSideRoom
+        belowRoom: root.auraBelowRoom
+        loose: root.aura && root.hasArt ? root.ringReveal : 0
+        art: root.front ? root.front.image : null
+        artBefore: turning.running ? root.backFace().image : null
+        NumberAnimation on turn {
+            id: turning
+            running: false
+            from: 0
+            to: 1
+            easing.type: Easing.Bezier
+            easing.bezierCurve: Theme.motion.easeInOut
         }
     }
 
@@ -194,6 +194,8 @@ Item {
             fade.target = front
             fade.duration = Theme.motion.artFade
             fade.start()
+            turning.duration = Theme.motion.artFade
+            turning.restart()
             if (Theme.motion.scale > 0) {
                 front.scale = Theme.motion.artFadeZoom
                 settle.target = front
@@ -220,6 +222,7 @@ Item {
         // Animators retain their render-thread value until stopped/completed.
         if (settle.running) settle.complete()
         if (fade.running) fade.complete()
+        if (turning.running) turning.complete()
         springX.stop()
         springY.stop()
         springLift.stop()
@@ -253,6 +256,7 @@ Item {
     component Face: Item {
         id: face
         property alias source: image.source
+        readonly property alias image: image
         readonly property alias status: image.status
         anchors.fill: parent
         visible: status === Image.Ready
@@ -272,8 +276,15 @@ Item {
         readonly property matrix4x4 textureFit: PlanarTransform.fromScale(
             width / Math.max(1, image.implicitWidth), height / Math.max(1, image.implicitHeight))
 
+        // With the reactive on, the same picture minus the shards that are in the air.
+        Loader {
+            anchors.fill: parent
+            active: root.aura
+            sourceComponent: CoverSleeve { matter: stuff; art: image }
+        }
         Shape {
             anchors.fill: parent
+            visible: !root.aura
             preferredRendererType: Shape.CurveRenderer
             ShapePath {
                 // The circle keeps the soft rim the cookie had.
@@ -319,6 +330,18 @@ Item {
         Face { id: faceA }
         Face { id: faceB; opacity: 0 }
 
+        // The shards in the air and their dust: some pass behind the sleeve, the rest in front of it.
+        Repeater {
+            model: root.aura ? [0, 2, 1] : []
+            CoverAura {
+                required property int modelData
+                matter: stuff
+                sheet: modelData
+                z: sheet === 1 ? 2.5 : -1
+                aim: Qt.vector2d(root.aimX, root.aimY)
+            }
+        }
+
         // The reactive rim tilts with the sleeve, inside its silhouette.
         Item {
             id: ring
@@ -337,7 +360,8 @@ Item {
             opacity: root.hoverAmount
             z: 3
             ShapePath {
-                strokeColor: Qt.rgba(1, 1, 1, Theme.dark ? 0.16 : 0.28)
+                // No straight edge while the rim is loose.
+                strokeColor: Qt.rgba(1, 1, 1, (Theme.dark ? 0.16 : 0.28) * (1 - root.looseness))
                 strokeWidth: Theme.stroke.hairline
                 fillGradient: RadialGradient {
                     centerX: art.width / 2 - root.aimX * Theme.v5.parallaxGlare
