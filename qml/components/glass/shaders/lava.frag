@@ -72,10 +72,12 @@ void main() {
     vec3 light = l0 * mix(A, B, m0) + l1 * mix(B, A, 0.12) + l2 * mix(A, B, m2) + l3 * mix(B, A, 0.25) + l4 * mix(A, B, 0.20);
     float body = max(luma(A) * 0.5 + luma(B) * 0.5, 0.05);
     // Dark between the lamps: the air falls off faster than the hearts, so there is depth.
-    light *= pow(min(luma(light) / body, 1.6), 0.55) * amount * (1.0 + 0.45 * pulse);
+    light *= pow(min(luma(light) / body, 1.6), 0.80) * amount * (1.0 + 0.45 * pulse);
 
     // Under the page the light holds back; behind the glass and in the seams it may burn.
-    float bound = lum;
+    // A dim gold is brown wherever it lies flat: on the page it stays nearly out, around it burns more.
+    float low = lum * mix(1.0, 0.45, gold * dark), high = open * mix(1.0, 1.25, gold * dark);
+    float bound = low;
     if (page.z > 0.0) {
         vec2 soft = vec2(0.16 / a, 0.16);
         vec2 q = qt_TexCoord0;
@@ -83,14 +85,16 @@ void main() {
                      * smoothstep(page.y - soft.y, page.y + soft.y * 0.3, q.y) * (1.0 - smoothstep(page.y + page.w - soft.y * 0.3, page.y + page.w + soft.y, q.y));
         // Dark: the page is lit from above, like a stage, and its lower half falls to black. There
         // is where a flat dim colour would look like mud.
-        float deep = smoothstep(page.y + page.w * 0.04, page.y + page.w * 0.62, q.y);
-        bound = mix(open, lum * mix(1.0, 0.20, deep * dark), inside);
+        // The dark is a bowl with no edge of its own: a rectangle would show.
+        vec2 b = (q - vec2(page.x + page.z * 0.5, page.y + page.w * 0.86)) / vec2(page.z * 0.62, page.w * 0.74);
+        float deep = exp(-1.7 * dot(b, b));
+        bound = mix(high, low, inside) * mix(1.0, 0.16, deep * dark);
     }
 
     vec3 g = toLinear(ground.rgb), col;
     if (dark > 0.5) {
         // Exposure: the hearts sit close to the bound, everything else falls away from it.
-        vec3 lit = light * open * 2.3 / body;
+        vec3 lit = light * high * 2.3 / body;
         col = g + lit;
         float L = luma(col), G = luma(g);
         float room = max(bound - G, 1e-4);
@@ -98,7 +102,7 @@ void main() {
         col *= to / max(L, 1e-5);
         // A dim yellow is brown to the eye: where a warm light fades it also loses its colour,
         // so it reads as gold falling to black.
-        col = mix(vec3(to), col, mix(1.0, smoothstep(0.0, open * 0.75, to), gold));
+        col = mix(vec3(to), col, mix(1.0, smoothstep(0.0, high * 0.60, to), gold));
     } else {
         // Paper: the light tints it, as a wash of watercolour would.
         float k = min(1.0, luma(light) / body);

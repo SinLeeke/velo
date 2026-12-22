@@ -1873,7 +1873,7 @@ QtObject {
         // Library chrome (sidebar, player bar) over a quiet backdrop (no cover bloom, only bg +
         // ambient, both bounded): far less tint, so the ambient shows through the frost. With a
         // cover bloom behind it keeps G3's tint (check_contrast.py, glass.chrome).
-        readonly property real quietChrome: theme.dark ? 0.50 : 0.55
+        readonly property real quietChrome: theme.dark ? 0.58 : 0.55
         readonly property real chromeSaturation: 1.5   // docs (Card): the face saturates 1.5x
         // G5a-3: Liquid Glass slider (docs: Slider). A white pill at rest (restFrost 1) that clears
         // into a lens bending the track while held (refraction 37 of 120 units, dispersion 0.12,
