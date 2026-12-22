@@ -20,7 +20,7 @@ Item {
     property real lift: 0
     property real decode: Theme.px(300)
     readonly property int status: picture.status
-    readonly property bool ready: picture.status === Image.Ready || heart || source.toString() === ""
+    readonly property bool ready: picture.status === Image.Ready || picture.status === Image.Error || heart || source.toString() === ""
 
     Image {
         id: picture

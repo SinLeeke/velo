@@ -68,6 +68,7 @@ Item {
     // Main binds this to "Now Playing is on screen" (single source for Visualizer.setSurfaces).
     property alias nowPlayingVisible: player.nowPlayingVisible
     readonly property alias currentPageItem: pageLoader.item
+    readonly property bool pageMoving: pageLoader.moving
     // The container can override the display-name fallback with authoritative ownership.
     property var playlistOwnershipResolver: function(id, owner) {
         return Backend.Account.displayName !== "" && owner === Backend.Account.displayName
@@ -107,6 +108,22 @@ Item {
         freshEntry = fresh
         pageLoader.begin(direction)
     }
+    function ensurePage(kind) {
+        const family = pageFamily(kind)
+        let page = pageCache[family]
+        if (page) return page
+        page = pageComponent(kind).createObject(pageLoader, { visible: false, enabled: false })
+        // Pages made for the stage run from edge to edge; the others keep to the clear middle.
+        const wide = page.stageAware === true
+        page.x = wide ? 0 : Qt.binding(() => Theme.stage.left)
+        page.y = wide ? 0 : Qt.binding(() => Theme.stage.strip)
+        page.width = wide ? Qt.binding(() => pageLoader.width) : Qt.binding(() => Math.max(0, pageLoader.width - Theme.stage.left - Theme.stage.right))
+        page.height = wide ? Qt.binding(() => pageLoader.height) : Qt.binding(() => Math.max(0, pageLoader.height - Theme.stage.strip))
+        pageCache[family] = page
+        return page
+    }
+    // The list page is built while Inicio is being looked at: the first one opens like the rest.
+    Timer { interval: 1400; running: root.visible && !root.pageCache["tracks"]; onTriggered: root.ensurePage("playlist") }
     function activate() {
         const entry = pendingEntry
         pendingEntry = null
@@ -137,18 +154,8 @@ Item {
         }
         if (entry.kind !== "settings") loadedRouteKey = routeKey
         const family = pageFamily(entry.kind)
-        let page = pageCache[family]
-        const reused = !!page
-        if (!page) {
-            page = pageComponent(entry.kind).createObject(pageLoader, { visible: false, enabled: false })
-            // Pages made for the stage run from edge to edge; the others keep to the clear middle.
-            const wide = page.stageAware === true
-            page.x = wide ? 0 : Qt.binding(() => Theme.stage.left)
-            page.y = wide ? 0 : Qt.binding(() => Theme.stage.strip)
-            page.width = wide ? Qt.binding(() => pageLoader.width) : Qt.binding(() => Math.max(0, pageLoader.width - Theme.stage.left - Theme.stage.right))
-            page.height = wide ? Qt.binding(() => pageLoader.height) : Qt.binding(() => Math.max(0, pageLoader.height - Theme.stage.strip))
-            pageCache[family] = page
-        }
+        const reused = !!pageCache[family]
+        const page = ensurePage(entry.kind)
         if (!page) return
         if (family === "tracks") { page.playlistId = itemId; page.ownPlaylist = Qt.binding(() => root.ownPlaylist) }
         else if (family === "profile") page.userId = itemId
@@ -164,6 +171,7 @@ Item {
         recentPageFamilies = recentPageFamilies.filter(f => f !== family).concat(family).slice(-6)
         pageLoader.item = page
         page.enabled = true; page.visible = true
+        if (travel.running && page.sleeve) travel.awaited = page.sleeve
         stirGlass(3000)
         Qt.callLater(syncActiveScroller)
         // Atrás / Adelante: back to where the page was scrolled (P2-5), once its rows are there.
@@ -307,6 +315,7 @@ Item {
         player.glassSurface.stir(ms)
     }
     readonly property alias player: player
+    readonly property alias travel: travel
     readonly property alias glassBackdrop: glassBackdrop
     // Mouse side buttons (XButton1 / XButton2): Atrás / Adelante, like Alt+← / Alt+→. Under
     // everything: it only accepts those two buttons, so clicks and wheel reach the pages, and

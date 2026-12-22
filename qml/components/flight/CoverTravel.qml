@@ -9,7 +9,10 @@ Item {
     id: travel
     property Item origin: null               // a CoverPiece-like item: `source`, `heart`, `portrait`
     property string art: ""                  // the picture on its way (the page shows it until Rust sends its own)
-    readonly property bool running: trip.running
+    // Until it has landed and the sleeve it becomes has its picture (`awaited`): never a blank.
+    property Item awaited: null
+    readonly property bool running: armed || trip.running || (awaited !== null && !awaited.ready)
+    property bool armed: false
     signal landed()
     enabled: false
 
@@ -32,24 +35,39 @@ Item {
         moveY.from = from.y; moveY.to = to.y
         grow.from = from.side / side; grow.to = to.side / side
         flyer.x = from.x; flyer.y = from.y; flyer.scale = grow.from
+        armed = true
+        if (flyer.ready) launch()
+        else patience.restart()
+    }
+    // It leaves once its picture is decoded (at once when it comes from the cache).
+    function launch() {
+        if (!armed) return
+        armed = false
+        hide(leaving)
         trip.start()
     }
+    property Item leaving: null
+    Timer { id: patience; interval: 120; onTriggered: travel.launch() }
     function go(piece, to) {
+        awaited = null
         art = String(piece.source)
         origin = piece
-        hide(piece)
+        leaving = piece
         start(piece, spot(piece), { x: to.x, y: to.y, side: to.width }, to.width)
     }
     function back(sleeve) {
         const home = origin
         origin = null
         if (!home) return
-        hide(home)
+        leaving = home
+        awaited = null
         start(sleeve, spot(sleeve), spot(home), sleeve.width)
     }
     CoverPiece {
         id: flyer
-        visible: trip.running
+        visible: travel.running && !travel.armed
+        onReadyChanged: if (ready) travel.launch()
+        height: width
         transformOrigin: Item.TopLeft
         decode: Theme.stage.sleeveMax * 0.75
         cornerRadius: Theme.stage.sleeveRadius
