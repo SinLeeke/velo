@@ -854,6 +854,18 @@ impl MusicProvider for SessionApi {
             .await
     }
 
+    /// Sin la consulta de sugerencias (hash caducado, sin sesión) sirve la búsqueda normal.
+    async fn search_suggestions(&self, query: &str) -> Result<SearchSuggestions> {
+        let internal = async { catalog::suggest(&self.session().await?, query).await };
+        let plain = async {
+            Ok(SearchSuggestions {
+                queries: Vec::new(),
+                results: self.search(query, 0, 10).await?,
+            })
+        };
+        self.or_web("search suggestions", internal, plain).await
+    }
+
     async fn user_profile(&self, user_id: &str) -> Result<PublicProfile> {
         self.or_web(
             "user profile",

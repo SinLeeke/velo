@@ -17,7 +17,8 @@ import "../glass"
 //    list and a second Esc leaves the field.
 //  - A suggested artist, album or playlist emits `navigate`; a song runs the full search for it
 //    (so "Mejor resultado" shows it with its play button), as the search page did before T3.
-// Spotify gives no text autocomplete: suggestions are real catalogue rows (docs/F1-F2-busqueda.md).
+//  - Spotify's completed texts (kind "query") come first; choosing one searches that text.
+// Rows arrive already ranked from Rust; here the typed words are only set in bold.
 // There is no search history in the backend yet, so an empty focused field shows nothing.
 Item {
     id: box
@@ -36,8 +37,35 @@ Item {
         case "artist": return qsTr("Artista")
         case "album": return qsTr("Álbum")
         case "playlist": return qsTr("Playlist")
+        case "query": return qsTr("Búsqueda")
         default: return ""
         }
+    }
+    // Title as StyledText with the typed words in bold: word starts only, ignoring case and
+    // accents. Folding is one code unit per code unit, so positions match the original title.
+    readonly property var wordBreak: /[\s\-_.,:;!¡?¿"'’()\[\]{}\/\\&+*#«»“”|<>~=]/
+    function fold(text) {
+        let out = ""
+        for (let i = 0; i < text.length; ++i) out += text[i].normalize("NFD").charAt(0).toLowerCase().charAt(0)
+        return out
+    }
+    function highlight(title, query) {
+        const plain = fold(title)
+        const marked = []
+        for (const word of fold(query).split(wordBreak)) {
+            if (word === "") continue
+            for (let at = plain.indexOf(word); at >= 0; at = plain.indexOf(word, at + 1))
+                if (at === 0 || wordBreak.test(plain[at - 1]))
+                    for (let i = at; i < at + word.length; ++i) marked[i] = true
+        }
+        const escapes = {"&": "&amp;", "<": "&lt;", ">": "&gt;"}
+        let out = ""
+        for (let i = 0; i < title.length; ++i) {
+            if (marked[i] && !marked[i - 1]) out += "<b>"
+            out += escapes[title[i]] || title[i]
+            if (marked[i] && !marked[i + 1]) out += "</b>"
+        }
+        return out
     }
     // Ctrl+F / Ctrl+L / «Buscar» of the sidebar: into the field with its text selected.
     function focusField() {
@@ -58,7 +86,8 @@ Item {
         submitted(q)
     }
     function openRow(row) {
-        if (row.kind === "track") submit(row.subtitle !== "" ? row.title + " " + row.subtitle : row.title)
+        if (row.kind === "query") submit(row.title)
+        else if (row.kind === "track") submit(row.subtitle !== "" ? row.title + " " + row.subtitle : row.title)
         else {
             const kind = row.kind, id = row.objectId, owner = kind === "playlist" ? row.subtitle : ""
             closeSuggestions()
@@ -369,6 +398,7 @@ Item {
             required property string imageUrl
             readonly property bool current: suggestionList.inFront && index === box.suggestIndex
             readonly property bool isSong: kind === "track"
+            readonly property bool isQuery: kind === "query"
             readonly property bool saved: isSong && box.savedSongs[uri] === true
             readonly property bool savedKnown: isSong && box.savedSongs[uri] !== undefined
             // Ask once the suggestion is pointed at (mouse or arrows), not for every row.
@@ -382,7 +412,8 @@ Item {
             Accessible.role: Accessible.ListItem
             Accessible.name: qsTr("%1, %2").arg(title).arg(box.kindLabel(kind))
             Accessible.selected: current
-            Accessible.description: isSong ? qsTr("Ver resultados de esta canción") : qsTr("Abrir %1").arg(box.kindLabel(kind))
+            Accessible.description: isQuery ? qsTr("Buscar este texto")
+                : isSong ? qsTr("Ver resultados de esta canción") : qsTr("Abrir %1").arg(box.kindLabel(kind))
             Accessible.onPressAction: if (suggestionList.enabled) box.openRow(suggestion)
             SequentialAnimation {
                 id: reveal
@@ -403,7 +434,8 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     source: suggestion.imageUrl
                     portrait: suggestion.kind === "artist"
-                    fallback: suggestion.kind === "artist" ? Qt.resolvedUrl("../../icons/person.svg")
+                    fallback: suggestion.isQuery ? Qt.resolvedUrl("../../icons/search.svg")
+                            : suggestion.kind === "artist" ? Qt.resolvedUrl("../../icons/person.svg")
                             : suggestion.kind === "track" ? Qt.resolvedUrl("../../icons/music_note.svg") : Qt.resolvedUrl("../../icons/library_music.svg")
                     // Same hover play disc as the sidebar rows: plays the song or the context.
                     HoverPlayButton {
@@ -412,19 +444,29 @@ Item {
                         size: "sm"
                         implicitWidth: Theme.g3.playRow
                         iconSize: Theme.g3.playRowIcon
-                        uri: suggestion.uri
+                        uri: suggestion.isQuery ? "" : suggestion.uri
                         name: suggestion.title
                         shown: suggestion.hovered || suggestion.current
                     }
                 }
                 Column {
                     anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(0, suggestion.availableWidth - artwork.width - Theme.icon.sm - 2 * parent.spacing
+                    width: Math.max(0, suggestion.availableWidth - artwork.width - parent.spacing
+                           - (chevron.visible ? chevron.width + parent.spacing : 0)
                            - (addButton.visible ? addButton.width + parent.spacing : 0))
                     spacing: Theme.space.xxs
-                    LibraryLabel { width: parent.width; text: suggestion.title; font.weight: Theme.type.semibold }
                     LibraryLabel {
+                        objectName: "suggestionTitle"
                         width: parent.width
+                        textFormat: Text.StyledText
+                        text: box.highlight(suggestion.title, box.displayedQuery)
+                        font.weight: Theme.type.medium
+                        Accessible.name: suggestion.title
+                    }
+                    LibraryLabel {
+                        objectName: "suggestionSubtitle"
+                        width: parent.width
+                        visible: !suggestion.isQuery
                         text: suggestion.subtitle !== "" ? qsTr("%1 · %2").arg(box.kindLabel(suggestion.kind)).arg(suggestion.subtitle) : box.kindLabel(suggestion.kind)
                         color: Theme.textSecondary
                         font.pixelSize: Theme.type.caption
@@ -454,7 +496,9 @@ Item {
                     }
                 }
                 IconImage {
+                    id: chevron
                     anchors.verticalCenter: parent.verticalCenter
+                    visible: !suggestion.isQuery
                     source: Qt.resolvedUrl("../../icons/chevron_right.svg")
                     sourceSize: Qt.size(Theme.icon.sm, Theme.icon.sm)
                     color: Theme.textSecondary

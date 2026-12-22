@@ -2,7 +2,8 @@
 
 use serde_json::Value;
 use velo_domain::{
-    Album, Artist, ArtistRef, ImageRef, Page, Playlist, PublicProfile, Result, SearchResults, Track,
+    Album, Artist, ArtistRef, ImageRef, Page, Playlist, PublicProfile, Result, SearchItem,
+    SearchResults, SearchSuggestions, Track,
 };
 
 fn malformed() -> velo_domain::VeloError {
@@ -359,12 +360,80 @@ fn page<T>(v: &Value, parse: impl Fn(&Value) -> Result<T>) -> Result<Page<T>> {
 
 pub(super) fn parse_search(v: &Value) -> Result<SearchResults> {
     let s = object(&v["searchV2"])?;
-    Ok(SearchResults {
+    let mut results = SearchResults {
         tracks: page(&s["tracksV2"], |i| track(&i["item"]["data"]))?,
         albums: page(&s["albumsV2"], |i| album(&i["data"]))?,
         artists: page(&s["artists"], |i| artist(&i["data"]))?,
         playlists: page(&s["playlists"], |i| playlist(&i["data"]))?,
+        ..Default::default()
+    };
+    for item in top_items(s) {
+        let uri = item.uri();
+        results.top.push(uri.to_owned());
+        let listed = results.tracks.items.iter().any(|t| t.uri == uri)
+            || results.albums.items.iter().any(|a| a.uri == uri)
+            || results.artists.items.iter().any(|a| a.uri == uri)
+            || results.playlists.items.iter().any(|p| p.uri == uri);
+        if !listed {
+            results.top_only.push(item);
+        }
+    }
+    Ok(results)
+}
+
+pub(super) fn parse_suggestions(v: &Value) -> Result<SearchSuggestions> {
+    let s = object(&v["searchV2"])?;
+    let queries: Vec<String> = s["topResultsV2"]["itemsV2"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|row| row["item"]["__typename"] == "SearchAutoCompleteEntity")
+        .filter_map(|row| row["item"]["data"]["text"].as_str())
+        .filter(|text| !text.trim().is_empty())
+        .map(str::to_owned)
+        .collect();
+    let items = top_items(s);
+    // Una respuesta sin nada reconocible cuenta como fallo: entra la búsqueda normal.
+    if queries.is_empty() && items.is_empty() {
+        return Err(malformed());
+    }
+    Ok(SearchSuggestions {
+        queries,
+        results: SearchResults {
+            top: items.iter().map(|i| i.uri().to_owned()).collect(),
+            top_only: items,
+            ..Default::default()
+        },
     })
+}
+
+/// `topResultsV2`: el orden de relevancia de Spotify (`itemsV2` manda, `featured` va después).
+/// Lo que Velo no muestra (podcasts, géneros, usuarios, secciones) o llega roto se salta.
+fn top_items(s: &Value) -> Vec<SearchItem> {
+    let top = &s["topResultsV2"];
+    let rows = |key: &str| top[key].as_array().into_iter().flatten();
+    let mut items: Vec<SearchItem> = Vec::new();
+    for data in rows("itemsV2")
+        .map(|row| &row["item"]["data"])
+        .chain(rows("featured").map(|row| &row["data"]))
+    {
+        if let Some(item) = top_item(data) {
+            if !items.iter().any(|i| i.uri() == item.uri()) {
+                items.push(item);
+            }
+        }
+    }
+    items
+}
+
+fn top_item(v: &Value) -> Option<SearchItem> {
+    match v["uri"].as_str()?.split(':').nth(1)? {
+        "track" => track(v).ok().map(SearchItem::Track),
+        "artist" => artist(v).ok().map(SearchItem::Artist),
+        "album" => album(v).ok().map(SearchItem::Album),
+        "playlist" => playlist(v).ok().map(SearchItem::Playlist),
+        _ => None,
+    }
 }
 
 pub(super) fn parse_album(v: &Value) -> Result<Album> {
@@ -1152,6 +1221,68 @@ mod tests {
             release_date(&json!({"isoString":"2018-10-19T00:00:00Z","precision":"MONTH"})).unwrap(),
             "2018-10"
         );
+    }
+
+    #[test]
+    fn top_results_keep_spotify_order_and_skip_what_velo_does_not_show() {
+        const QUEEN: &str = "spotify:artist:1dfeR4HaWDbWqFHLkxsg1d";
+        let clean = parse_search(&data(SEARCH)).unwrap();
+        // itemsV2 first (its nested section is skipped), then the featured playlists.
+        assert_eq!(clean.top[0], QUEEN);
+        assert_eq!(clean.top[1], "spotify:track:2JiDi0qAXsPwhPqA2qaKGt");
+        assert!(clean.top[..4].iter().all(|u| !u.contains(":playlist:")));
+        assert!(clean.top[4..].iter().all(|u| u.contains(":playlist:")));
+        assert!(clean.top.len() > 4);
+        assert!(
+            clean
+                .top_only
+                .iter()
+                .all(|i| clean.top.iter().any(|u| u == i.uri()))
+        );
+        assert!(!clean.top_only.iter().any(|i| i.uri() == QUEEN));
+
+        let mut v = data(SEARCH);
+        let rows = v["searchV2"]["topResultsV2"]["itemsV2"]
+            .as_array_mut()
+            .unwrap();
+        for data in [
+            json!({"__typename":"Podcast","uri":"spotify:show:abc","name":"P"}),
+            json!({"__typename":"Genre","uri":"spotify:genre:abc","name":"G"}),
+            json!({"__typename":"User","uri":"spotify:user:abc"}),
+            json!({"__typename":"Track","uri":"spotify:track:broken","duration":"x"}),
+            json!({"__typename":"NotFound"}),
+            Value::Null,
+        ] {
+            rows.insert(0, json!({"item":{"data":data}}));
+        }
+        rows.insert(0, Value::Null);
+        assert_eq!(parse_search(&v).unwrap().top, clean.top);
+        v["searchV2"]["topResultsV2"] = Value::Null;
+        let none = parse_search(&v).unwrap();
+        assert!(none.top.is_empty() && none.top_only.is_empty());
+        assert_eq!(none.tracks, clean.tracks);
+    }
+
+    #[test]
+    fn suggestions_fixture_gives_completed_texts_and_entities() {
+        const SUGGESTIONS: &str =
+            include_str!("../../tests/fixtures/pathfinder/search_suggestions.json");
+        let s = parse_suggestions(&data(SUGGESTIONS)).unwrap();
+        assert_eq!(
+            s.queries,
+            [
+                "queen",
+                "queens of the stone age",
+                "queen st",
+                "queen: greatest hits"
+            ]
+        );
+        assert_eq!(s.results.top.len(), 6);
+        assert_eq!(s.results.top_only.len(), 6);
+        assert!(matches!(&s.results.top_only[0], SearchItem::Artist(a) if a.name == "Queen"));
+        let empty = json!({"searchV2":{"topResultsV2":{"itemsV2":[]}}});
+        assert!(parse_suggestions(&empty).is_err());
+        assert!(parse_suggestions(&json!({})).is_err());
     }
 
     #[test]

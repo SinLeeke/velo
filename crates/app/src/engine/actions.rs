@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use velo_domain::{MusicProvider, Result, Track, VeloError};
+use velo_domain::{Artist, MusicProvider, Result, SearchItem, SearchResults, Track, VeloError};
 
 use super::player::PlayerCtl;
 use super::{Bus, Env};
@@ -855,17 +855,47 @@ fn sleep_identity(state: &SourceState) -> Option<(String, String, bool)> {
     Some((uri, state.device_name.clone(), state.own_engine))
 }
 
-fn dj_request_seed<'a>(query: &str, results: &'a velo_domain::SearchResults) -> Option<&'a str> {
-    use super::tracklist::fold;
+/// Artistas de la respuesta, también los que solo vinieron en `top`.
+fn found_artists(results: &SearchResults) -> impl Iterator<Item = &Artist> {
+    let only_top = results.top_only.iter().filter_map(|item| match item {
+        SearchItem::Artist(artist) => Some(artist),
+        _ => None,
+    });
+    results.artists.items.iter().chain(only_top)
+}
 
-    let query = fold(query);
-    results
-        .artists
-        .items
+fn found_tracks(results: &SearchResults) -> impl Iterator<Item = &Track> {
+    let only_top = results.top_only.iter().filter_map(|item| match item {
+        SearchItem::Track(track) => Some(track),
+        _ => None,
+    });
+    results.tracks.items.iter().chain(only_top)
+}
+
+/// Semilla de un pedido al DJ: el primer artista o canción según el ranking del buscador.
+fn dj_request_seed<'a>(query: &str, results: &'a SearchResults) -> Option<&'a str> {
+    use super::search::rank;
+
+    let rows: Vec<(&'a str, &'a str, String)> = found_artists(results)
+        .map(|a| (a.uri.as_str(), a.name.as_str(), String::new()))
+        .chain(found_tracks(results).map(|t| (t.uri.as_str(), t.title.as_str(), t.artist_line())))
+        .collect();
+    let docs: Vec<_> = rows
         .iter()
-        .find(|artist| fold(&artist.name) == query)
-        .map(|artist| artist.uri.as_str())
-        .or_else(|| results.tracks.items.first().map(|track| track.uri.as_str()))
+        .map(|(uri, title, artists)| rank::Doc {
+            uri,
+            title,
+            artists,
+        })
+        .collect();
+    let best = *rank::order(query, &docs, &results.top).first()?;
+    // Sin coincidencia por nombre ni orden de Spotify (un ánimo, una letra): la primera canción.
+    if !rank::matches(query, &docs[best]) && !results.top.iter().any(|uri| uri == rows[best].0) {
+        if let Some(track) = results.tracks.items.first() {
+            return Some(&track.uri);
+        }
+    }
+    Some(rows[best].0)
 }
 
 enum DjRequestInput {
@@ -890,20 +920,16 @@ async fn plan_dj_request(
     let Some(seed) = dj_request_seed(query, &results) else {
         return Ok(None);
     };
-    let artist = results
-        .artists
-        .items
-        .iter()
-        .find(|artist| artist.uri == seed);
+    let artist = found_artists(&results).find(|artist| artist.uri == seed);
     let track = if let Some(artist) = artist {
-        results.tracks.items.iter().find(|track| {
+        found_tracks(&results).find(|track| {
             track
                 .artists
                 .iter()
                 .any(|credit| credit.id.as_deref() == Some(artist.id.as_str()))
         })
     } else {
-        results.tracks.items.first()
+        found_tracks(&results).find(|track| track.uri == seed)
     };
     let station = match Discover::new(engine, &[]).radio(seed).await {
         Ok(station) => station.tracks,
@@ -970,10 +996,10 @@ impl DjRequestTask {
 #[cfg(test)]
 mod dj_request_tests {
     use super::*;
-    use velo_domain::{Artist, SearchResults};
+    use velo_domain::{Artist, ArtistRef, SearchResults};
 
     #[test]
-    fn dj_request_prefers_an_exact_artist_and_otherwise_the_first_song() {
+    fn dj_request_seed_follows_the_search_ranking() {
         let track = |uri: &str| Track {
             id: None,
             uri: uri.into(),
@@ -1002,8 +1028,43 @@ mod dj_request_tests {
         );
         assert_eq!(
             dj_request_seed("Beyoncé en vivo", &results),
+            Some("spotify:artist:artist")
+        );
+        // Un ánimo que no nombra nada: la primera canción.
+        assert_eq!(
+            dj_request_seed("algo tranquilo", &results),
             Some("spotify:track:first")
         );
+        results.artists.items.insert(
+            0,
+            Artist {
+                id: "other".into(),
+                uri: "spotify:artist:other".into(),
+                name: "Gustavo Cerati".into(),
+                images: vec![],
+                genres: vec![],
+                followers: None,
+            },
+        );
+        results.artists.items.push(Artist {
+            id: "miller".into(),
+            uri: "spotify:artist:miller".into(),
+            name: "Mac Miller".into(),
+            images: vec![],
+            genres: vec![],
+            followers: None,
+        });
+        results.tracks.items[1].artists = vec![ArtistRef {
+            id: Some("miller".into()),
+            name: "Mac Miller".into(),
+        }];
+        for query in ["mac miller", "macmiler"] {
+            assert_eq!(
+                dj_request_seed(query, &results),
+                Some("spotify:artist:miller"),
+                "{query}"
+            );
+        }
         assert_eq!(dj_request_seed("otro", &SearchResults::default()), None);
     }
 

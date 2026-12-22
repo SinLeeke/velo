@@ -33,6 +33,7 @@ TestCase {
     }
     function cleanup() {
         outside.forceActiveFocus()
+        Backend.Library.suggestionTexts = []
         Backend.Library.suggestionDelay = 0
         Backend.Library.cancelSearchSuggestions()
         Theme.reduceMotion = reducedBefore
@@ -41,6 +42,40 @@ TestCase {
         keyClick("a")
         tryCompare(popup, "opened", true)
         wait(0)
+    }
+    function test_completion_row_searches_its_text() {
+        Backend.Library.suggestionTexts = ["adele"]
+        typeAndWait()
+        tryVerify(() => box.front.count === 5 && box.front.itemAtIndex(0) !== null)
+        const row = box.front.itemAtIndex(0)
+        compare(row.kind, "query")
+        compare(row.contentItem.children[0].fallback.toString().split("/").pop(), "search.svg")
+        verify(!findChild(row, "suggestionSubtitle").visible)
+        verify(!findChild(row, "suggestionSaveButton").visible)
+        verify(!findChild(row, "suggestionHoverPlay").visible)
+        compare(findChild(row, "suggestionTitle").text, "<b>a</b>dele")
+        keyClick(Qt.Key_Down)
+        keyClick(Qt.Key_Return)
+        compare(submitted.count, 1)
+        compare(submitted.signalArguments[0][0], "adele")
+        compare(box.text, "adele")
+        verify(!popup.visible)
+    }
+    function test_typed_words_are_bold() {
+        compare(box.highlight("Fleetwood Mac", "mac"), "Fleetwood <b>Mac</b>")
+        compare(box.highlight("Mac Miller", "mil mac"), "<b>Mac</b> <b>Mil</b>ler")
+        compare(box.highlight("Beyoncé", "BEYONCE"), "<b>Beyoncé</b>")
+        compare(box.highlight("Emacs", "mac"), "Emacs")
+        compare(box.highlight("Simon & <Garfunkel>", "gar"), "Simon &amp; &lt;<b>Gar</b>funkel&gt;")
+        compare(box.highlight("Queen", ""), "Queen")
+    }
+    function test_long_highlighted_title_still_elides() {
+        Backend.Library.suggestionTexts = ["a".repeat(200)]
+        typeAndWait()
+        tryVerify(() => box.front.itemAtIndex(0) !== null)
+        const label = findChild(box.front.itemAtIndex(0), "suggestionTitle")
+        tryVerify(() => label.truncated)
+        compare(label.lineCount, 1)
     }
     function test_pending_and_empty_have_feedback() {
         Backend.Library.suggestionDelay = 250
