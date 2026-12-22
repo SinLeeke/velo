@@ -47,6 +47,7 @@ TestCase {
 
     function test_field_sits_in_the_top_bar() {
         const library = makeLibrary()
+        library.width = 1400       // narrower windows trade box width for clear room beside Atrás / Adelante
         const box = library.searchBox
         const field = box.field
         verify(field.visible)

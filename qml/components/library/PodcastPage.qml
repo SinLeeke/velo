@@ -133,27 +133,25 @@ Item {
                 }
             }
             // Reproducir = el último episodio (la lista llega del más nuevo al más viejo).
-            Flow {
-                width: parent.width
-                spacing: Theme.space.lg
-                LibraryButton {
+            Row {
+                spacing: Theme.space.sm
+                LibraryPlayButton {
+                    id: podcastPlay
                     objectName: "podcastPlayButton"
-                    width: Theme.library.cardWidth
-                    primary: true
+                    size: page.width < Theme.library.heroCompactWidth ? "md" : "lg"
                     text: qsTr("Reproducir")
                     iconSource: Qt.resolvedUrl("../../icons/play_arrow_fill.svg")
                     enabled: page.canStart && episodes.count > 0
                     onClicked: page.playAction(0)
                 }
-                IconButton {
+                LibraryButton {
                     id: showMore
                     objectName: "podcastMoreButton"
-                    width: Theme.size.titleBar
-                    height: Theme.size.titleBar
+                    variant: "secondary"; iconOnly: true
+                    anchors.verticalCenter: parent.verticalCenter
+                    implicitHeight: Theme.pill.height
                     text: qsTr("Más opciones de %1").arg(Backend.Library.currentTitle)
                     iconSource: Qt.resolvedUrl("../../icons/more_horiz.svg")
-                    iconSize: Theme.icon.lg
-                    ink: Theme.textSecondary
                     onClicked: showMenu.popup(showMore, 0, showMore.height)
                 }
             }

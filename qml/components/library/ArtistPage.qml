@@ -209,7 +209,7 @@ Item {
             Column {
                 id: headerBlock
                 width: parent.width
-                spacing: Theme.space.xl
+                spacing: Theme.space.lg
                 LibraryPageHeader {
                     width: parent.width
                     kindLabel: qsTr("Artista")
@@ -220,31 +220,46 @@ Item {
                     fallback: Qt.resolvedUrl("../../icons/person.svg")
                     meta: [ LibraryLabel { width: parent.width; visible: text !== ""; text: Backend.Library.currentSubtitle; color: Theme.textSecondary; wrapMode: Text.Wrap } ]
                 }
-                Flow {
-                    width: parent.width
-                    spacing: Theme.space.lg
-                    LibraryButton {
+                // Same row as playlists and albums: the round play disc, then pills whose labels fold
+                // to their glyph, from the last to the first, when the page is narrow.
+                Row {
+                    id: artistActions
+                    readonly property bool canStart: Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium)
+                    readonly property real folded: artistPlay.width + 5 * (Theme.pill.height + spacing)
+                    readonly property real room: headerBlock.width - folded
+                    height: artistPlay.height
+                    spacing: Theme.space.sm
+                    LibraryPlayButton {
+                        id: artistPlay
                         objectName: "artistPlayButton"
-                        width: Theme.library.cardWidth
-                        primary: true
+                        size: headerBlock.width < Theme.library.heroCompactWidth ? "md" : "lg"
                         text: qsTr("Reproducir")
                         iconSource: Qt.resolvedUrl("../../icons/play_arrow_fill.svg")
-                        enabled: Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium)   // starting needs no active session
+                        enabled: artistActions.canStart   // starting needs no active session
                         onClicked: Backend.Player.shuffle ? Backend.Library.shuffleCurrent()
                             : popularList.count > 0 ? Backend.Library.playArtistPopular(0) : Backend.Library.playCurrent()
                     }
                     // Regla 6/8: el mismo «Aleatorio» que en listas y álbumes, utilizable en frío (sin
                     // sesión activa, con Premium) en vez del interruptor apagado.
                     LibraryButton {
+                        id: artistShuffle
                         objectName: "artistShuffleButton"
-                        width: Theme.library.cardWidth
+                        variant: "secondary"
+                        anchors.verticalCenter: parent.verticalCenter
+                        implicitHeight: Theme.pill.height
+                        iconOnly: artistActions.room < labelRoom + artistFollow.labelRoom
                         text: qsTr("Aleatorio")
                         iconSource: Qt.resolvedUrl("../../icons/shuffle.svg")
-                        enabled: Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium)
+                        enabled: artistActions.canStart
                         onClicked: Backend.Library.shuffleCurrent()
                     }
                     LibraryButton {
+                        id: artistFollow
                         objectName: "artistFollowButton"
+                        variant: "secondary"
+                        anchors.verticalCenter: parent.verticalCenter
+                        implicitHeight: Theme.pill.height
+                        iconOnly: artistActions.room < labelRoom
                         text: page.following === 1 ? qsTr("Siguiendo") : qsTr("Seguir")
                         selected: page.following === 1
                         Accessible.checkable: true
@@ -254,29 +269,41 @@ Item {
                         enabled: page.following >= 0 && page.artistUri !== ""
                         onClicked: Backend.Actions.setSaved(page.artistUri, page.following !== 1)
                     }
-                    IconButton {
-                        id: artistMore
-                        width: Theme.size.titleBar
-                        height: Theme.size.titleBar
-                        text: qsTr("Más opciones de %1").arg(Backend.Library.currentTitle)
-                        iconSource: Qt.resolvedUrl("../../icons/more_horiz.svg")
-                        onClicked: { artistMenu.active = true; const menu = artistMenu.item as MediaMenu; menu.popup(artistMore, 0, artistMore.height) }
-                    }
                     // P5b: radio by artist (Player.startRadio) and the DJ asked for this artist.
                     LibraryButton {
+                        id: artistRadio
                         objectName: "artistRadioButton"
+                        variant: "secondary"
+                        anchors.verticalCenter: parent.verticalCenter
+                        implicitHeight: Theme.pill.height
+                        iconOnly: artistActions.room < artistShuffle.labelRoom + artistFollow.labelRoom + labelRoom
                         text: qsTr("Radio")
                         iconSource: Qt.resolvedUrl("../../icons/graphic_eq.svg")
                         Accessible.name: qsTr("Radio de %1").arg(Backend.Library.currentTitle)
-                        enabled: page.artistUri !== "" && (Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium))
+                        enabled: page.artistUri !== "" && artistActions.canStart
                         onClicked: Backend.Player.startRadio(page.artistUri)
                     }
                     LibraryButton {
                         objectName: "artistDjButton"
+                        variant: "secondary"
+                        anchors.verticalCenter: parent.verticalCenter
+                        implicitHeight: Theme.pill.height
+                        iconOnly: artistActions.room < artistShuffle.labelRoom + artistFollow.labelRoom + artistRadio.labelRoom + labelRoom
                         text: qsTr("DJ")
+                        toolTip: Accessible.name
+                        iconSource: Qt.resolvedUrl("../../icons/record_voice_over.svg")
                         Accessible.name: qsTr("Pedir %1 al DJ").arg(Backend.Library.currentTitle)
-                        enabled: Backend.Library.currentTitle !== "" && (Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium))
+                        enabled: Backend.Library.currentTitle !== "" && artistActions.canStart
                         onClicked: Backend.Actions.djRequest(Backend.Library.currentTitle)
+                    }
+                    LibraryButton {
+                        id: artistMore
+                        variant: "secondary"; iconOnly: true
+                        anchors.verticalCenter: parent.verticalCenter
+                        implicitHeight: Theme.pill.height
+                        text: qsTr("Más opciones de %1").arg(Backend.Library.currentTitle)
+                        iconSource: Qt.resolvedUrl("../../icons/more_horiz.svg")
+                        onClicked: { artistMenu.active = true; const menu = artistMenu.item as MediaMenu; menu.popup(artistMore, 0, artistMore.height) }
                     }
                     Loader { id: artistMenu; active: false; sourceComponent: MediaMenu { uri: page.artistUri } }
                 }

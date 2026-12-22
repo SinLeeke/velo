@@ -3,8 +3,9 @@ import QtQuick.Templates as T
 import "../../theme"
 import "../glass"
 
-// Filter chip (pill): artist discography types, search result types (F2). Selected = the
-// blend wash with its ink; idle = surface2. Keyboard focus draws the focus ring.
+// Filter chip (pill): genres, artist discography types, search result types (F2). A PillFrame:
+// tinted and rimmed at rest so it reads as a button, filled with the two blending colours when
+// chosen. Keyboard focus draws the focus ring.
 T.Button {
     id: chip
     property bool glassLensEnabled: true
@@ -43,35 +44,11 @@ T.Button {
     SpringAnimation { id: release; target: chip; property: "pressFactor"; to: 1; spring: Theme.button.spring; damping: Theme.button.damping; epsilon: Theme.button.epsilon }
     readonly property bool hoverShown: live && !selected
     background: Item {
-        Rectangle {   // idle fill (Glass: GlassSheen frost instead)
+        PillFrame {   // Glass: GlassSheen frost instead, until chosen
             anchors.fill: parent
-            visible: !Theme.g3.glass
-            radius: height / 2
-            color: Theme.surface2
-            opacity: chip.selected ? 0 : 1
-            Behavior on opacity {
-                OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-            }
-        }
-        Rectangle {   // hover fill
-            anchors.fill: parent
-            visible: !Theme.g3.glass
-            radius: height / 2
-            color: Theme.surface3
-            opacity: chip.hoverShown ? 1 : 0
-            Behavior on opacity {
-                OpacityAnimator { duration: Math.max(1, chip.hoverShown ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-            }
-        }
-        Rectangle {   // selected fill
-            visible: !chip.travellingSelection
-            anchors.fill: parent
-            radius: height / 2
-            color: Theme.selection
-            opacity: chip.selected && !chip.travellingSelection ? 1 : 0
-            Behavior on opacity {
-                OpacityAnimator { duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-            }
+            visible: !Theme.g3.glass || chip.selected && !chip.travellingSelection
+            hot: chip.hoverShown
+            selected: chip.selected && !chip.travellingSelection
         }
         Item {
             visible: !chip.travellingSelection
@@ -124,7 +101,7 @@ T.Button {
             text: chip.text
             horizontalAlignment: Text.AlignHCenter
             verticalAlignment: Text.AlignVCenter
-            color: Theme.blendText
+            color: chip.travellingSelection ? Theme.blendText : Theme.blendInk
             font.pixelSize: Theme.type.caption
             font.weight: Theme.type.semibold
             opacity: chip.selected ? 1 : 0

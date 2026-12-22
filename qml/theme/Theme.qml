@@ -466,6 +466,17 @@ QtObject {
     // Press: down to feel.pressScale at once, release springs back to 1 with one small overshoot
     // (SpringAnimation on scale, a transform). Motion off (Reducir movimiento, Modo rendimiento,
     // hidden window): the release is instant too.
+    // Secondary controls on a plain page (PillFrame): action pills and genre / filter chips. The
+    // rim keeps 3:1 against the page and the pill's own fill (scripts/check_contrast.py).
+    readonly property QtObject pill: QtObject {
+        readonly property int height: Math.max(theme.px(40), theme.size.minimumHitTarget)
+        readonly property color fill: wash(theme.dark ? 0.30 : 0.12)
+        readonly property color fillHover: wash(theme.dark ? 0.48 : 0.24)
+        readonly property color border: theme.dark ? Qt.rgba(theme.blendText.r, theme.blendText.g, theme.blendText.b, 0.60) : Qt.rgba(theme.blendA.r, theme.blendA.g, theme.blendA.b, 0.80)
+        readonly property color borderHover: theme.dark ? theme.blendText : theme.blendA
+        function wash(share) { return Qt.tint(theme.bg, Qt.rgba(theme.blendA.r, theme.blendA.g, theme.blendA.b, share)) }
+    }
+
     readonly property QtObject button: QtObject {
         readonly property var height: ({ sm: Math.max(theme.px(32), theme.size.minimumHitTarget),
                                          md: Math.max(theme.size.titleBar, theme.size.minimumHitTarget),
@@ -697,6 +708,9 @@ QtObject {
         // R4: list pages, track rows and their menus.
         readonly property int creditsMaxRows: 7                       // credits rows before the list scrolls
         readonly property int gridArtStep: theme.space.xl             // grid cards grow in steps: art decodes per step, not per pixel of a resize
+        readonly property int heroCompactWidth: theme.px(620)         // narrower page headers: smaller art and play disc
+        readonly property int heroCompactCover: theme.px(128)
+        readonly property real heroWash: theme.dark ? 0.30 : 0.18     // strength of the cover's colours behind a page header
         readonly property real heroTitleLines: 1.8                    // page titles longer than this many hero lines use type.display
         readonly property int skeletonRows: 6                         // static placeholder rows while a list first loads
         readonly property color contextMenuShadow: Qt.rgba(0, 0, 0, theme.elevation.popover.alpha)

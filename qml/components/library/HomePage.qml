@@ -290,7 +290,7 @@ Item {
             height: Theme.p5a.washHeight
             Repeater {
                 model: ["dawn", "morning", "afternoon", "night"]
-                delegate: Rectangle {
+                delegate: ShaderEffect {   // dissolves at the sides too: no edge against the panels
                     required property string modelData
                     readonly property color tone: Theme.p5a.wash[modelData]
                     readonly property real alpha: Theme.p5a.washAlpha[modelData]
@@ -303,11 +303,16 @@ Item {
                         enabled: Theme.p5a.washFade > 0 && page.visible
                         OpacityAnimator { duration: Theme.p5a.washFade; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
                     }
-                    gradient: Gradient {
-                        GradientStop { position: 0; color: Qt.rgba(tone.r, tone.g, tone.b, alpha) }
-                        GradientStop { position: 0.55; color: Qt.rgba(tone.r, tone.g, tone.b, alpha * 0.35) }
-                        GradientStop { position: 1; color: Qt.rgba(tone.r, tone.g, tone.b, 0) }
-                    }
+                    property var source: null
+                    property real strength: alpha
+                    property real art: 0
+                    property real radius: 0
+                    property real hold: 0
+                    property real sides: 0.22
+                    property size size: Qt.size(width, height)
+                    property color colorA: tone
+                    property color colorB: tone
+                    fragmentShader: Qt.resolvedUrl("shaders/herowash.frag.qsb")
                 }
             }
         }

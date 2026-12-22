@@ -33,6 +33,7 @@ TestCase {
     }
     function activate(root) {
         const page = findChild(root,"page")
+        waitForItemPolished(findChild(page,"mixButton").parent)   // the row places its buttons on polish
         mouseClick(findChild(page,"mixButton"))
         tryVerify(() => page.mixingList && findChild(page,"mixPair_0") !== null)
         return page

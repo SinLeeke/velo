@@ -9,6 +9,7 @@ Exit 1 (and one line per failure) when a preset breaks a rule:
   - accentFill >= 3:1 on bg and surface1-3, accentFillInk on it (and on its hover) >= 4.5:1
   - blendInk >= 4.5:1 on blendA, blendB and halfway; blendText >= 4.5:1 on every surface and on
     `selection` (blendA wash over bg and surface1-2)
+  - Theme.pill (blendA wash over bg): text and blendText >= 4.5:1 at rest, its rim >= 3:1 on bg
   - Three colours, two that blend and one that stands out (OKLCH): blendA and blendB at most 60
     degrees of hue and 0.12 of OKLab distance apart; accent and accentFill at least 55 degrees
     and 0.14 away from both blends
@@ -126,6 +127,14 @@ def check(presets, glass=None):
             for k in range(5):
                 need(ratio(c["blendInk"], over(c["blendB"], k / 4, c["blendA"])), 4.5,
                      f"{tag} blendInk at {k * 25} % of blendA-blendB")
+            # Theme.pill: action pills and chips must read as buttons on the page.
+            dark = mode == "dark"
+            rim = over(c["blendText"], 0.60, c["bg"]) if dark else over(c["blendA"], 0.80, c["bg"])
+            for name, share in (("fill", 0.30 if dark else 0.12), ("fillHover", 0.48 if dark else 0.24)):
+                pill = over(c["blendA"], share, c["bg"])
+                need(ratio(c["text"], pill), 4.5, f"{tag} text on pill {name}")
+                need(ratio(c["blendText"], pill), 4.5 if name == "fill" else 3, f"{tag} blendText on pill {name}")
+            need(ratio(rim, c["bg"]), 3, f"{tag} pill rim on bg")
             hue, distance = apart(c["blendA"], c["blendB"])
             need(60 - hue, 0, f"{tag} blendA and blendB do not blend (hue {hue:.0f})")
             need(0.12 - distance, 0, f"{tag} blendA and blendB do not blend (distance {distance:.2f})")

@@ -330,7 +330,11 @@ Item {
     }
     Row {
         id: navigation
-        x: Math.min(root.sidebarWidth + Theme.space.gutter, searchBox.x - Theme.searchBox.gap - width)
+        // Beside the sidebar when the centred search box leaves room; otherwise wholly over the
+        // sidebar's own title strip, never straddling its edge.
+        readonly property real beside: root.sidebarWidth + Theme.space.gutter
+        readonly property real room: searchBox.x - Theme.searchBox.gap - width
+        x: room >= beside ? beside : Math.min(root.sidebarWidth - Theme.space.sm - width, room)
         // Inside the title strip, like the official app (buttons there stay clickable: Controls).
         y: Math.round((root.titleInset - height) / 2)
         spacing: Theme.space.sm
@@ -361,7 +365,9 @@ Item {
         id: searchBox
         objectName: "librarySearchBox"
         // Reserve the same space on both sides, including the timer while it is visible.
-        readonly property real sideReserve: Math.max(Theme.size.sidebarMin, root.width - root.searchRight)
+        readonly property real navigationReserve: navigation.beside + navigation.width + Theme.searchBox.gap
+        readonly property real sideReserve: Math.max(Theme.size.sidebarMin, root.width - root.searchRight,
+            root.width - 2 * navigationReserve >= Theme.searchBox.minWidth ? navigationReserve : 0)
         width: Math.max(Theme.size.iconButton, Math.min(Theme.searchBox.maxWidth, root.width - 2 * sideReserve))
         height: Theme.searchBox.height
         anchors.horizontalCenter: parent.horizontalCenter

@@ -195,16 +195,14 @@ Item {
                 }
             }
             // «…» con Copiar enlace (Velo no sigue perfiles: Spotify no da esa API de seguir usuarios).
-            IconButton {
+            LibraryButton {
                 id: profileMore
                 objectName: "profileMoreButton"
                 visible: page.ready && Backend.Library.profileUserId !== ""
-                width: Theme.size.titleBar
-                height: Theme.size.titleBar
+                variant: "secondary"; iconOnly: true
+                implicitHeight: Theme.pill.height
                 text: qsTr("Más opciones de %1").arg(Backend.Library.profileName)
                 iconSource: Qt.resolvedUrl("../../icons/more_horiz.svg")
-                iconSize: Theme.icon.lg
-                ink: Theme.textSecondary
                 onClicked: profileMenu.popup(profileMore, 0, profileMore.height)
             }
             LibraryLabel { width: parent.width; visible: page.failure !== "" && page.status !== "loading"; text: page.failure; color: Theme.textSecondary; wrapMode: Text.Wrap }

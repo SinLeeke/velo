@@ -1,12 +1,14 @@
 import QtQuick
 import QtQuick.Controls.impl
+import QtQuick.Effects
 import "../../theme"
 
 // R4 (P2-2): the header shared by the playlist, album, «Tus me gusta», podcast, artist and
 // profile pages, so the sibling pages keep one order and one scale: artwork, type, title,
 // metadata (the page's own items, `meta: [ … ]`). The page puts its action row below it.
-// The title uses type.hero and drops to type.display only when it would take more than
-// Theme.library.heroTitleLines lines (measured once per title / width, no per-frame work).
+// The title takes the largest of hero / display / lyric at which it fits two lines and no word is
+// cut (measured once per title / width, no per-frame work). A narrow page gets a smaller cover,
+// so the songs start higher.
 Row {
     id: header
     property string kindLabel: ""
@@ -19,15 +21,26 @@ Row {
     property alias artObjectName: artwork.objectName
     property alias titleObjectName: titleLabel.objectName
     property alias meta: metaColumn.data
-    readonly property real artSize: Math.min(Theme.library.headerCover, Math.max(0, (width - spacing) / 2))
+    readonly property bool compact: width < Theme.library.heroCompactWidth
+    readonly property real artSize: Math.min(compact ? Theme.library.heroCompactCover : Theme.library.headerCover,
+                                             Math.max(0, (width - spacing) / 2))
     readonly property real textWidth: Math.max(0, width - artSize - spacing)
-    spacing: Theme.space.xl
+    spacing: compact ? Theme.space.lg : Theme.space.xl
 
     LibraryArtwork {
         id: artwork
         visible: !header.likedArt
         width: header.artSize
         height: width
+        RectangularShadow {   // the sleeve lifts off the wash
+            z: -1
+            anchors.fill: parent
+            radius: header.portrait ? width / 2 : Theme.radius.md
+            offset.y: Theme.elevation.popover.offsetY
+            blur: Theme.elevation.popover.blur
+            spread: Theme.elevation.popover.spread
+            color: Theme.elevation.popoverShadow
+        }
         source: visible ? header.artSource : ""
         portrait: header.portrait
         fallback: header.fallback
@@ -68,9 +81,18 @@ Row {
             font.pixelSize: Theme.type.hero
             font.weight: Theme.type.bold
         }
+        TextMetrics {
+            id: wordMetrics
+            text: header.title.split(/\s+/).reduce((longest, word) => word.length > longest.length ? word : longest, "")
+            font: heroMetrics.font
+        }
         LibraryLabel {
             id: titleLabel
-            readonly property int size: heroMetrics.advanceWidth <= header.textWidth * Theme.library.heroTitleLines ? Theme.type.hero : Theme.type.display
+            readonly property int size: {
+                const need = Math.max(heroMetrics.advanceWidth / Theme.library.heroTitleLines, wordMetrics.advanceWidth * 1.04)
+                return !header.compact && need <= header.textWidth ? Theme.type.hero
+                    : need * Theme.type.display / Theme.type.hero <= header.textWidth ? Theme.type.display : Theme.type.lyric
+            }
             width: parent.width
             visible: text !== ""
             text: header.title
