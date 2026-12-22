@@ -86,8 +86,11 @@ TestCase {
         const oldBands = Backend.Visualizer.bands
         const oldPref = Theme[data.pref]
         const oldKeep = Backend.Settings.performanceKeepVisualizer
+        const oldPause = Theme.pauseInBackground
         try {
             Backend.Settings.performanceKeepVisualizer = true
+            // Losing the focus only rests it with «Pausar en segundo plano» on.
+            Theme.pauseInBackground = true
             Theme[data.pref] = !data.rest
             Backend.Visualizer.bands = [0.2, 0.4, 0.6, 0.8]
             compare(Theme.v7.bands[0], 0.2)
@@ -101,6 +104,7 @@ TestCase {
             Backend.Visualizer.bands = oldBands
             Theme[data.pref] = oldPref
             Backend.Settings.performanceKeepVisualizer = oldKeep
+            Theme.pauseInBackground = oldPause
         }
     }
 }
