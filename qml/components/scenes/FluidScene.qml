@@ -270,6 +270,7 @@ Scene {
         width: scene.inkGrid.width
         height: scene.inkGrid.height
         property Item inkMap: inkLayer
+        property Item skinMap: skinLayer
         fragmentShader: Qt.resolvedUrl("shaders/fluid_skin.frag.qsb")
     }
     Layer { id: skinLayer; sourceItem: relief; textureSize: scene.inkGrid }

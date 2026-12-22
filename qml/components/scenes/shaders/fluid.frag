@@ -101,21 +101,23 @@ void main() {
 
     // The cover's mirror image in the liquid next to it, bent by the relief.
     float near = exp(-away / (0.24 * cover.z)) * hasArt;
+    near *= 1.0 - 0.75 * q;
     vec3 mirror = vec3(0.0);
     if (near > 0.004) {
         vec2 inner = p - 2.0 * n * away + 0.06 * N.xy;
         vec2 at = clamp((inner - cover.xy) / (2.0 * cover.zw) + 0.5, 0.01, 0.99);
         mirror = toLinear(textureLod(art, at, 1.5).rgb);
-        col = dark > 0.5 ? col * (1.0 - 0.25 * near) + 0.38 * near * mirror : mix(col, mirror, 0.30 * near);
+        col = dark > 0.5 ? col * (1.0 - 0.25 * near) + 0.34 * near * mirror : mix(col, mirror, 0.30 * near);
     }
 
-    // A hit: a hot thread, round (its edges fall into the shade) and lit from within.
-    float hot = ink.z;
-    if (hot > 0.01) {
-        vec3 pop = max(fromLab(labPop), 0.0);
-        float core = smoothstep(0.14, 0.40, hot);
-        col += pop * 0.40 * smoothstep(0.02, 0.45, hot) * (1.0 - core) * dark * (1.0 - 0.8 * lumOf(col));
-        col = mix(col, pop * (0.55 + 0.75 * smoothstep(0.30, 0.95, hot)) + 0.22 * smoothstep(0.75, 1.2, hot), core);
+    // A hit: a hot thread of light, white-hot in the middle, and the glow it throws on the liquid.
+    float hot = ink.z, halo = 1.0 - exp(-2.6 * skin.z);
+    if (halo + hot > 0.01) {
+        float core = smoothstep(0.10, 0.34, hot), white = smoothstep(0.30, 0.95, hot);
+        vec3 glow = tone(labPop, mix(0.60, 0.74, dark));
+        vec3 lit = tone(labPop, mix(mix(0.62, 0.72, dark), mix(0.74, 0.95, dark), white));
+        col = mix(col, glow * (0.35 + 0.65 * light), 0.62 * halo * (0.35 + 0.65 * load)) + 0.10 * dark * halo * halo * glow;
+        col = mix(col, lit, core);
     }
 
     // Shadow (it breathes with the bass) and the bead of light where the liquid climbs the sleeve.

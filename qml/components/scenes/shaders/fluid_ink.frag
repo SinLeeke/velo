@@ -21,7 +21,7 @@ layout(binding = 3) uniform sampler2D roomMap;
 layout(binding = 4) uniform sampler2D blur;
 
 const float FADE = 12.0;         // seconds the room takes to forget a stain
-const float HEAT = 0.70;         // seconds a hit stays hot
+const float HEAT = 0.85;         // seconds a hit stays hot (it freezes glowing when the music stops)
 const float SPARK = 0.0175;      // age (of a hit's life) while its thread is laid: one or two steps
 
 vec4 pigment(float t, float d, float w) { return vec4(d * (1.0 - t), d * t, 0.0, w); }
@@ -40,7 +40,7 @@ vec4 stain(vec2 c, vec2 n, float wave, float turn) {
     // Whole stretches of the outline take turns: this blend or the other, loaded or dark.
     float t = smoothstep(0.12, 0.88, 0.5 + 0.6 * lean + 1.1 * boil(c * 3.1 + 3.0, 4.0 * turn) + 0.18 * threads);
     float bright = mix(0.5, smoothstep(0.05, 0.85, k.x), hasArt);
-    float w = 0.10 + 0.32 * bright + 0.42 * boil(c * 3.7 + 11.0, 3.0 * turn) + 0.22 * threads + wave;
+    float w = 0.10 + 0.32 * bright + 0.46 * boil(c * 3.7 + 11.0, 3.0 * turn) + 0.12 * threads + wave;
     return pigment(t, 0.85 + 0.25 * bright + 0.15 * threads, clamp(w, 0.02, 1.2));
 }
 float arc(vec2 c, vec4 hit) {
@@ -77,7 +77,7 @@ void main() {
         ink = mix(ink, smoothRead(inkMap, back, inkCell), (1.0 - exp(-dt * 5.0 * calm)) * (1.0 - still));
 
     ink += (pigment(own.z, 0.9, own.w) - ink) * vec4(1, 1, 0, 1) * (1.0 - exp(-dt * (1.0 - still) * (1.0 + 3.0 * drag.w) / FADE));
-    ink.z *= exp(-dt / HEAT);
+    ink.z *= exp(-dt * (1.0 - still) / HEAT);
 
     float edge = rim(p, cover, corner);
     if (edge < 0.03) {
