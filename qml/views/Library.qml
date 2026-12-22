@@ -384,9 +384,10 @@ Item {
         y: navigation.y
         text: Theme.dark ? qsTr("Usar tema claro") : qsTr("Usar tema oscuro")
         iconSource: Theme.dark ? Qt.resolvedUrl("../icons/light_mode.svg") : Qt.resolvedUrl("../icons/dark_mode.svg")
-        // Main.qml photographs the window and crossfades to the new theme (A1).
-        onClicked: Backend.Settings.theme = Theme.dark ? "light" : "dark"
+        // Main.qml lets the new theme flood out of this button (ThemeReveal).
+        onClicked: Theme.switchTheme(themeButton)
     }
+    readonly property alias themeButton: themeButton
     // No hay settings.svg de Material Symbols Rounded en el repo: tune.svg es el más cercano.
     IconButton {
         id: settingsButton

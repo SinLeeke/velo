@@ -46,7 +46,7 @@ ShaderEffect {
     property color c1: tones[1]
     property color c2: tones[2]
     property color c3: tones[3]
-    readonly property bool blends: visible && Theme.motion.scale > 0
+    readonly property bool blends: visible && Theme.motion.scale > 0 && !Theme.flipping
     Behavior on c0 { enabled: lava.blends; ColorAnimation { duration: Theme.g5.lavaBlend; easing.type: Easing.InOutSine } }
     Behavior on c1 { enabled: lava.blends; ColorAnimation { duration: Theme.g5.lavaBlend; easing.type: Easing.InOutSine } }
     Behavior on c2 { enabled: lava.blends; ColorAnimation { duration: Theme.g5.lavaBlend; easing.type: Easing.InOutSine } }

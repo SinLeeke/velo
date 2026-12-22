@@ -68,10 +68,10 @@ Item {
         fx.gather = 0
         fx.t = 0
         fx.cover = 0
-        photo.sourceItem = source
+        shot.sourceItem = source
         fx.visible = true
         phase = "shoot"
-        photo.scheduleUpdate()
+        shot.scheduleUpdate()
         watchdog.restart()
     }
 
@@ -182,7 +182,7 @@ Item {
         flipped = false
         fx.visible = false
         fx.cover = 0
-        photo.sourceItem = null                         // frees the texture
+        shot.sourceItem = null                         // frees the texture
         finished()
     }
 
@@ -190,7 +190,6 @@ Item {
     onHeightChanged: settle()
     Connections {
         target: Theme
-        function onMotionChanged() { if (!Theme.reveal.on) root.settle() }
         function onInteractionAllowedChanged() { if (!Theme.interactionAllowed) root.settle() }
         function onPerformanceModeChanged() { root.settle() }
         function onReduceMotionChanged() { root.settle() }
@@ -219,7 +218,7 @@ Item {
     Timer { id: watchdog; interval: Theme.reveal.giveUp; onTriggered: root.settle() }
 
     ShaderEffectSource {
-        id: photo
+        id: shot
         anchors.fill: parent
         visible: false
         live: false
@@ -232,7 +231,7 @@ Item {
         id: fx
         anchors.fill: parent
         visible: false
-        property var photo: photo
+        property var photo: shot
         property real cover: 0
         property real gather: 0
         property real t: 0

@@ -183,6 +183,7 @@ FocusScope {
     readonly property real queueBottomReserve: bandReserve
     // T8: the title strip's sleep timer stays left of the tool pill (Main → TitleBar).
     readonly property real titleTrailingReserve: width - toolPill.x + Theme.space.md
+    readonly property Item themeButton: toolPill.themeButton
 
     // ------------------------------------------------------------ S1-NP choreography
     property real presence: 1
@@ -428,8 +429,8 @@ FocusScope {
             root.lyricsToggled(Settings.showLyrics)
         }
         onQueueClicked: root.queueRequested()
-        // Persisted like the Library button; Main.qml crossfades the window (A1).
-        onThemeClicked: Settings.theme = Theme.dark ? "light" : "dark"
+        // Persisted like the Library button; Main.qml floods the window from it (ThemeReveal).
+        onThemeClicked: Theme.switchTheme(themeButton)
         onSettingsClicked: root.settingsRequested()
     }
 
