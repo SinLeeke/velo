@@ -11,6 +11,8 @@ use velo_domain::{CoverArtService, CoverAssets, Palette, Result};
 
 const MAX_DOWNLOAD_BYTES: usize = 8 * 1024 * 1024;
 pub const DEFAULT_CACHE_MAX_BYTES: u64 = 50 * 1024 * 1024;
+/// Aún no se ha recorrido la caché: cuenta como llena, así que la primera escritura la recorre.
+const UNCOUNTED: u64 = u64::MAX / 2;
 const FAILURE_TTL: Duration = Duration::from_secs(5 * 60);
 
 pub struct CoverArtCache {
@@ -20,6 +22,8 @@ pub struct CoverArtCache {
     failures: Mutex<HashMap<String, (Instant, String)>>,
     disk: Mutex<()>,
     max_bytes: AtomicU64,
+    /// Bytes en disco según el último recuento más lo escrito desde entonces.
+    used_bytes: AtomicU64,
 }
 impl CoverArtCache {
     pub fn new() -> Result<Self> {
@@ -33,6 +37,7 @@ impl CoverArtCache {
             failures: Mutex::new(HashMap::new()),
             disk: Mutex::new(()),
             max_bytes: AtomicU64::new(DEFAULT_CACHE_MAX_BYTES),
+            used_bytes: AtomicU64::new(UNCOUNTED),
         })
     }
     /// Solo actualiza la política; la poda se solicita desde una tarea Tokio.
@@ -46,6 +51,16 @@ impl CoverArtCache {
 
     pub async fn prune_to_limit(&self) -> Result<()> {
         self.prune(self.limit_bytes()).await
+    }
+    /// Poda tras escribir. Recorrer toda la caché cuesta más que hacer la imagen, así que solo se
+    /// recorre al pasar del límite, y entonces deja un 10 % libre para las siguientes.
+    async fn wrote(&self, bytes: u64) -> Result<()> {
+        let limit = self.limit_bytes();
+        let used = self.used_bytes.fetch_add(bytes, Ordering::Relaxed) + bytes;
+        if used <= limit {
+            return Ok(());
+        }
+        self.prune(limit - limit / 10).await
     }
     async fn lock(&self, key: &str) -> Arc<Mutex<()>> {
         let mut locks = self.locks.lock().await;
@@ -92,11 +107,15 @@ impl CoverArtCache {
             }))
     }
     async fn build(&self, key: String, bytes: Vec<u8>, blur: bool) -> Result<CoverAssets> {
-        let _guard = self.disk.lock().await;
+        let guard = self.disk.lock().await;
         let root = self.root.clone();
-        tokio::task::spawn_blocking(move || build_assets(&root, &key, &bytes, blur))
-            .await
-            .map_err(error)?
+        let (assets, written) =
+            tokio::task::spawn_blocking(move || build_assets(&root, &key, &bytes, blur))
+                .await
+                .map_err(error)??;
+        drop(guard);
+        self.wrote(written).await?;
+        Ok(assets)
     }
     /// Flat background: reuse cover/palette without decoding or computing a blur.
     pub async fn process_with_blur(&self, url: &str, blur: bool) -> Result<CoverAssets> {
@@ -112,9 +131,7 @@ impl CoverArtCache {
             Ok(bytes) => bytes,
             Err(_) => self.download(url).await?,
         };
-        let assets = self.build(key, bytes, blur).await?;
-        self.prune_to_limit().await?;
-        Ok(assets)
+        self.build(key, bytes, blur).await
     }
     pub async fn process_bytes_with_blur(
         &self,
@@ -135,9 +152,7 @@ impl CoverArtCache {
         } else {
             bytes
         };
-        let assets = self.build(key, bytes, blur).await?;
-        self.prune_to_limit().await?;
-        Ok(assets)
+        self.build(key, bytes, blur).await
     }
     async fn download(&self, url: &str) -> Result<Vec<u8>> {
         {
@@ -192,7 +207,7 @@ impl CoverArtCache {
     pub async fn prune(&self, max_bytes: u64) -> Result<()> {
         let _guard = self.disk.lock().await;
         let root = self.root.clone();
-        tokio::task::spawn_blocking(move || {
+        let used = tokio::task::spawn_blocking(move || {
             let mut files = cache_files(&root)?;
             files.sort_by_key(|f| f.1);
             let mut size: u64 = files.iter().map(|f| f.2).sum();
@@ -208,10 +223,12 @@ impl CoverArtCache {
                     Err(e) => return Err(error(e)),
                 }
             }
-            Ok(())
+            Ok(size)
         })
         .await
-        .map_err(error)?
+        .map_err(error)??;
+        self.used_bytes.store(used, Ordering::Relaxed);
+        Ok(())
     }
 }
 #[async_trait]
@@ -242,15 +259,16 @@ impl CoverArtService for CoverArtCache {
         let result = path.clone();
         let bytes = tokio::fs::read(cover).await.map_err(error)?;
         let guard = self.disk.lock().await;
-        tokio::task::spawn_blocking(move || {
+        let written = tokio::task::spawn_blocking(move || {
             let image = decode(&bytes)?;
-            let thumbnail = fit(&image, max_px);
-            atomic_write(&result, &jpeg(&thumbnail)?)
+            let thumbnail = jpeg(&fit(&image, max_px))?;
+            atomic_write(&result, &thumbnail)?;
+            Ok(thumbnail.len() as u64)
         })
         .await
         .map_err(error)??;
         drop(guard);
-        self.prune_to_limit().await?;
+        self.wrote(written).await?;
         Ok(path)
     }
 }
@@ -351,7 +369,8 @@ fn box_pass(input: &RgbImage, horizontal: bool) -> RgbImage {
     }
     output
 }
-fn build_assets(root: &Path, key: &str, bytes: &[u8], blur: bool) -> Result<CoverAssets> {
+/// Las imágenes y los bytes que ocupan en disco.
+fn build_assets(root: &Path, key: &str, bytes: &[u8], blur: bool) -> Result<(CoverAssets, u64)> {
     let image = decode(bytes)?;
     let cover = fit(&image, 600);
     let small = fit(&image, 96);
@@ -367,7 +386,9 @@ fn build_assets(root: &Path, key: &str, bytes: &[u8], blur: bool) -> Result<Cove
         },
         palette,
     };
-    atomic_write(&assets.cover, &jpeg(&cover)?)?;
+    let cover = jpeg(&cover)?;
+    atomic_write(&assets.cover, &cover)?;
+    let mut written = cover.len();
     if blur {
         let mut blurred = small.to_rgb8();
         for _ in 0..BLUR_PASSES {
@@ -377,14 +398,15 @@ fn build_assets(root: &Path, key: &str, bytes: &[u8], blur: bool) -> Result<Cove
         DynamicImage::ImageRgb8(blurred)
             .write_to(&mut png, ImageFormat::Png)
             .map_err(error)?;
-        atomic_write(&assets.blurred, &png.into_inner())?;
+        let png = png.into_inner();
+        atomic_write(&assets.blurred, &png)?;
+        written += png.len();
     }
     // Palette is the completion marker; readers never reuse a partially produced entry.
-    atomic_write(
-        &dir.join(format!("{key}.json")),
-        &serde_json::to_vec(&assets.palette).map_err(error)?,
-    )?;
-    Ok(assets)
+    let palette = serde_json::to_vec(&assets.palette).map_err(error)?;
+    atomic_write(&dir.join(format!("{key}.json")), &palette)?;
+    written += palette.len();
+    Ok((assets, written as u64))
 }
 
 #[cfg(test)]
@@ -476,6 +498,27 @@ mod tests {
         cache.set_limit_bytes(1);
         cache.prune_to_limit().await.unwrap();
         assert!(cache.cache_size_bytes().await.unwrap() <= 1);
+    }
+    #[tokio::test]
+    async fn a_new_cover_does_not_walk_the_whole_cache_until_it_is_full() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = CoverArtCache::with_cache_dir(dir.path()).unwrap();
+        cache.set_limit_bytes(100_000);
+        cache.process_bytes("a", synthetic(64)).await.unwrap(); // Primer recuento.
+        // Un archivo ajeno que nadie ha contado: si se recorriera la carpeta, se borraría.
+        let stray = dir.path().join("thumbs/64/stray.jpg");
+        atomic_write(&stray, &vec![0; 200_000]).unwrap();
+        cache.process_bytes("b", synthetic(64)).await.unwrap();
+        cache.thumbnail("b", 32).await.unwrap();
+        assert!(stray.exists());
+        // Lo contado coincide con lo que hay de verdad.
+        let used = cache.used_bytes.load(Ordering::Relaxed);
+        assert_eq!(used, cache.cache_size_bytes().await.unwrap() - 200_000);
+        // Al llenarse poda y deja sitio.
+        cache.set_limit_bytes(used);
+        cache.process_bytes("c", synthetic(64)).await.unwrap();
+        assert!(!stray.exists());
+        assert!(cache.cache_size_bytes().await.unwrap() <= used - used / 10);
     }
     fn synthetic(size: u32) -> Vec<u8> {
         let image = DynamicImage::ImageRgb8(RgbImage::from_fn(size, size, |x, y| {
