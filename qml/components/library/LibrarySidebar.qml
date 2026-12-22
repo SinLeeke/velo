@@ -799,7 +799,7 @@ Item {
         reuseItems: true
         model: entries
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: LibraryScrollBar {}
+        ScrollBar.vertical: LibraryScrollBar { visible: !sidebar.rail && size < 1 }
         transform: Translate { id: listShift }
         // «Tus me gusta» heads the list (it is not part of sidebarItems), pinned as in Spotify.
         header: LibraryButton {

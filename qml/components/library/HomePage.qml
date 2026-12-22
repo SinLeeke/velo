@@ -21,7 +21,7 @@ Item {
     readonly property bool stageAware: true
     property real rightInset: 0
     readonly property real contentWidth: Theme.stage.contentWidth(width, 0)
-    readonly property real heroSide: Math.round(Math.max(Theme.px(150), Math.min(Theme.px(420), height * 0.355, width * 0.27)))
+    readonly property real heroSide: Math.round(Math.max(Theme.px(150), Math.min(Theme.px(420), height * 0.355, width * 0.27, height - stageTop - Theme.px(198))))
     readonly property real stageTop: Theme.stage.deckTop(height) + Theme.px(4)
     readonly property bool onStage: coverStage.count > 0
     readonly property real scrolled: Math.max(0, viewport.contentY - viewport.originY)
@@ -329,7 +329,7 @@ Item {
             x: Theme.stage.left
             y: Theme.stage.titleTop
             width: page.contentWidth
-            spacing: Theme.space.xxl
+            spacing: Theme.space.xl
 
             // H1: time-of-day display greeting + phrase, choreographed once per open.
             Greeting {

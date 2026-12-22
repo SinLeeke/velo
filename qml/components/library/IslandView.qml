@@ -33,7 +33,7 @@ Item {
             text: Backend.Player.title
             font.pixelSize: Theme.type.heading
             font.weight: Font.ExtraBold
-            font.letterSpacing: font.pixelSize * -0.02
+            font.letterSpacing: Theme.type.heading * -0.02
         }
         LibraryLabel { width: parent.width; text: Backend.Player.artist; color: Theme.textSecondary }
     }
@@ -83,10 +83,10 @@ Item {
     Loader {
         active: root.kind === "queue"
         x: root.bodyX
-        y: Theme.px(20)
+        y: Theme.px(18)
         width: root.width - x - root.pad
         height: root.height - y
-        sourceComponent: StageQueueView { headed: false }
+        sourceComponent: StageQueueView { headed: false; headInset: tools.width - root.pad + Theme.px(18) + Theme.space.sm }
     }
     Loader {
         id: devices
@@ -107,7 +107,7 @@ Item {
                 text: qsTr("Suena en")
                 font.pixelSize: Theme.type.heading
                 font.weight: Font.ExtraBold
-                font.letterSpacing: font.pixelSize * -0.02
+                font.letterSpacing: Theme.type.heading * -0.02
             }
             LibraryLabel {
                 x: root.pad

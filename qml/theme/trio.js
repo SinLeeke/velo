@@ -132,12 +132,20 @@ function vivid(c, h, lo, hi) {
 }
 function mixHue(a, b, t) { return (a + ((b - a + 540) % 360 - 180) * t + 360) % 360 }
 
+// Two that blend must be two. When a cover gives one hue only, its partner is the neighbour that
+// makes the richer light with it: yellow burns to orange, cyan sinks to blue, blue to violet.
+function partner(h, away) {
+    const near = h >= 20 && h < 110 ? h - 36 : h >= 110 && h < 290 ? h + 38 : h - 38
+    const far = 2 * h - near
+    return ((apart(near, away) >= STANDS_OUT || apart(near, away) >= apart(far, away) ? near : far) + 360) % 360
+}
+
 function world(trio, dark) {
     const A = trio.a, B = trio.b, P = trio.pop
     // A cover's average is duller than the cover looks: give the hue back (a grey one stays grey).
     const lively = c => c.c < 0.012 ? c.c : Math.min(0.19, 0.050 * Math.min(1, (c.c - 0.012) / 0.02) + c.c * 1.45)
     const ca = lively(A), cb = Math.max(lively(B), ca * 0.75 * Math.min(1, B.c / 0.012))
-    const hb = B.c < 0.012 ? A.h : B.h
+    const hb = A.c < 0.012 ? (B.c < 0.012 ? A.h : B.h) : B.c < 0.012 || apart(A.h, B.h) < 14 ? partner(A.h, P.h) : B.h
     const wa = A.c < 0.012 ? 0 : warmth(A.h), wb = B.c < 0.012 ? 0 : warmth(hb)
 
     // Grounds: nearly black (or white) with a breath of the song's hue.

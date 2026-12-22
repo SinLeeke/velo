@@ -22,7 +22,7 @@ layout(std140, binding = 0) uniform buf {
     float pulse;      // the music's bass, smoothed (0-1)
     float floorY;     // the horizon, in uv
     float floorAmt;   // 0 = no floor
-    vec4 focus;       // the lamp: centre (uv), half extents (in window heights)
+    vec4 spot;        // the lamp: centre (uv), half extents (in window heights)
     vec4 ground;
     vec4 c0;
     vec4 c1;
@@ -39,8 +39,8 @@ vec3 lightAt(vec2 p, out float heart) {
     vec2 w = p + 0.11 * vec2(sin(p.y * 3.4 + 2.0 * t + 0.7), cos(p.x * 2.9 - 3.0 * t));
     w += 0.055 * vec2(sin(w.y * 6.9 - 4.0 * t + 2.0), cos(w.x * 5.8 + 3.0 * t + 1.0));
     float grow = 1.0 + 0.16 * pulse;
-    vec2 fc = vec2(focus.x * aspect, focus.y);
-    vec2 d = (w - fc) / (focus.zw * grow);
+    vec2 fc = vec2(spot.x * aspect, spot.y);
+    vec2 d = (w - fc) / (spot.zw * grow);
     heart = exp(-0.85 * dot(d, d));
     // The two colours trade places inside the lamp, in slow folds.
     float fold = 0.5 + 0.5 * sin(d.x * 1.9 + 1.3 * sin(d.y * 1.7 - 2.0 * t) + 3.0 * t);
@@ -48,8 +48,8 @@ vec3 lightAt(vec2 p, out float heart) {
     // Two far lamps, dim: the room is never one flat hole of black.
     vec2 q0 = vec2(aspect * (0.90 + 0.08 * cos(t + 2.0)), 0.04 + 0.10 * sin(2.0 * t + 0.3));
     vec2 q1 = vec2(aspect * (0.10 + 0.08 * sin(2.0 * t + 4.0)), 0.98 + 0.06 * cos(t + 0.8));
-    light += 0.42 * lamp((w - q0) / (0.36 * grow)) * mix(B, A, 0.15);
-    light += 0.34 * lamp((w - q1) / (0.34 * grow)) * mix(A, B, 0.20);
+    light += 0.34 * lamp((w - q0) / (0.36 * grow)) * mix(B, A, 0.15);
+    light += 0.26 * lamp((w - q1) / (0.34 * grow)) * mix(A, B, 0.20);
     return light;
 }
 
@@ -62,21 +62,25 @@ void main() {
     if (floorAmt > 0.0) {
         float down = p.y - floorY;
         vec3 back = lightAt(vec2(p.x, floorY - down * 1.5), h2) * 0.50 * exp(-max(down, 0.0) * 4.2);
-        float under = smoothstep(-0.012, 0.030, down) * floorAmt;
+        // Polished where the light falls; away from it the edge of the floor is lost in the dark.
+        float aside = max(abs(p.x - spot.x * aspect) / spot.z - 0.9, 0.0);
+        float under = smoothstep(-0.012, 0.030, down) * floorAmt * exp(-1.3 * aside * aside);
         light = mix(light, back, under);
         heart = mix(heart, h2 * 0.35, under);
     }
-    // The air falls off faster than the hearts, so there is depth between them.
-    light *= pow(min(luma(light) / body, 1.6), 0.85) * amount * (1.0 + 0.35 * pulse);
-
+    light *= amount * (1.0 + 0.35 * pulse);
     float low = lum * mix(1.0, 0.55, gold * dark);
     float bound = mix(low, open, heart);
     vec3 g = toLinear(ground.rgb), col;
     if (dark > 0.5) {
-        col = g + light * open * 2.2 / body;
-        float L = luma(col), G = luma(g), room = max(bound - G, 1e-4);
-        float to = G + room * (1.0 - exp(-(L - G) / room));
-        col *= to / max(L, 1e-5);
+        // Air and heart apart: the air dies quickly into black, the heart keeps its body. That
+        // distance is the depth of the room.
+        float k = luma(light) / body, G = luma(g);
+        float air = max(low - G, 1e-4) * (1.0 - exp(-1.5 * pow(k, 1.7)));
+        float core = max(open - low, 0.0) * pow(heart, 1.4) * min(k, 1.15);
+        float to = G + air + core;
+        col = mix(g, light, smoothstep(0.0, 0.25, k));
+        col *= to / max(luma(col), 1e-5);
         // A yellow that dims in place turns to mud. A flame does not: as it cools it goes through
         // amber and ember to black, so that is the way down for a warm light.
         float cold = 1.0 - smoothstep(0.0, open * 0.75, to);

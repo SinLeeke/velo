@@ -27,7 +27,7 @@ Item {
     property string arrivingArt: ""              // the cover on its way here, until Rust sends the list's
     property bool sleeveHidden: false            // it is still flying
     readonly property alias sleeve: sleeve
-    readonly property real left: stageAware ? Theme.stage.left : 0
+    readonly property real leftEdge: stageAware ? Theme.stage.left : 0
     readonly property real contentWidth: stageAware ? Theme.stage.contentWidth(width, 0) : width
     readonly property rect sleeveSpot: Theme.stage.sleeve(width, height, 0)
     readonly property real deckTop: stageAware ? Theme.stage.deckTop(height) : 0
@@ -39,8 +39,8 @@ Item {
     readonly property real sleeveSpace: sleeveSpot.width > 0 && stageAware ? sleeveSpot.width + Theme.stage.sleeveGap : 0
     readonly property string sleeveArt: String(Backend.Library.currentImageUrl) !== "" ? String(Backend.Library.currentImageUrl) : arrivingArt
     readonly property rect lampRect: sleeveSpace > 0
-        ? Qt.rect(left - sleeveSpot.width * 0.22, deckTop - sleeveSpot.width * 0.30, sleeveSpot.width * 1.6, sleeveSpot.width * 1.35)
-        : Qt.rect(left, -height * 0.1, width * 0.7, height * 0.45)
+        ? Qt.rect(leftEdge - sleeveSpot.width * 0.22, deckTop - sleeveSpot.width * 0.30, sleeveSpot.width * 1.6, sleeveSpot.width * 1.35)
+        : Qt.rect(leftEdge, -height * 0.1, width * 0.7, height * 0.45)
     readonly property real lampLevel: 1 - Theme.stage.readingDim * folded
     readonly property real lampShift: -climb
     readonly property real horizon: sleeveSpace > 0 ? deckTop + sleeveSpot.width : -1
@@ -168,7 +168,7 @@ Item {
         z: 4
         anchors.fill: parent
         anchors.topMargin: page.stageAware ? Theme.stage.strip : 0
-        anchors.leftMargin: page.left
+        anchors.leftMargin: page.leftEdge
         anchors.rightMargin: page.stageAware ? Theme.stage.right : 0
         anchors.bottomMargin: page.stageAware ? Theme.stage.reserve : 0
         active: false
@@ -339,7 +339,7 @@ Item {
         id: tracks
         SmoothWheel { parent: tracks }
         objectName: "libraryTracks"
-        x: page.left + page.sleeveSpace
+        x: page.leftEdge + page.sleeveSpace
         y: page.deckFolded + deck.height
         width: page.contentWidth - page.sleeveSpace - (page.editing && page.width >= Theme.px(960) ? Theme.m3c.panelWidth : 0)
         height: page.height - y
@@ -490,7 +490,7 @@ Item {
     // ---- the deck: what you do with the list, its genres and the columns' names.
     Column {
         id: deck
-        x: page.left + page.sleeveSpace
+        x: page.leftEdge + page.sleeveSpace
         y: page.deckTop - page.climb
         z: 2
         width: tracks.width - Theme.space.sm
@@ -826,7 +826,7 @@ Item {
                         id: chipEntrance
                         PauseAnimation { id: chipDelay }
                         ParallelAnimation {
-                            OpacityAnimator { target: chip; from: 0; to: 1; duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                            NumberAnimation { target: chip; property: "opacity"; from: 0; to: 1; duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
                             NumberAnimation { target: chipRise; property: "y"; to: 0; duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
                         }
                     }
@@ -965,7 +965,7 @@ Item {
         visible: page.stageAware
         readonly property int size: Theme.stage.fit(titleMeasure.advanceWidth, page.contentWidth, page.height)
         readonly property real small: Theme.stage.foldedTitle / size
-        x: page.left - size * 0.04
+        x: page.leftEdge - size * 0.04
         y: Theme.stage.titleTop
         width: page.contentWidth
         height: Math.round(Theme.stage.titleRise(page.height) * 1.06)
@@ -985,7 +985,7 @@ Item {
     }
     Row {
         visible: page.stageAware && opacity > 0
-        x: page.left
+        x: page.leftEdge
         y: bigTitle.y + bigTitle.height + Theme.space.sm - page.climb
         width: page.contentWidth
         opacity: 1 - Math.min(1, page.folded * 2.2)

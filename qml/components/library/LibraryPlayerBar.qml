@@ -457,8 +457,8 @@ Rectangle {
         // lines fades out over the live ones. One shot; a new change retargets.
         contentItem: Row {
             spacing: Theme.space.md
-            // With a view open the cover stands inside it, large: the words take its place here.
-            transform: Translate { x: -(Theme.stage.islandArt + Theme.space.xs) * bar.cast }
+            // With a view open the cover and its words stand inside it, large.
+            opacity: 1 - bar.cast
             Item {
                 id: tileSlot
                 opacity: bar.cast > 0 ? 0 : 1
@@ -822,7 +822,7 @@ Rectangle {
         readonly property real slot: Math.max(Theme.size.iconButton, Theme.size.minimumHitTarget) + spacing
         // They grow outwards from the middle: the open island shows more, and none of them moves.
         readonly property real budget: bar.openWidth / 2 - transportButtons.fullWidth / 2 - Theme.space.sm - Theme.space.md
-        readonly property real restBudget: bar.restWidth / 2 - transportButtons.fullWidth / 2 - Theme.space.sm - Theme.space.sm
+        readonly property real restBudget: bar.restWidth / 2 - transportButtons.fullWidth / 2 - Theme.space.sm
         readonly property real fixedWidth: volumeButton.width + spacing + moreButton.width
                                            + (Backend.Player.djAvailable ? djButton.width + spacing : 0)
         readonly property int spare: Math.max(0, Math.floor((budget - fixedWidth) / slot))
@@ -1094,6 +1094,8 @@ Rectangle {
         height: width
         decode: Theme.stage.islandCover
         source: Backend.Player.coverUrl
+        TapHandler { onTapped: { bar.view = ""; bar.nowPlayingRequested() } }
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
         mirror: 0
         glow: 0.5 * t
     }

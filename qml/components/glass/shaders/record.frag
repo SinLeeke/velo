@@ -39,11 +39,14 @@ void main() {
     vec4 col = vec4(0.0);
     if (cover < 1.0) {
         // The light behind it leaks round the edges, and the sleeve throws its shadow forward and down.
-        float leak = exp(-max(d, 0.0) / (art.w * 0.16)) * glow;
-        col = vec4(light.rgb, mix(1.0, 0.0, dark)) * leak * mix(0.5, 0.62, dark);
+        // Both die before the quad ends, so it never shows as a box.
+        vec2 margin = min(px, itemSize - px) / (art.w * 0.30);
+        float ends = smoothstep(0.0, 1.0, min(margin.x, 1.0)) * smoothstep(0.0, 1.0, min(margin.y, 1.0));
+        float leak = exp(-max(d, 0.0) / (art.w * 0.13)) * glow * ends;
+        col = vec4(light.rgb, mix(1.0, 0.0, dark)) * leak * mix(0.4, 0.42, dark) * mix(0.55, 1.0, smoothstep(0.9, -0.6, p.y / h.y));
         float ds = roundBox(p - vec2(0.0, art.w * 0.055), h - art.w * 0.02, r);
         float s = 1.0 - smoothstep(-art.w * 0.04, art.w * 0.15, ds);
-        col = over(vec4(0.0, 0.0, 0.0, s * s * mix(0.26, 0.66, dark)), col);
+        col = over(vec4(0.0, 0.0, 0.0, s * s * ends * mix(0.26, 0.66, dark)), col);
         // The floor. It gives back less the further down it looks, and softer.
         float below = px.y - (art.y + art.w + 2.0 * lift);
         float deep = below / (art.w * 0.46);

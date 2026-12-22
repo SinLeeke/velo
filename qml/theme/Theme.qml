@@ -1048,13 +1048,13 @@ QtObject {
         readonly property real bend: 26 * theme.zoomFactor
         readonly property real bevel: 20 * theme.zoomFactor
         readonly property real cap: theme.dark ? 0.27 : 0.80
-        readonly property real tint: theme.dark ? 0.34 : 0.30
+        readonly property real tint: theme.dark ? 0.34 : 0.52
         readonly property real captureScale: 0.5
         readonly property color shadow: Qt.rgba(0, 0, 0, theme.dark ? 0.62 : 0.22)
 
         // The lamp.
         readonly property int lampScale: 8
-        readonly property real lampOpen: theme.dark ? 0.21 : 0.46
+        readonly property real lampOpen: theme.dark ? 0.24 : 0.46
         readonly property int lampMove: 900 * theme.motion.scale
         readonly property int lampRise: 1200 * theme.motion.scale
         readonly property real readingDim: 0.42                  // the light goes down this much while reading a list

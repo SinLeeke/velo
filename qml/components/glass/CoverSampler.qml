@@ -45,13 +45,15 @@ Canvas {
         }
         if (all === 0) return null
         const list = bins.filter(b => b).map(b => ({ color: Qt.rgba(b.r / b.w, b.g / b.w, b.b / b.w, 1), share: b.n / all, chroma: b.c / b.n }))
-        const mass = b => b.share * (0.10 + b.chroma * 6)
+        const mass = b => b.share * (0.04 + b.chroma * 6)
         list.sort((a, b) => mass(b) - mass(a))
-        let glow = list[0], best = -1
+        // The hue that fills the cover, unless it has none; a small bright spot is not its light.
+        const base = list.find(b => b.chroma >= Trio.GREY && b.share >= 0.04) || list[0]
+        let glow = base, best = -1
         for (const b of list) {
-            const vivid = b.share > 0.015 ? b.chroma * Math.pow(b.share, 0.35) : 0
+            const vivid = b.share > 0.02 ? b.chroma * Math.pow(b.share, 0.6) : 0
             if (vivid > best) { best = vivid; glow = b }
         }
-        return { base: list[0].color, glow: glow.color, colors: list.slice(0, 6).map(b => String(b.color)) }
+        return { base: base.color, glow: glow.color, colors: list.slice(0, 6).map(b => String(b.color)) }
     }
 }

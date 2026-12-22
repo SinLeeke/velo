@@ -14,6 +14,7 @@ Item {
     objectName: "npStageQueue"
 
     property bool unloading: false
+    property real headInset: 0               // room the host needs at the right of the heading
     property bool headed: true               // the card of the playing song on top
     readonly property bool interactionOn: visible && Window.window !== null && Theme.interactionAllowed
                                           && Theme.motion.scale > 0
@@ -102,6 +103,7 @@ Item {
                 objectName: "npStageQueueClear"
                 visible: Player.queueClearable && queueList.count > 0
                 anchors.right: parent.right
+                anchors.rightMargin: root.headInset
                 anchors.verticalCenter: parent.verticalCenter
                 implicitWidth: clearText.implicitWidth + 2 * Theme.space.md
                 implicitHeight: Math.max(Theme.px(28), Theme.size.minimumHitTarget)

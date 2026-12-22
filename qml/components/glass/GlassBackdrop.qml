@@ -84,7 +84,7 @@ Item {
                 shift: root.lampShift
                 horizon: root.horizon
                 onC1Changed: if (!moving) Qt.callLater(root.requestRefresh)
-                onFocusChanged: if (!moving) Qt.callLater(root.requestRefresh)
+                onSpotChanged: if (!moving) Qt.callLater(root.requestRefresh)
                 onAmountChanged: if (!moving) Qt.callLater(root.requestRefresh)
             }
         }

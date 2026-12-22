@@ -55,6 +55,7 @@ Item {
     readonly property bool sidebarRail: true
     readonly property real sidebarWidth: Theme.stage.left
     function toggleRail() { libraryDrawer = !libraryDrawer }
+    readonly property real stageAxis: width / 2 + Theme.stage.dock / 2
     readonly property real titleInset: Theme.size.titleBar
     // Windows-style caption buttons sit at the top right of the title strip; keep clear of them.
     readonly property real chromeTrailing: Backend.Settings.windowControls === "windows" ? 3 * Theme.windowControls.buttonWidth : 0
@@ -638,14 +639,16 @@ Item {
         region: {
             const wide = Math.min(root.width, Theme.stage.islandView + 4 * Theme.stage.edge)
             const tall = Math.min(root.height, Theme.stage.islandViewH + Theme.stage.islandOpenH + 4 * Theme.stage.islandGap)
-            return Qt.rect(Math.round((root.width - wide) / 2), root.height - tall, wide, tall)
+            return Qt.rect(Math.round(Math.max(0, Math.min(root.width - wide, root.stageAxis - wide / 2))), root.height - tall, wide, tall)
         }
-        maxWidth: root.width - 2 * Theme.stage.edge
+        // On the axis of what the page shows, and never over the dock.
+        readonly property real axis: root.stageAxis
+        maxWidth: 2 * Math.min(axis - Theme.stage.edge - Theme.stage.dock - Theme.space.md, root.width - Theme.stage.edge - axis)
         maxViewHeight: root.height - Theme.stage.islandOpenH - Theme.stage.islandGap - Theme.stage.strip - remoteStrip.reserve
         sidePanelActive: root.sidePanelWanted
         onSidePanelToggled: root.sidePanelWanted = !root.sidePanelWanted
         z: 8
-        x: (root.width - width) / 2
+        x: axis - width / 2
         y: root.height - remoteStrip.reserve - Theme.stage.islandGap - height
         width: implicitWidth
         height: implicitHeight
@@ -663,7 +666,7 @@ Item {
     // V2: Veli, the optional mascot (Ajustes · mascotEnabled), above everything; nothing runs while off.
     Loader {
         // She lives on the island: its top is her floor.
-        x: (root.width - width) / 2
+        x: root.stageAxis - width / 2
         width: Math.min(root.width, Theme.stage.islandRest)
         height: parent.height
         z: 50

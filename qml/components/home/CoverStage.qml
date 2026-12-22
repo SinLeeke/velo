@@ -29,14 +29,17 @@ Item {
     signal opened(Item piece, string kind, string objectId)
     signal focused()
 
-    implicitHeight: hero + Theme.px(64)
+    implicitHeight: hero + Theme.px(58)
     Accessible.role: Accessible.List
     Accessible.name: qsTr("Acceso rápido")
 
     function around(d) { return ring ? ((d % count) + count * 1.5) % count - count / 2 : d }
-    function turn(by) { front = ring ? front + by : Math.max(0, Math.min(count - 1, front + by)) }
+    function turn(by) { turned = true; front = ring ? front + by : Math.max(0, Math.min(count - 1, front + by)) }
     function face(index) { front += Math.round(around(index - front)) }
-    onCountChanged: if (!ring) front = Math.max(0, Math.floor((count - 1) / 2))
+    // The rows arrive one by one: decided once they are all here.
+    onCountChanged: Qt.callLater(settleFront)
+    function settleFront() { if (!ring) front = Math.max(0, Math.floor((count - 1) / 2)); else if (entrance === 0 || !turned) front = 0 }
+    property bool turned: false
     // Each step takes the same share of what is left: the arc closes at the edges by itself.
     function reach(a) { return hero * 0.955 * (1 - Math.pow(Theme.stage.arcRatio, a)) / (1 - Theme.stage.arcRatio) }
 
@@ -130,7 +133,7 @@ Item {
             onClicked: stage.opened(art, kind, objectId)
             // The hit area is the cover as it is seen, not its full-size box.
             containmentMask: QtObject {
-                function contains(point) {
+                function contains(point: point): bool {
                     const half = piece.width * piece.near / 2 * (piece.away > 0.5 ? 0.92 : 1)
                     return Math.abs(point.x - piece.width / 2) <= half && point.y >= piece.height - piece.height * piece.near && point.y <= piece.height
                 }
@@ -162,7 +165,7 @@ Item {
                         gloss: piece.rise
                         glossAt: piece.hovered ? Qt.point(piece.hoverX / Math.max(1, piece.width), piece.hoverY / Math.max(1, piece.height)) : Qt.point(0.5, 0.2)
                         // The one in front breathes with the music.
-                        glow: piece.away < 0.5 ? 0.55 + 0.45 * Theme.v6.bass : 0.28
+                        glow: piece.away < 0.5 ? 0.5 + 0.5 * Theme.v6.bass : 0
                     }
                     Rectangle {
                         anchors.fill: parent
@@ -201,7 +204,7 @@ Item {
                         text: piece.label
                         font.pixelSize: words.lead > 0.5 ? Theme.type.heading : Theme.type.body
                         font.weight: words.lead > 0.5 ? Font.ExtraBold : Theme.type.semibold
-                        font.letterSpacing: words.lead > 0.5 ? -0.02 * font.pixelSize : 0
+                        font.letterSpacing: words.lead > 0.5 ? -0.02 * Theme.type.heading : 0
                     }
                     LibraryLabel {
                         width: parent.width

@@ -49,7 +49,7 @@ ShaderEffect {
     Glide on floorAmt {}
     // Not on the first frames: the room is lit from where it is.
     Component.onCompleted: Qt.callLater(() => { settled = true })
-    readonly property vector4d focus: Qt.vector4d(cx, cy + shift / Math.max(1, height), ex, ey)
+    readonly property vector4d spot: Qt.vector4d(cx, cy + shift / Math.max(1, height), ex, ey)
 
     visible: width > 0 && height > 0
     layer.enabled: visible
