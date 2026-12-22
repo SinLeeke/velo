@@ -46,14 +46,16 @@ Item {
 
     function run(change, toDark, from) {
         apply = change
+        if (leaving) clear()                            // already back in the button: start afresh
         if (phase === "idle") {
             begin(from)
         } else if (phase === "shoot" || (phase === "hold" && !flipped)) {
             if (toDark === photoDark) settle()          // changed their mind before anything moved
         } else if (toDark === photoDark) {
             if (phase !== "back") turn(true)
-        } else if (phase === "back") {
-            turn(false)
+        } else {
+            change()                                    // same side ("dark" → "system"): keep the setting
+            if (phase === "back") turn(false)
         }
     }
 
@@ -107,9 +109,7 @@ Item {
         flipped = true
         if (crossfade && crossfade.visible) crossfade.finish()
         Theme.flipping = true
-        const before = Date.now()
         apply()
-        console.log("MARCA cambio de tema", Date.now() - before, "ms")
         Theme.flipping = false
         watchdog.restart()                              // the flip itself does not count as waiting
     }
@@ -271,7 +271,6 @@ Item {
         onFinished: root.arrived()
     }
     readonly property alias clock: run_
-    readonly property alias swelling: swell
 
     // The sun or the moon comes up in the button as the liquid uncovers it.
     RotationAnimator {
