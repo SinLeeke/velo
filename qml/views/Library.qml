@@ -73,7 +73,9 @@ Item {
     // T8: nor so wide that the top bar's search box (beside Atrás/Adelante) drops under its
     // minimum width (Windows caption buttons at the minimum window width used to squeeze it to
     // a sliver). Depends only on the window width, never on the sidebar itself.
-    readonly property real sidebarStripCap: windowTools.x - 2 * Theme.searchBox.gap - Theme.searchBox.minWidth
+    // The search box stays on the window's centre: the sidebar ends where its narrowest version and
+    // Atrás / Adelante still fit beside it (the timer, at the right, takes from both sides alike).
+    readonly property real sidebarStripCap: width / 2 - Theme.searchBox.minWidth / 2 - Theme.searchBox.gap
                                             - navigation.width - Theme.frame.gutter
     readonly property real sidebarCeiling: Math.max(Theme.size.sidebarMin,
         Math.min(Theme.size.sidebarMax, width - rightInset - Theme.resize.minPage, sidebarStripCap))

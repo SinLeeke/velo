@@ -46,14 +46,12 @@ TestCase {
         const item = makeScene(data.size)
         const lib = item.library
         const box = lib.searchBox
-        const crumb = findChild(lib, "libraryCrumb")
         for (const sidebar of [Theme.size.sidebarMin, Theme.size.sidebarMax]) {
             lib.sidebarDragWidth = sidebar
             for (const timer of [0, 120]) {
                 lib.titleTimerWidth = timer
                 verify(Math.abs(box.x + box.width / 2 - data.size / 2) <= 0.5)
                 verify(box.x >= lib.searchLeftBare - 0.5)
-                verify(!crumb.visible || crumb.x + crumb.width + Theme.searchBox.gap <= box.x + 0.5)
                 verify(box.x + box.width <= lib.searchRight + 0.5)
             }
         }

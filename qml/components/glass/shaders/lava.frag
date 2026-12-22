@@ -76,7 +76,7 @@ void main() {
 
     // Under the page the light holds back; behind the glass and in the seams it may burn.
     // A dim gold is brown wherever it lies flat: there it stays nearly out, around it burns more.
-    float low = lum * mix(1.0, 0.45, gold * dark), high = open * mix(1.0, 1.70, gold * dark);
+    float low = lum * mix(1.0, 0.36, gold * dark), high = open * mix(1.0, 1.70, gold * dark);
     float bound = lum;      // no page: a room lit all over (Reproduciendo ahora)
     if (page.z > 0.0) {
         vec2 q = qt_TexCoord0, far = page.xy + page.zw, soft = vec2(0.13 / a, 0.10);
@@ -89,7 +89,7 @@ void main() {
             vec2 wide = vec2(0.24 / a, 0.20);
             vec2 in1 = smoothstep(page.xy - wide, page.xy + wide, q) * (1.0 - smoothstep(far - wide, far + wide, q));
             vec2 b = (q - vec2(page.x + page.z * 0.5, page.y + page.w * 0.86)) / vec2(page.z * 0.70, page.w * 0.70);
-            light *= mix(1.0, mix(0.52, 0.19, gold), in1.x * in1.y) * mix(1.0, 0.35, exp(-1.1 * dot(b, b)));
+            light *= mix(1.0, mix(0.52, 0.12, gold), in1.x * in1.y) * mix(1.0, 0.35, exp(-1.1 * dot(b, b)));
         }
     }
 

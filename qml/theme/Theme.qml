@@ -617,7 +617,7 @@ QtObject {
             default: return glass ? theme.g3.controlFill : theme.pill.fill
             }
         }
-        readonly property real sheetLight: theme.dark ? 0.42 : 0.30   // of the song's light behind the right-hand sheet
+        readonly property real sheetLight: theme.dark ? 0.42 - 0.22 * theme.light.gold : 0.30   // of the song's light behind the right-hand sheet
         // Few edges burn at once: only what is on, or what matters most. The rest wait for the pointer.
         function glow(kind) { return kind === "primary" || kind === "chosen" || kind === "well" ? 1 : kind === "tile" ? 0.12 : 0.30 }
         // The section in force in the sidebar: the two blending colours as light, not as paint.

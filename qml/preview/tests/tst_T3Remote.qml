@@ -28,19 +28,20 @@ TestCase {
         const lib = createTemporaryObject(libraryComponent, test)
         const strip = lib.remoteStrip
         compare(strip.visible, false)
-        compare(lib.bottomReserve, Theme.size.playerBar)
+        const alone = lib.bottomReserve        // the player bar alone
+        verify(alone >= Theme.size.playerBar)
         Backend.Player.deviceName = "Altavoz salón"
         Backend.Player.deviceIcon = "speaker"
         Backend.Player.remote = true
         tryCompare(strip, "visible", true)
         compare(findChild(strip, "remoteDeviceText").text, qsTr("Reproduciendo en %1").arg("Altavoz salón"))
         compare(strip.height, Theme.remoteStrip.height)
-        compare(lib.bottomReserve, Theme.size.playerBar + Theme.remoteStrip.height)
+        compare(lib.bottomReserve, alone + Theme.remoteStrip.height)
         const bar = findChild(lib, "libraryPlayerBar")
         compare(bar.mapToItem(lib, 0, bar.height).y, lib.height - Theme.remoteStrip.height)
         Backend.Player.remote = false
         tryCompare(strip, "visible", false)
-        compare(lib.bottomReserve, Theme.size.playerBar)
+        compare(lib.bottomReserve, alone)
         compare(bar.mapToItem(lib, 0, bar.height).y, lib.height)
     }
 

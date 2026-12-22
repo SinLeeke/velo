@@ -101,7 +101,7 @@ TestCase {
     function test_library_and_now_playing_reserve_their_buttons() {
         const library = make(libraryComponent)
         const settings = findChild(library, "openSettingsButton")
-        verify(library.titleTrailingReserve >= library.width - settings.x, "library: Ajustes and tema")
+        verify(library.titleTrailingReserve >= library.width - settings.mapToItem(library, 0, 0).x, "library: Ajustes and tema")
         const np = make(npComponent)
         verify(np.titleTrailingReserve > Theme.size.toolPill, "Now Playing: the tool pill")
     }
@@ -114,7 +114,7 @@ TestCase {
         library.titleTimerWidth = 120
         wait(0)
         // The timer's left edge: settings.x - md - width; the box ends a gap before it.
-        verify(box.x + box.width <= settings.x - Theme.space.md - 120 - Theme.searchBox.gap + 1)
+        verify(box.x + box.width <= settings.mapToItem(library, 0, 0).x - Theme.space.md - 120 - Theme.searchBox.gap + 1)
         library.titleTimerWidth = 0
     }
     function test_search_box_keeps_its_minimum_width() {
@@ -125,7 +125,8 @@ TestCase {
         wait(0)
         verify(library.searchBox.width >= Theme.searchBox.minWidth,
                "box " + library.searchBox.width + " >= " + Theme.searchBox.minWidth)
-        verify(library.sidebarWidth >= Theme.size.sidebarMin)
+        // Whole, or folded into its rail (Library.sidebarRail): never something in between.
+        verify(library.sidebarRail || library.sidebarWidth >= Theme.size.sidebarMin)
         library.sidebarDragWidth = -1
     }
 
