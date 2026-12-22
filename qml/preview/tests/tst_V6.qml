@@ -124,67 +124,62 @@ TestCase {
         tryCompare(popup, "opened", false)
     }
 
-    // The album made of matter: a stage with a cover, following `bands`.
-    function matterStage(bands) {
+    // The room behind Now Playing (scenes/SceneStage).
+    function roomStage(scene) {
         Backend.Player.coverUrl = Qt.resolvedUrl("../../mock/assets/cover_teal.png")
         Backend.Visualizer.enabled = true
-        Backend.Visualizer.bands = Array(48).fill(0)
+        Backend.Visualizer.scene = scene
+        Backend.Visualizer.bands = Array(48).fill(0.7)
         Backend.Visualizer.running = true
-        const stage = createTemporaryObject(stageComponent, tests)
-        tryVerify(() => stage.coverArt.hasArt)
-        Backend.Visualizer.bands = bands
-        return stage
+        const view = createTemporaryObject(stageComponent, tests)
+        tryVerify(() => view.coverArt.hasArt)
+        return view
     }
 
-    function test_matter_hears_every_register_data() {
-        return [{ tag: "bass", from: 0, to: 12, tone: "x" }, { tag: "voice", from: 12, to: 30, tone: "y" },
-                { tag: "treble", from: 30, to: 48, tone: "z" }]
+    function test_every_scene_lives_and_rests_data() {
+        const rows = []
+        for (const scene of ["fluid", "glass", "beam", "matter"])
+            rows.push({ tag: scene, scene: scene })
+        return rows
     }
-    function test_matter_hears_every_register(d) {
-        const stage = matterStage(Array.from({ length: 48 }, (_, i) => i >= d.from && i < d.to ? 0.7 : 0))
-        const matter = findChild(stage, "npCoverMatter")
-        tryCompare(matter, "wake", 1)
-        tryVerify(() => matter.pulse.x > 0.2, 3000, "the rim lets go")
-        verify(Math.min(matter.waves.x, matter.waves.y, matter.waves.z) < 1, "the entrance strikes the rim")
-        for (const tone of ["x", "y", "z"])
-            compare(matter.tones[tone] > 0.3, tone === d.tone, tone)
-        verify(findChild(stage, "npCoverAura").visible)
-    }
-
-    function test_matter_rests_whole_data() {
-        return [{ tag: "paused", owner: Backend.Player, prop: "isPlaying", off: false },
-                { tag: "hidden", owner: Theme, prop: "windowVisible", off: false },
-                { tag: "reduceMotion", owner: Theme, prop: "reduceMotion", off: true },
-                { tag: "performance", owner: Theme, prop: "performanceMode", off: true }]
-    }
-    function test_matter_rests_whole(d) {
-        const stage = matterStage(Array(48).fill(0.7))
-        const matter = findChild(stage, "npCoverMatter")
-        tryCompare(matter, "wake", 1)
-        tryVerify(() => matter.pulse.x > 0.2)
-        d.owner[d.prop] = d.off
-        if (d.tag === "paused")
-            verify(matter.pulse.x > 0.2, "what is in the air comes home from where it was")
-        tryCompare(matter, "wake", 0)
-        verify(stage.coverArt.hasArt)
-        const aura = findChild(stage, "npCoverAura")      // gone altogether in Modo rendimiento
-        verify(!aura || !aura.visible, "nothing in the air")
-        verify(!Theme.v6.clock.running)
-        const flow = matter.flow
-        Backend.Visualizer.bands = Array(48).fill(0.2)
-        wait(60)
-        compare(matter.flow, flow)
-        compare(matter.wake, 0)
-        d.owner[d.prop] = !d.off
+    function test_every_scene_lives_and_rests(d) {
+        const view = roomStage(d.scene), room = view.stage
+        tryVerify(() => room.covering, 5000)
+        const scene = room.front.item
+        tryVerify(() => scene.live)
+        compare(scene.artReady, true)
+        // The scene knows where the art rests and where the text is.
+        const at = view.coverArt.mapToItem(room, 0, 0)
+        fuzzyCompare(scene.coverRect.x, at.x, 1)
+        fuzzyCompare(scene.coverRect.y, at.y, 1)
+        compare(scene.coverRect.width, view.coverArt.width)
+        verify(scene.quietA.z > 0 && scene.quietC.z > 0)
+        for (const [owner, prop, off] of [[Backend.Player, "isPlaying", false], [Theme, "windowVisible", false],
+                                         [Theme, "reduceMotion", true]]) {
+            owner[prop] = off
+            verify(!scene.live, prop)
+            owner[prop] = !off
+            tryVerify(() => scene.live)
+        }
+        Theme.performanceMode = true
+        tryVerify(() => !room.front && !room.active, 3000, "Modo rendimiento: no scene at all")
+        Theme.performanceMode = false
+        Backend.Visualizer.scene = "fluid"
     }
 
-    function test_matter_leaves_with_the_visualizer() {
-        const stage = matterStage(Array(48).fill(0.7))
-        verify(findChild(stage, "npCoverAura"))
+    function test_calm_and_the_visualizer_switch_leave_no_scene() {
+        const view = roomStage("calm")
+        verify(!view.stage.active)
+        Backend.Visualizer.scene = "fluid"
+        tryVerify(() => view.stage.covering, 5000)
+        Backend.Visualizer.scene = "beam"
+        tryVerify(() => view.stage.covering && view.stage.front.name === "beam", 5000)
         Backend.Visualizer.enabled = false
-        tryVerify(() => !findChild(stage, "npCoverAura"))
-        compare(stage.coverArt.looseness, 0)
-        verify(stage.coverArt.hasArt)
+        tryVerify(() => !view.stage.active)
         Backend.Visualizer.enabled = true
+        Backend.Visualizer.scene = "unknown"
+        wait(30)
+        verify(!view.stage.active)
+        Backend.Visualizer.scene = "fluid"
     }
 }

@@ -105,28 +105,25 @@ TestCase {
     function backgroundPoint(np) {
         const cover = np.coverArt
         return findPoint(np, (x, y) => {
-            // The lower «Reactivo» zone cycles the band; above it the click moves the background.
-            if (y < np.height * Theme.nowPlayingClicks.backdropSplit || !np.freeAt(x, y)) return false
+            // The title strip moves the window.
+            if (y < Theme.size.titleBar || !np.freeAt(x, y)) return false
             const q = cover.mapFromItem(np, x, y)
             return q.x < -Theme.space.lg || q.y < -Theme.space.lg
                 || q.x > cover.width + Theme.space.lg || q.y > cover.height + Theme.space.lg
         })
     }
-    function test_background_click_rotates() {
-        Visualizer.shape = "bars"
+    function test_background_click_goes_to_the_next_scene() {
         const np = make(npComponent)
         const p = backgroundPoint(np)
         verify(p !== null, "Now Playing has free background")
-        mouseClick(np, p.x, p.y)
-        compare(vizState(), "true/normal/wave/true")
-        compare(np.circular, false)
-        mouseClick(np, p.x, p.y)
-        compare(vizState(), "true/normal/wave/false")
-        compare(np.vizOn, true)
-        compare(np.bandShown, false)
-        mouseClick(np, p.x, p.y)
-        compare(vizState(), "true/normal/bars/true")
-        compare(np.bandShown, true)
+        Visualizer.scene = "fluid"
+        const drift = Settings.drift
+        for (const next of ["glass", "beam", "matter", "calm", "fluid"]) {
+            mouseClick(np, p.x, p.y)
+            compare(Visualizer.scene, next)
+        }
+        compare(vizState(), "true/normal/wave/true", "the band and the cover keep their own settings")
+        compare(Settings.drift, drift)
     }
     function test_cover_click_toggles_style() {
         const np = make(npComponent)
@@ -139,12 +136,11 @@ TestCase {
         wait(0)
         mouseClick(np.coverArt)
         compare(vizState(), "true/circular/wave/true")
-        // Upper «Fondo» zone: the background's motion flips, the band stays.
-        const drift = Settings.drift
+        // Its corner is a near miss: nothing changes.
+        const scene = Visualizer.scene
         mouseClick(np.coverArt, 2, 2)
         compare(vizState(), "true/circular/wave/true")
-        compare(Settings.drift, !drift)
-        Settings.drift = drift
+        compare(Visualizer.scene, scene)
     }
     function test_cover_keyboard_and_name() {
         const np = make(npComponent)
@@ -178,10 +174,11 @@ TestCase {
         tryCompare(np.songMenu, "opened", true)
         mouseClick(np, p.x, p.y)
         tryCompare(np.songMenu, "visible", false)
-        compare(vizState(), "true/normal/wave/true")
+        compare(Visualizer.scene, "fluid")
         wait(0)                            // the next click comes after an event loop turn
         mouseClick(np, p.x, p.y)
-        compare(vizState(), "true/normal/wave/false")
+        compare(Visualizer.scene, "glass")
+        Visualizer.scene = "fluid"
     }
     // T4b: the press that closes a popup is neither a cover click nor a background click.
     function test_click_on_cover_that_closes_popup_keeps_style() {
@@ -240,11 +237,9 @@ TestCase {
         Theme.performanceMode = true
         compare(np.vizOn, false)
         const p = backgroundPoint(np)
+        const scene = Visualizer.scene
         mouseClick(np, p.x, p.y)
-        compare(vizState(), "true/normal/wave/true")
-        Settings.performanceKeepVisualizer = true
-        mouseClick(np, p.x, p.y)
-        compare(vizState(), "true/normal/wave/false")
+        compare(Visualizer.scene, scene)
     }
     function test_volume_track_lines_up_with_progress_track() {
         const np = make(npComponent)

@@ -552,8 +552,6 @@ QtObject {
         readonly property real lyricsStartRatio: 0.5    // lyrics pill left edge
         readonly property real coverHeightRatio: 0.46   // cover side vs window height (clamped to size.coverMin..coverMax)
         readonly property int coverMax: theme.px(460)
-        readonly property real ringSlotRatio: 1.16      // the slot (art + the room its aura needs) vs the bare cover
-        readonly property real cookieRatio: 0.88        // round art vs its slot
         readonly property real scallopDepthPlay: 0.09   // the 52 px disc needs deeper notches than the cover
         readonly property real waveLength: 22 * theme.zoomFactor           // wavy progress, px
         readonly property real waveAmplitude: 3 * theme.zoomFactor
@@ -601,9 +599,6 @@ QtObject {
         readonly property var blobColorIndex: [0, 1, 2, 0, 3, 4]
         readonly property var blobLightStep: [0.5, 0.4, 0.6, 1.0, 0.15, 0.85]
         readonly property real blobSaturationLift: 1.15   // the cover's own saturation, a touch richer
-        // Square cover with its reactive frame (v0.9.2): the art's side vs the slot (the slot is
-        // ringSlotRatio × the cover size, as in circular mode).
-        readonly property real squareArtRatio: 0.88
         // Extras of the left column (quality line, «Siguiente» pill) show only while the cover
         // keeps this share of the size it wants: the album comes first.
         readonly property real extrasCoverShare: 0.88
@@ -1006,9 +1001,6 @@ QtObject {
         // missing a button by a little never switches the visualizer. Never under 8 px, even
         // at 75 % zoom (T4b): a near miss is about the pointer, not the zoom.
         readonly property int barMargin: Math.max(8, theme.space.sm)
-        // Now Playing free clicks (user sketch 2026-10-10): above this share of the height they
-        // toggle the background's motion («Fondo»); below it they cycle the band («Reactivo»).
-        readonly property real backdropSplit: 0.7
         // Keyboard focus ring around the clickable cover (outside the art).
         readonly property int focusGap: theme.space.xs
     }
@@ -1619,7 +1611,6 @@ QtObject {
         onLiveChanged: if (!live) restingBands = Backend.Visualizer.bands
         readonly property real spectrumCrest: 0.70
         readonly property real spectrumBase: 0.20
-        readonly property real sleeveEdge: 0.18
     }
 
     // G5a

@@ -85,7 +85,7 @@ TestCase {
     }
     function backgroundPoint(np) {
         const cover = np.coverArt
-        for (let y = Math.ceil(np.height * Theme.nowPlayingClicks.backdropSplit); y < np.height; y += 4)
+        for (let y = Math.ceil(Theme.size.titleBar); y < np.height; y += 4)
             for (let x = 2; x < np.width; x += 8) {
                 if (!np.freeAt(x, y)) continue
                 const q = cover.mapFromItem(np, x, y)
@@ -93,12 +93,6 @@ TestCase {
                     || q.x > cover.width + Theme.space.lg || q.y > cover.height + Theme.space.lg)
                     return Qt.point(x, y)
             }
-        return null
-    }
-    function reactiveLoader(np) {
-        // The Loader is parented to CoverArt.ringSlot (no production objectName needed).
-        for (const child of np.vizRing.children)
-            if (child.item !== undefined && child.sourceComponent !== undefined) return child
         return null
     }
     function palette() {
@@ -184,39 +178,18 @@ TestCase {
             near(Math.max(Math.abs(point.x - cx), Math.abs(point.y - cy)), inner, "silent outline")
     }
 
-    function test_background_cycles_band_data() {
-        return [{tag: "square", style: "normal"}, {tag: "circular", style: "circular"}]
-    }
-    function test_background_cycles_band(data) {
-        Visualizer.style = data.style
+    function test_background_turns_the_visualizer_on_with_a_scene() {
+        Visualizer.enabled = false
+        Visualizer.band = false
+        Visualizer.scene = "calm"
         const np = make(npComponent)
         const p = backgroundPoint(np)
         verify(p !== null, "Now Playing has free background")
-        for (const expected of [{shape: "wave", band: true}, {shape: "wave", band: false},
-                                {shape: "bars", band: true}]) {
-            mouseClick(np, p.x, p.y)
-            compare(Visualizer.enabled, true)
-            compare(Visualizer.style, data.style)
-            compare(Visualizer.shape, expected.shape)
-            compare(Visualizer.band, expected.band)
-            compare(np.bandShown, expected.band)
-            compare(np.coverReactive, true)
-        }
-    }
-    function test_background_enables_visualizer_with_bars() {
-        Visualizer.enabled = false
-        Visualizer.band = false
-        Visualizer.shape = "wave"
-        Visualizer.style = "circular"
-        const np = make(npComponent)
-        const p = backgroundPoint(np)
-        verify(p !== null)
         mouseClick(np, p.x, p.y)
         compare(Visualizer.enabled, true)
-        compare(Visualizer.band, true)
-        compare(Visualizer.shape, "bars")
-        compare(Visualizer.style, "circular")
-        compare(np.bandShown, true)
+        compare(Visualizer.scene, "fluid")
+        compare(Visualizer.band, false)
+        compare(np.bandShown, false)
     }
     function test_cover_click_changes_only_style_data() {
         return [{tag: "on", enabled: true}, {tag: "off", enabled: false}]
@@ -238,31 +211,19 @@ TestCase {
         compare(Visualizer.band, true)
         compare(Visualizer.shape, "bars")
     }
-    function test_cover_reactive_in_both_modes_data() {
-        return [{tag: "square", style: "normal"}, {tag: "circular", style: "circular"}]
-    }
-    function test_cover_reactive_in_both_modes(data) {
-        Visualizer.style = data.style
-        const np = make(npComponent)
-        const loader = reactiveLoader(np)
-        verify(loader !== null)
-        tryVerify(function () { return loader.item !== null })
-        const ring = loader.item
-        compare(ring.radius, np.coverArt.artCorner)
-        compare(ring.width, np.coverArt.artSize)
-        compare(ring.height, np.coverArt.artSize)
-        compare(np.coverArt.frame, !np.circular)
-        near(np.coverArt.artSize, np.coverArt.width * (np.circular
-             ? Theme.nowPlaying.cookieRatio : Theme.nowPlaying.squareArtRatio))
-        Visualizer.band = false
-        compare(loader.item, ring, "turning off the lower band keeps the cover reactive")
-        Visualizer.enabled = false
-        tryCompare(loader, "item", null)
-        compare(loader.active, false)
-        compare(np.coverArt.frame, false)
-        Visualizer.enabled = true
-        tryVerify(function () { return loader.item !== null })
-        compare(loader.item.radius, np.coverArt.artCorner)
+    function test_the_art_keeps_its_place_in_every_scene() {
+        for (const style of ["normal", "circular"]) {
+            Visualizer.style = style
+            Visualizer.band = false
+            const np = make(npComponent)
+            compare(np.coverArt.artSize, np.coverArt.width)
+            const size = np.coverArt.width
+            Visualizer.scene = "calm"
+            Visualizer.enabled = false
+            compare(np.coverArt.width, size, "the reactive never moves the layout")
+            Visualizer.enabled = true
+            Visualizer.scene = "fluid"
+        }
     }
 
     function test_player_bar_shuffle_reflects_mock() {

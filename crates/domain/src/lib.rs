@@ -648,6 +648,8 @@ pub struct VisualizerSettings {
     pub band: bool,
     pub style: VizStyle,
     pub shape: VizShape,
+    /// Escena de «Reproduciendo ahora» (qml/components/scenes); los nombres los define el QML.
+    pub scene: String,
     pub sensitivity: f32, // 0.25 ..= 2.0
     pub player_bar_mode: String,
 }
@@ -658,10 +660,19 @@ impl Default for VisualizerSettings {
             band: true,
             style: VizStyle::Normal,
             shape: VizShape::Wave,
+            scene: "fluid".into(),
             sensitivity: 1.2,
             player_bar_mode: "off".into(),
         }
     }
+}
+
+/// Nombre corto que viaja entre los ajustes y el QML: minúsculas, dígitos y guiones.
+fn is_slug(name: &str) -> bool {
+    (1..=32).contains(&name.len())
+        && name
+            .bytes()
+            .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'))
 }
 
 fn default_band() -> bool {
@@ -1114,17 +1125,16 @@ impl Settings {
         {
             self.playback.dj_voice = "auto".into();
         }
-        let color_theme = &self.playback.color_theme;
-        if !(1..=32).contains(&color_theme.len())
-            || !color_theme
-                .bytes()
-                .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-'))
-        {
+        if !is_slug(&self.playback.color_theme) {
             self.playback.color_theme = "velo".into();
         }
         self.appearance.ui_zoom = ui_zoom(self.appearance.ui_zoom);
-        if !["off", "bars", "wave"].contains(&self.visualizer.player_bar_mode.as_str()) {
+        // Los nombres de escena y de reactivo los define el QML: uno desconocido se ve como «off».
+        if !is_slug(&self.visualizer.player_bar_mode) {
             self.visualizer.player_bar_mode = "off".into();
+        }
+        if !is_slug(&self.visualizer.scene) {
+            self.visualizer.scene = VisualizerSettings::default().scene;
         }
         if !["recent_played", "recent_added", "alphabetical", "creator"]
             .contains(&self.library.sort.as_str())
@@ -1225,7 +1235,7 @@ mod tests {
         s.playback.device_name = " \n ".into();
         s.appearance.ui_zoom = f64::NAN;
         s.library.sort = "invalid".into();
-        s.visualizer.player_bar_mode = "invalid".into();
+        s.visualizer.player_bar_mode = "No válido".into();
         s.normalize();
         assert_eq!(s, Settings::default());
         for quality in [96, 160, 320] {

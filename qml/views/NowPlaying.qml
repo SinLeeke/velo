@@ -11,14 +11,16 @@ import "../components/library"
 import "../components/devices"
 import "../components/fx"
 import "../components/glass"
+import "../components/scenes"
 import "../nav"
 import "../components/motion/morph.js" as Morph
 
 // Now Playing: the cover is the room (brief: .impeccable/surfaces/qml-views-nowplaying-qml.md).
 // Left column (~46 %): cover, title, artist, album, progress, transport, volume — centered.
 // Right column: time-synced lyrics. Top: close disc (left, under the traffic lights) and the
-// tool pill (right). Bottom: the visualizer band (bars / wave / off, Visualizer.band); the cover
-// carries its own reactive (ring around the circle, frame around the square).
+// tool pill (right). Behind everything, the room: the scene the user chose (Visualizer.scene,
+// scenes/SceneStage), where the sound leaves the cover; "calm" keeps the still background. Bottom:
+// the optional visualizer band (Visualizer.band).
 // S1-NP: the entrance/exit choreography reads `presence` (set by Main's NowPlayingMorph):
 // 0 = folded into the library's mini player, 1 = at rest. Each element owns a window of it
 // (Theme.motion.npWin*), so the exit plays the same windows backwards and reverses mid-way
@@ -28,8 +30,8 @@ import "../components/motion/morph.js" as Morph
 // progress, transport, volume, then the lyrics as one stop.
 // R2 no song (no session): a short headline with a way back to the library; no lyrics column.
 // T4 (user's request): a click on any free spot (not a control, the lyrics, the queue or a menu)
-// rotates the visualizer: band at the bottom → ring around the cover → off → band. A click on the
-// cover switches its shape (wave ↔ bars). Both only change Visualizer's persisted settings.
+// goes to the next scene. A click on the cover switches its shape. Both only change Visualizer's
+// persisted settings.
 FocusScope {
     id: root
     objectName: "nowPlayingView"         // NowPlayingMorph drives this view (S1-NP)
@@ -45,7 +47,7 @@ FocusScope {
     signal addToPlaylistRequested(string uri)
 
     property alias vizBand: band
-    property alias vizRing: cover.ringSlot
+    readonly property alias stage: stage
     property alias songMenu: songMenu
     readonly property alias coverArt: cover
 
@@ -131,37 +133,21 @@ FocusScope {
     // Modo rendimiento turns the visualizer off without touching the user's switch, unless
     // Ajustes › Modo rendimiento › «Mantener el visualizador» (G5).
     readonly property bool vizOn: !idle && Visualizer.enabled && (!Theme.performanceMode || Settings.performanceKeepVisualizer)
-    // v0.9.2: the cover carries its own reactive (ring around the circle, frame around the square)
-    // whenever the visualizer is on; the band below is separate (Visualizer.band).
-    readonly property bool coverReactive: vizOn
+    // The room (SceneStage) reacts whenever the visualizer is on; the band below is separate.
     readonly property bool bandShown: vizOn && Visualizer.band
 
     // ------------------------------------------------------------ T4 clicks
     // Forced off (Modo rendimiento without «Mantener el visualizador», or nothing playing): a
     // background click changes nothing, so no hidden setting moves behind the user's back.
     readonly property bool vizForcedOff: idle || (Theme.performanceMode && !Settings.performanceKeepVisualizer)
-    // v0.9.2: a free click cycles the band below: bars → wave → off → bars.
-    function rotateVisualizer() {
+    // A free click goes to the next scene: Fluido → Cristal → Proyector → Materia → Calma.
+    function nextScene() {
         if (vizForcedOff)
             return
-        if (!Visualizer.enabled || !Visualizer.band) {
-            Visualizer.shape = "bars"
-            Visualizer.band = true
-            Visualizer.enabled = true
-        } else if (Visualizer.shape === "bars") {
-            Visualizer.shape = "wave"
-        } else {
-            Visualizer.band = false
-        }
+        Visualizer.scene = stage.next()
+        Visualizer.enabled = true
     }
-    // Upper free area («Fondo»): starts/stops the background's drift (Ajustes › Deriva lenta).
-    // Nothing to move without the blurred background.
-    function toggleBackdropMotion() {
-        if (idle || !Settings.coverBlur)
-            return
-        Settings.drift = !Settings.drift
-    }
-    // v0.9.2: a click on the cover toggles circle ↔ square (each with its reactive).
+    // v0.9.2: a click on the cover toggles circle ↔ square.
     function toggleCoverShape() { Visualizer.style = circular ? "normal" : "circular" }
     // Controls a near miss must not count as background (also while disabled, when they let
     // the press through). Their rects grow by Theme.nowPlayingClicks.barMargin.
@@ -231,7 +217,6 @@ FocusScope {
     // when there is room; below that the gaps tighten (`compact`) and the cover shrinks, down to
     // coverFloor at the 560 px minimum height. Heights of the controls do not depend on the cover
     // (single-line texts), so nothing here loops.
-    readonly property real slotRatio: circular || coverReactive ? Theme.nowPlaying.ringSlotRatio : 1
     readonly property real columnRoom: leftArea.height - 2 * Theme.space.lg
     readonly property bool nextUpWanted: !idle && nextTrackTitle !== "" && !Player.djSpeaking
     // V5: trackInfo's meta line follows `compact`, so its height is taken out here; measuring it
@@ -239,23 +224,23 @@ FocusScope {
     readonly property real baseControlsHeight: trackInfo.baseHeight
                                                + seekBar.implicitHeight + transport.implicitHeight + volumeSlider.implicitHeight
     readonly property real roomyExtras: trackInfo.metaHeight + (nextUpWanted ? Theme.v5.nextUpHeight + Theme.space.md : 0)
-    readonly property bool compact: columnRoom < baseControlsHeight + gaps(false) + Theme.size.coverMin * slotRatio
+    readonly property bool compact: columnRoom < baseControlsHeight + gaps(false) + Theme.size.coverMin
     // The cover the window asks for: a share of its height that also fits the column's width.
     readonly property real coverWanted: Math.min(
         Math.max(Theme.size.coverMin, Math.min(Theme.nowPlaying.coverMax, height * Theme.nowPlaying.coverHeightRatio)),
-        (leftWidthFor(queueInset) - 2 * Theme.space.gutter) / slotRatio)
+        (leftWidthFor(queueInset) - 2 * Theme.space.gutter))
     // Quality line and «Siguiente» pill only while the cover stays close to that size.
     readonly property bool roomy: !compact && columnRoom >= baseControlsHeight + roomyExtras + gaps(false)
-                                  + coverWanted * Theme.nowPlaying.extrasCoverShare * slotRatio
+                                  + coverWanted * Theme.nowPlaying.extrasCoverShare
     readonly property real controlsHeight: baseControlsHeight + (roomy ? roomyExtras : 0)
     function gaps(tight) {
-        return (circular || coverReactive ? Theme.space.lg : tight ? Theme.space.md : Theme.space.xxl)
+        return (tight ? Theme.space.md : Theme.space.xxl)
              + (tight ? Theme.space.sm : Theme.space.xl) + 2 * (tight ? Theme.space.sm : Theme.space.lg)
     }
     readonly property real coverSize: {
-        const fits = (columnRoom - controlsHeight - gaps(compact)) / slotRatio
+        const fits = (columnRoom - controlsHeight - gaps(compact))
         // v0.9.2: the floor holds for the whole slot (art + reactive), which now also sits over the band.
-        return Math.floor(Math.max(Theme.nowPlaying.coverFloor / slotRatio, Math.min(coverWanted, fits)))
+        return Math.floor(Math.max(Theme.nowPlaying.coverFloor, Math.min(coverWanted, fits)))
     }
 
     // The engine analyses the PCM before the volume (V1b); the drawing follows the volume the user
@@ -289,7 +274,7 @@ FocusScope {
         id: npLava
         objectName: "npLava"
         anchors.fill: parent
-        visible: Theme.glass.enabled && !Theme.glass.effectiveHighContrast && width > 0 && height > 0
+        visible: Theme.glass.enabled && !Theme.glass.effectiveHighContrast && width > 0 && height > 0 && !stage.covering
         lum: Theme.g5.npLavaLum
         react: Theme.g5.lavaReactNp
         ground: Theme.cover.veil
@@ -298,7 +283,7 @@ FocusScope {
     }
     CoverBackground {
         objectName: "npBackground"
-        visible: !npLava.visible
+        visible: !npLava.visible && !stage.covering
         // Crossfade (easeInOut) with the library photo; the scale settles with the long ease-out.
         anchors.fill: parent
         source: Player.blurUrl
@@ -313,6 +298,27 @@ FocusScope {
         scale: Morph.mix(Theme.motion.npBloom, 1, root.enterStep(Theme.motion.npWinBackdrop, Theme.motion.npEase))
     }
 
+    // The room: what the music does, behind the cover and the text.
+    SceneStage {
+        id: stage
+        objectName: "npStage"
+        anchors.fill: parent
+        allowed: root.vizOn && !Theme.performanceMode && !Theme.glass.effectiveHighContrast
+        presence: root.enterStep(Theme.motion.npWinBackdrop, Theme.motion.easeInOut)
+        opacity: presence
+        visible: opacity > 0
+        cover: root.coverArt
+        blurSource: Player.blurUrl
+        // Where the art rests (layout only: the flight and the tilt do not move the room).
+        coverRect: Qt.rect(leftArea.x + columnShift.x + column.x + root.coverArt.x, leftArea.y + column.y + root.coverArt.y,
+                           root.coverArt.width, root.coverArt.height)
+        quietA: Qt.vector4d(leftArea.x + columnShift.x + column.x, leftArea.y + column.y + trackInfo.y,
+                            column.width, column.height - trackInfo.y)
+        quietB: rightStage.visible ? Qt.vector4d(rightStage.x, rightStage.y, rightStage.width, rightStage.height)
+                                   : Qt.vector4d(0, 0, 0, 0)
+        quietC: Qt.vector4d(toolPill.x, toolPill.y, toolPill.width, toolPill.height)
+    }
+
     // T4: background clicks. Under everything else, so a press any control (or the lyrics list)
     // takes never reaches it; the title strip (window drag) and the docked queue are left out.
     Item {
@@ -323,7 +329,7 @@ FocusScope {
         height: root.height - y
         Accessible.role: Accessible.Pane
         Accessible.name: qsTr("Fondo de Reproduciendo ahora")
-        Accessible.description: root.vizForcedOff ? "" : qsTr("Haz clic arriba en una zona libre para mover o detener el fondo, y abajo para cambiar el visualizador: barras, onda o apagado")
+        Accessible.description: root.vizForcedOff ? "" : qsTr("Haz clic en una zona libre para cambiar de escena: Fluido, Cristal, Proyector, Materia o Calma")
         property bool armed: false
         TapHandler {
             acceptedButtons: Qt.LeftButton
@@ -332,10 +338,7 @@ FocusScope {
                 const p = backgroundTap.mapToItem(root, point.position.x, point.position.y)
                 if (!backgroundTap.armed || !root.freeAt(p.x, p.y))
                     return
-                if (p.y < root.height * Theme.nowPlayingClicks.backdropSplit)
-                    root.toggleBackdropMotion()
-                else
-                    root.rotateVisualizer()
+                root.nextScene()
             }
         }
     }
@@ -364,23 +367,6 @@ FocusScope {
                 source: npLava.visible ? npLava : null
                 sourceRect: Qt.rect(-band.x, -band.y, npLava.width, npLava.height)
             }
-        }
-    }
-
-    // A hairline of light finishes the sleeve against its aura.
-    Loader {
-        parent: cover.ringSlot
-        anchors.fill: parent
-        active: root.coverReactive
-        sourceComponent: Rectangle {
-            objectName: "npCoverGlow"
-            radius: cover.artCorner
-            color: "transparent"
-            border.width: Theme.stroke.hairline
-            border.color: Theme.cover.ink
-            // It goes with the rim: a loose sleeve has no straight edge to finish.
-            opacity: Theme.v7.sleeveEdge * (1 - cover.looseness)
-            Accessible.ignored: true
         }
     }
 
@@ -549,19 +535,13 @@ FocusScope {
                 id: cover
                 objectName: "npCover"
                 anchors.horizontalCenter: parent.horizontalCenter
-                width: root.circular || root.coverReactive ? Math.round(root.coverSize * Theme.nowPlaying.ringSlotRatio) : root.coverSize
+                width: root.coverSize
                 height: width
                 source: Player.coverUrl
                 retainEmpty: Player.hasSession
                 circular: root.circular
-                frame: root.coverReactive && !root.circular
-                aura: root.coverReactive
-                // No shard over the lyrics nor the title.
-                auraSideRoom: root.rightColumnShown ? rightStage.x - leftArea.width / 2 : leftArea.width / 2
-                auraBelowRoom: (height - artSize) / 2 + Theme.space.lg
                 tiltEnabled: !root.morphing
                 reactive: !root.morphing && !root.idle
-                ringReveal: root.enterStep(Theme.motion.npWinRing, Theme.motion.npEase)
                 // v0.9.2: a click on the art toggles circle ↔ square.
                 artName: root.circular ? qsTr("Carátula: cambiar a cuadrada")
                                        : qsTr("Carátula: cambiar a circular")
@@ -608,7 +588,7 @@ FocusScope {
                 ]
             }
 
-            Item { width: 1; height: root.circular || root.coverReactive ? Theme.space.lg : root.compact ? Theme.space.md : Theme.space.xxl }
+            Item { width: 1; height: root.compact ? Theme.space.md : Theme.space.xxl }
 
             // R2: nothing is playing: say so and offer the way back (the controls below hide).
             Column {

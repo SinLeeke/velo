@@ -7,6 +7,7 @@ QtObject {
     property string style: "normal"         // "normal" | "circular"
     property string shape: "wave"           // "bars" | "wave"
     property bool band: true               // v0.9.2: band below Now Playing (style = cover shape)
+    property string scene: "fluid"          // "fluid" | "glass" | "beam" | "matter" | "calm": the room of Now Playing
     property real sensitivity: 1.0
     property bool running: false
     property bool simulated: false         // PCM del motor Velo; bandas estáticas en este mock

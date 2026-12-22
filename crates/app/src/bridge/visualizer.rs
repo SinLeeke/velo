@@ -20,6 +20,7 @@ pub mod ffi {
         #[qproperty(bool, band)]
         #[qproperty(QString, style)]
         #[qproperty(QString, shape)]
+        #[qproperty(QString, scene)]
         #[qproperty(f64, sensitivity)]
         #[qproperty(bool, running, READ, NOTIFY)]
         #[qproperty(bool, simulated, READ, NOTIFY)]
@@ -56,6 +57,7 @@ pub struct VisualizerRust {
     band: bool,
     style: QString,
     shape: QString,
+    scene: QString,
     sensitivity: f64,
     running: bool,
     simulated: bool,
@@ -110,6 +112,7 @@ impl Default for VisualizerRust {
             band: v.band,
             style: QString::from(style_name(v.style)),
             shape: QString::from(shape_name(v.shape)),
+            scene: QString::from(v.scene.as_str()),
             sensitivity: f64::from(v.sensitivity),
             running: running(&c.env.flags.borrow()),
             simulated: c.env.viz.is_simulated(),
@@ -122,12 +125,14 @@ impl Default for VisualizerRust {
 fn persist(q: &ffi::Visualizer) {
     let (enabled, style, shape) = (*q.enabled(), q.style().to_string(), q.shape().to_string());
     let band = *q.band();
+    let scene = q.scene().to_string();
     let sensitivity = clamp_sensitivity(*q.sensitivity()) as f32;
     core().env.prefs.update_settings(|s| {
         s.visualizer.enabled = enabled;
         s.visualizer.band = band;
         s.visualizer.style = parse_style(&style);
         s.visualizer.shape = parse_shape(&shape);
+        s.visualizer.scene = scene;
         s.visualizer.sensitivity = sensitivity;
     });
 }
@@ -138,6 +143,7 @@ impl cxx_qt::Initialize for ffi::Visualizer {
         self.as_mut().on_band_changed(|q| persist(&q)).release();
         self.as_mut().on_style_changed(|q| persist(&q)).release();
         self.as_mut().on_shape_changed(|q| persist(&q)).release();
+        self.as_mut().on_scene_changed(|q| persist(&q)).release();
         self.as_mut()
             .on_sensitivity_changed(|q| persist(&q))
             .release();
