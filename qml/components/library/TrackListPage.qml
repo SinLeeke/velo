@@ -8,6 +8,7 @@ import QtQuick.Controls.impl
 import Velo.Backend as Backend
 import "../../theme"
 import ".."
+import "../glass"
 import "../mix"
 import "../skeleton"
 
@@ -16,6 +17,34 @@ Item {
     property string playlistId: ""
     property bool ownPlaylist: false
     property bool searchResults: false
+    // ---- the stage (Library.qml). The sleeve stands at the left as an object, the title runs over
+    // the whole width and the songs at the right. Scrolling folds it: over `fold` px the title climbs
+    // to the strip and gets small, the sleeve and the deck (buttons, genres, columns) rise with it,
+    // and from there only the songs move. All of it is translation and scale.
+    readonly property bool stageAware: !searchResults
+    property real rightInset: 0
+    property real stripInset: 0
+    property string arrivingArt: ""              // the cover on its way here, until Rust sends the list's
+    property bool sleeveHidden: false            // it is still flying
+    readonly property alias sleeve: sleeve
+    readonly property real left: stageAware ? Theme.stage.left : 0
+    readonly property real contentWidth: stageAware ? Theme.stage.contentWidth(width, 0) : width
+    readonly property rect sleeveSpot: Theme.stage.sleeve(width, height, 0)
+    readonly property real deckTop: stageAware ? Theme.stage.deckTop(height) : 0
+    readonly property real deckFolded: stageAware ? Theme.stage.strip + Theme.space.xs : 0
+    readonly property real fold: deckTop - deckFolded
+    readonly property real scrolled: Math.max(0, tracks.contentY - tracks.originY)
+    readonly property real climb: Math.min(scrolled, fold)
+    readonly property real folded: fold > 0 ? climb / fold : 0
+    readonly property real sleeveSpace: sleeveSpot.width > 0 && stageAware ? sleeveSpot.width + Theme.stage.sleeveGap : 0
+    readonly property string sleeveArt: String(Backend.Library.currentImageUrl) !== "" ? String(Backend.Library.currentImageUrl) : arrivingArt
+    readonly property rect lampRect: sleeveSpace > 0
+        ? Qt.rect(left - sleeveSpot.width * 0.22, deckTop - sleeveSpot.width * 0.30, sleeveSpot.width * 1.6, sleeveSpot.width * 1.35)
+        : Qt.rect(left, -height * 0.1, width * 0.7, height * 0.45)
+    readonly property real lampLevel: 1 - Theme.stage.readingDim * folded
+    readonly property real lampShift: -climb
+    readonly property real horizon: sleeveSpace > 0 ? deckTop + sleeveSpot.width : -1
+    readonly property bool veiled: false         // the songs stop under the deck, nothing reaches the strip
     property alias listView: tracks
     readonly property alias sortMenu: sortMenu
     signal addToPlaylistRequested(string uri)
@@ -138,6 +167,10 @@ Item {
         id: mixEditor
         z: 4
         anchors.fill: parent
+        anchors.topMargin: page.stageAware ? Theme.stage.strip : 0
+        anchors.leftMargin: page.left
+        anchors.rightMargin: page.stageAware ? Theme.stage.right : 0
+        anchors.bottomMargin: page.stageAware ? Theme.stage.reserve : 0
         active: false
         // The host supplies the page geometry without resizing the editor itself.
         sourceComponent: Item {
@@ -306,8 +339,10 @@ Item {
         id: tracks
         SmoothWheel { parent: tracks }
         objectName: "libraryTracks"
-        anchors.fill: parent
-        anchors.rightMargin: page.editing && page.width >= Theme.px(960) ? Theme.m3c.panelWidth : 0
+        x: page.left + page.sleeveSpace
+        y: page.deckFolded + deck.height
+        width: page.contentWidth - page.sleeveSpace - (page.editing && page.width >= Theme.px(960) ? Theme.m3c.panelWidth : 0)
+        height: page.height - y
         clip: true
         reuseItems: true
         model: Backend.Library.currentListable ? Backend.Library.tracks : null
@@ -342,478 +377,8 @@ Item {
         onCountChanged: Qt.callLater(page.fetchNearEnd)
         onHeightChanged: Qt.callLater(page.fetchNearEnd)
         keyNavigationEnabled: true
-        header: Column {
-            readonly property real pinAt: panel.pad + hero.height
-            width: tracks.width - Theme.space.sm
-            spacing: Theme.space.md
-            // One panel holds what the list is (cover, title), what you can do with it (one row of
-            // buttons) and its genres, over a wash of the cover's own colours; the songs start
-            // right under it. Search results keep only the buttons, on the bare page.
-            Item {
-                id: panel
-                readonly property real pad: page.searchResults ? 0 : Theme.space.lg
-                width: parent.width
-                height: panelColumn.height + 2 * pad
-                HeroWash {
-                    anchors.fill: parent
-                    visible: !page.searchResults
-                    artSource: page.listKind === "liked" ? "" : Backend.Library.currentImageUrl
-                }
-                Column {
-                    id: panelColumn
-                    x: panel.pad; y: panel.pad
-                    width: parent.width - 2 * panel.pad
-                    spacing: Theme.space.lg
-                    Item {
-                        id: hero
-                        visible: !page.searchResults
-                        width: parent.width
-                        height: header.height
-                        readonly property real collapseProgress: Math.max(0, Math.min(1, (tracks.contentY - tracks.originY) / Math.max(1, height)))
-                        LibraryPageHeader {
-                            id: header
-                            width: parent.width
-                            opacity: Theme.p5b.foreground ? 1 - 0.55 * hero.collapseProgress : 1
-                            transform: Translate { y: Theme.p5b.move ? hero.collapseProgress * Theme.p5c.heroScrollDrift : 0 }
-                            kindLabel: page.kindLabel
-                            title: Backend.Library.currentTitle
-                            titleObjectName: visible ? "listTitle" : ""
-                            artSource: visible ? Backend.Library.currentImageUrl : ""
-                            likedArt: page.listKind === "liked"
-                            meta: [ListMeta {}]
-                        }
-                    }
-                    // One row at every width: labels fold to their glyph, from the last to the first,
-                    // when the row runs out of room. Only a page too narrow even for the glyphs drops
-                    // the search and sort tools to a second line.
-                    Item {
-                        id: actions
-                        width: parent.width
-                        readonly property real gap: Theme.space.sm
-                        readonly property real unit: Theme.pill.height + gap
-                        readonly property real foldedRun: playButton.width + gap + unit
-                            + (page.mixable ? unit : 0) + (page.playlistDjVisible ? unit : 0)
-                            + (page.canSave ? unit : 0) + (listMore.visible ? unit : 0)
-                        readonly property real toolsFolded: !page.listTools ? 0
-                            : filtering ? Theme.size.coverMin / 2 + unit + Theme.space.md : 2 * unit + Theme.space.sm
-                        readonly property bool stacked: page.listTools && width < foldedRun + toolsFolded
-                        readonly property bool filtering: page.listTools && filterField.visible
-                        readonly property real room: filtering ? -1 : width - foldedRun - (stacked ? 0 : toolsFolded)
-                        readonly property real shuffleRoom: shuffleButton.labelRoom
-                        readonly property real mixRoom: page.mixable ? mixWords.implicitWidth + Theme.space.lg : 0
-                        readonly property real djRoom: page.playlistDjVisible ? playlistDjButton.labelRoom : 0
-                        readonly property bool shuffleLabel: room >= shuffleRoom
-                        readonly property bool mixLabel: room >= shuffleRoom + mixRoom
-                        readonly property bool djLabel: room >= shuffleRoom + mixRoom + djRoom
-                        readonly property bool sortLabel: room >= shuffleRoom + mixRoom + djRoom + sortButton.labelRoom
-                        height: playButton.height + (stacked ? Theme.pill.height + Theme.space.sm : 0)
-                        Row {
-                            id: playButtons
-                            height: playButton.height
-                            spacing: actions.gap
-                            MixPlayButton {
-                                id: playButton; objectName: "playCurrentButton"
-                                size: panel.width < Theme.library.heroCompactWidth ? "md" : "lg"
-                                contextUri: page.listKind === "liked" ? "spotify:collection" : page.listUri
-                            }
-                            // v0.9.2 (user: "un botón de reproducir aleatorio además del normal"): replaces
-                            // the M2 shuffle switch. Every press loads the list again with shuffle on, so
-                            // the engine draws a new order each time.
-                            LibraryButton {
-                                id: shuffleButton; objectName: "shufflePlayButton"
-                                variant: "secondary"
-                                anchors.verticalCenter: parent.verticalCenter
-                                implicitHeight: Theme.pill.height
-                                iconOnly: !actions.shuffleLabel
-                                text: qsTr("Aleatorio")
-                                iconSource: Qt.resolvedUrl("../../icons/shuffle.svg")
-                                enabled: Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium)
-                                onClicked: Backend.Library.shuffleCurrent()
-                            }
-                            // v0.9.5 Mixear: crossfade between this playlist's songs. A toggle; it needs
-                            // gapless playback in Velo's own engine, otherwise it stays disabled.
-                            IconButton {
-                                id: mixButton; objectName: "mixButton"
-                                visible: page.mixable
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: actions.mixLabel ? mixWords.implicitWidth + Theme.pill.height + Theme.space.lg : Theme.pill.height
-                                height: Theme.pill.height
-                                enabled: Backend.Player.mixAvailable
-                                opacity: enabled ? 1 : Theme.library.disabledOpacity
-                                text: !enabled ? qsTr("Requiere reproducción sin pausas")
-                                    : active ? qsTr("Desactivar Mixear") : qsTr("Activar Mixear")
-                                toggle: true
-                                active: Backend.Library.mixCurrent
-                                hoverFill: Theme.library.clearPaint
-                                activeFill: Theme.library.clearPaint
-                                readonly property color lineInk: active ? Theme.blendInk : Theme.blendText
-                                onClicked: Backend.Library.toggleMixCurrent()
-                                PillFrame {
-                                    z: -2
-                                    anchors.fill: parent
-                                    selected: mixButton.active
-                                    hot: mixButton.enabled && mixButton.hovered
-                                }
-                                contentItem: Item {
-                                    Shape {
-                                        id: waves
-                                        width: 22; height: 20
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        x: (Theme.pill.height - width) / 2 + (actions.mixLabel ? Theme.space.xs : 0)
-                                        property real phase: mixButton.active ? 1 : 0
-                                        Behavior on phase { NumberAnimation { duration: Theme.motion.base; easing.type: Easing.OutCubic } }
-                                        ShapePath {
-                                            strokeWidth: 2; strokeColor: mixButton.lineInk
-                                            fillColor: "transparent"; startX: 0; startY: 5
-                                            PathCubic { control1X: 9; control1Y: 5; control2X: 12; control2Y: 4 + 12 * waves.phase; x: 22; y: 4 + 12 * waves.phase }
-                                        }
-                                        ShapePath {
-                                            strokeWidth: 2; strokeColor: mixButton.lineInk
-                                            fillColor: "transparent"; startX: 0; startY: 16
-                                            PathCubic { control1X: 9; control1Y: 16; control2X: 12; control2Y: 16 - 12 * waves.phase; x: 22; y: 16 - 12 * waves.phase }
-                                        }
-                                    }
-                                    LibraryLabel {
-                                        id: mixWords
-                                        x: Theme.pill.height + Theme.space.xs
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        visible: actions.mixLabel
-                                        text: qsTr("Mezclar"); color: mixButton.active ? Theme.blendInk : Theme.text
-                                        font.weight: Theme.type.semibold
-                                    }
-                                }
-                            }
-                            // P5c: "DJ de esta playlist" — starts radio + voice announcement seeded from
-                            // this playlist's tracks; mini-halo breathes only while active and playing.
-                            LibraryButton {
-                                id: playlistDjButton
-                                objectName: "playlistDjButton"
-                                visible: page.playlistDjVisible
-                                variant: "secondary"
-                                anchors.verticalCenter: parent.verticalCenter
-                                implicitHeight: Theme.pill.height
-                                iconOnly: !actions.djLabel
-                                readonly property bool active: page.djPlaylistActive
-                                selected: active
-                                busy: page.djPlaylistSearching
-                                text: qsTr("DJ de esta playlist")
-                                iconSource: active ? Qt.resolvedUrl("../../icons/record_voice_over_fill.svg")
-                                                   : Qt.resolvedUrl("../../icons/record_voice_over.svg")
-                                enabled: !busy && (Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium))
-                                Accessible.checkable: true
-                                Accessible.checked: active
-                                onClicked: {
-                                    page.djRequestedPlaylistId = page.playlistId
-                                    Backend.Actions.startDjForPlaylist(page.playlistId)
-                                }
-                                Item {
-                                    id: playlistDjHalo
-                                    objectName: "playlistDjHalo"
-                                    z: -1
-                                    anchors.fill: parent
-                                    anchors.margins: -Theme.p5c.djHaloInset
-                                    Accessible.ignored: true
-                                    readonly property bool breathing: playlistDjButton.active && playlistDjButton.visible
-                                        && Backend.Player.isPlaying && Theme.effectsAllowed && Theme.windowFocused && Theme.dj.pulse > 0
-                                        && (!page.window || (page.window.visibility !== Window.Minimized && page.window.visibility !== Window.Hidden
-                                            && page.window.active))
-                                    opacity: playlistDjButton.active ? 1 : 0
-                                    visible: opacity > 0
-                                    Behavior on opacity {
-                                        enabled: Theme.interactionAllowed && !Theme.performanceMode
-                                        NumberAnimation { duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-                                    }
-                                    Rectangle {
-                                        id: djHaloRing
-                                        anchors.fill: parent
-                                        radius: height / 2
-                                        color: Theme.accent
-                                        opacity: Theme.dj.haloRest
-                                    }
-                                    SequentialAnimation {
-                                        id: djHaloBreath
-                                        running: playlistDjHalo.breathing
-                                        loops: Animation.Infinite
-                                        ParallelAnimation {
-                                            ScaleAnimator { target: djHaloRing; from: 1; to: Theme.p5c.djHaloScale; duration: Math.max(1, Theme.dj.pulse); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
-                                            OpacityAnimator { target: djHaloRing; from: Theme.dj.haloRest; to: Theme.dj.haloPeak; duration: Math.max(1, Theme.dj.pulse); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
-                                        }
-                                        ParallelAnimation {
-                                            ScaleAnimator { target: djHaloRing; from: Theme.p5c.djHaloScale; to: 1; duration: Math.max(1, Theme.dj.pulse); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
-                                            OpacityAnimator { target: djHaloRing; from: Theme.dj.haloPeak; to: Theme.dj.haloRest; duration: Math.max(1, Theme.dj.pulse); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
-                                        }
-                                        onRunningChanged: if (!running) Qt.callLater(playlistDjHalo.settle)
-                                    }
-                                    function settle() {
-                                        if (djHaloBreath.running) return
-                                        djHaloRing.scale = 1
-                                        djHaloRing.opacity = Theme.dj.haloRest
-                                    }
-                                }
-                            }
-                            // R4 (P2-2): save the album / someone else's playlist, and the list's own menu
-                            // (queue, radio, link), as on the artist page.
-                            LibraryButton {
-                                objectName: "listSaveButton"
-                                visible: page.canSave
-                                variant: "secondary"; iconOnly: true
-                                anchors.verticalCenter: parent.verticalCenter
-                                implicitHeight: Theme.pill.height
-                                text: page.saved === 1 ? qsTr("Quitar de tu biblioteca") : qsTr("Guardar en tu biblioteca")
-                                iconSource: page.saved === 1 ? Qt.resolvedUrl("../../icons/check.svg") : Qt.resolvedUrl("../../icons/add.svg")
-                                selected: page.saved === 1
-                                Accessible.checkable: true
-                                Accessible.checked: page.saved === 1
-                                // Unknown state (still asking Spotify): disabled rather than guessing.
-                                enabled: page.saved >= 0
-                                onClicked: Backend.Actions.setSaved(page.listUri, page.saved !== 1)
-                            }
-                            LibraryButton {
-                                id: listMore
-                                objectName: "listMoreButton"
-                                visible: page.listUri !== "" && !page.searchResults
-                                variant: "secondary"; iconOnly: true
-                                anchors.verticalCenter: parent.verticalCenter
-                                implicitHeight: Theme.pill.height
-                                text: qsTr("Más opciones de %1").arg(Backend.Library.currentTitle)
-                                iconSource: Qt.resolvedUrl("../../icons/more_horiz.svg")
-                                onClicked: page.openListMenu(listMore)
-                            }
-                        }
-                        Row {
-                            id: tools
-                            visible: page.listTools
-                            anchors.right: parent.right
-                            y: actions.stacked ? parent.height - height : (playButton.height - height) / 2
-                            height: Theme.pill.height
-                            spacing: Theme.space.sm
-                            LibraryField {
-                                id: filterField
-                                objectName: "playlistFilterField"
-                                visible: page.searchOpen || Backend.Library.filterQuery !== ""
-                                anchors.verticalCenter: parent.verticalCenter
-                                height: Theme.pill.height
-                                width: Math.max(Theme.size.coverMin / 2, Math.min(Theme.trackList.searchFieldWidth,
-                                       actions.width - (actions.stacked ? 0 : actions.foldedRun + Theme.space.md) - sortButton.width - tools.spacing))
-                                leftPadding: Theme.space.md + Theme.icon.sm + Theme.space.sm
-                                placeholderText: page.kind === "liked" ? qsTr("Buscar en Tus me gusta") : qsTr("Buscar en la playlist")
-                                Component.onCompleted: text = Backend.Library.filterQuery
-                                // G2 (A-L1): fades in when opened (fast, easeOut); closing is instant.
-                                onVisibleChanged: if (visible && Theme.motion.fast > 0) filterIn.restart()
-                                OpacityAnimator { id: filterIn; target: filterField; from: 0; to: 1; duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-                                onTextEdited: Backend.Library.setFilter(text)
-                                Keys.onEscapePressed: {
-                                    if (text !== "") { text = ""; Backend.Library.setFilter("") }
-                                    else { page.searchOpen = false; tracks.forceActiveFocus() }
-                                }
-                                onActiveFocusChanged: if (!activeFocus && text === "") page.searchOpen = false
-                                Connections {
-                                    target: Backend.Library
-                                    // Remembered search of the list just opened (never while typing).
-                                    function onFilterQueryChanged() {
-                                        if (!filterField.activeFocus && filterField.text !== Backend.Library.filterQuery)
-                                            filterField.text = Backend.Library.filterQuery
-                                    }
-                                }
-                                IconImage {
-                                    x: Theme.space.md
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    source: Qt.resolvedUrl("../../icons/search.svg")
-                                    sourceSize: Qt.size(Theme.icon.sm, Theme.icon.sm)
-                                    color: Theme.textSecondary
-                                }
-                            }
-                            LibraryButton {
-                                objectName: "playlistSearchButton"
-                                visible: !filterField.visible
-                                variant: "secondary"; iconOnly: true
-                                implicitHeight: Theme.pill.height
-                                text: page.kind === "liked" ? qsTr("Buscar en Tus me gusta") : qsTr("Buscar en la playlist")
-                                iconSource: Qt.resolvedUrl("../../icons/search.svg")
-                                onClicked: { page.searchOpen = true; filterField.forceActiveFocus() }
-                            }
-                            LibraryButton {
-                                id: sortButton
-                                objectName: "sortButton"
-                                variant: "secondary"
-                                implicitHeight: Theme.pill.height
-                                iconOnly: !actions.sortLabel
-                                text: sortMenu.labelFor(Backend.Library.sortKey)
-                                toolTip: qsTr("Clasificar por: %1").arg(text)
-                                iconSource: Qt.resolvedUrl("../../icons/sort.svg")
-                                Accessible.name: toolTip
-                                onClicked: page.openSortMenu(sortButton)
-                            }
-                        }
-                    }
-                    // F5: genre/mood chips of the open list (Library.trackTags, most frequent first).
-                    // No tags (loading, no data) → no row and no reserved space. A chip filters the
-                    // list (Library.filterTag); the active chip clears it. One line holds the most
-                    // frequent; the last chip opens the rest below. When the tags arrive the chips
-                    // fade in and rise a few px, staggered (fast, easeOut; opacity + Translate).
-                    Flow {
-                        id: tagChips
-                        objectName: "trackTagChips"
-                        readonly property bool wanted: page.datedList && !page.searchResults
-                            && Backend.Library.currentListable && Backend.Library.trackTags.length > 0
-                        // Chips created within this window of the tags arriving play their entrance.
-                        property bool entering: false
-                        property bool expanded: false
-                        property int fit: 0          // chips that share the first line with the "+N" one
-                        readonly property int total: chipRepeater.count
-                        readonly property bool overflows: fit < total
-                        visible: wanted
-                        width: parent.width
-                        spacing: Theme.space.sm
-                        onWidthChanged: Qt.callLater(measure)
-                        onWantedChanged: {
-                            expanded = false
-                            entering = wanted && Theme.motion.fast > 0
-                            if (entering) enterWindow.restart()
-                        }
-                        function measure() {
-                            const more = moreChip.implicitWidth
-                            let used = 0, count = 0
-                            for (; count < total; ++count) {
-                                const chip = chipRepeater.itemAt(count)
-                                if (!chip) return
-                                const next = used + (count > 0 ? spacing : 0) + chip.implicitWidth
-                                if (next + (count < total - 1 ? spacing + more : 0) > width) break
-                                used = next
-                            }
-                            fit = Math.max(1, count)
-                            if (Backend.Library.trackTags.indexOf(Backend.Library.activeTag) >= fit) expanded = true
-                        }
-                        // One-shot window (no Timer): lasts as long as the last staggered chip's delay.
-                        PauseAnimation {
-                            id: enterWindow
-                            duration: Theme.tagChips.stagger * Theme.tagChips.staggerMax + Theme.motion.fast
-                            onFinished: tagChips.entering = false
-                        }
-                        Repeater {
-                            id: chipRepeater
-                            model: tagChips.wanted ? Backend.Library.trackTags : []
-                            onCountChanged: Qt.callLater(tagChips.measure)
-                            delegate: LibraryChip {
-                                id: chip
-                                required property string modelData
-                                required property int index
-                                visible: tagChips.expanded || index < tagChips.fit
-                                text: modelData
-                                selected: Backend.Library.activeTag === modelData
-                                Accessible.name: qsTr("Filtrar por %1").arg(modelData)
-                                onClicked: Backend.Library.filterTag(selected ? "" : modelData)
-                                transform: Translate { id: chipRise }
-                                function enter() {
-                                    chipEntrance.stop()
-                                    if (!tagChips.entering) { opacity = 1; chipRise.y = 0; return }
-                                    opacity = 0
-                                    chipRise.y = Theme.tagChips.rise
-                                    chipDelay.duration = Math.min(index, Theme.tagChips.staggerMax) * Theme.tagChips.stagger
-                                    chipEntrance.start()
-                                }
-                                Component.onCompleted: enter()
-                                SequentialAnimation {
-                                    id: chipEntrance
-                                    PauseAnimation { id: chipDelay }
-                                    ParallelAnimation {
-                                        OpacityAnimator { target: chip; from: 0; to: 1; duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-                                        NumberAnimation { target: chipRise; property: "y"; to: 0; duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-                                    }
-                                }
-                            }
-                        }
-                        LibraryChip {
-                            id: moreChip
-                            objectName: "moreTagsChip"
-                            visible: tagChips.overflows
-                            text: tagChips.expanded ? qsTr("Ver menos") : qsTr("+%1").arg(Math.max(1, tagChips.total - tagChips.fit))
-                            Accessible.role: Accessible.Button
-                            Accessible.checkable: false
-                            Accessible.name: tagChips.expanded ? qsTr("Ver menos géneros") : qsTr("Ver todos los géneros")
-                            onClicked: tagChips.expanded = !tagChips.expanded
-                        }
-                    }
-                }
-            }
-            // F3: column header strip, aligned with TrackRow's columns.
-            Item {
-                objectName: "trackColumns"
-                visible: Backend.Library.currentListable
-                width: parent.width
-                height: Theme.trackList.headerRow
-                Row {
-                    x: Theme.trackList.rowInset
-                    width: parent.width - 2 * Theme.trackList.rowInset
-                    height: parent.height
-                    spacing: Theme.space.md
-                    LibraryLabel {
-                        width: page.numberWidth
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("#")
-                        color: Theme.textSecondary
-                        font.pixelSize: Theme.type.caption
-                        horizontalAlignment: Text.AlignRight
-                        elide: Text.ElideNone
-                    }
-                    LibraryLabel {
-                        width: page.titleWidth + (page.compact ? 0 : page.artWidth + Theme.space.md)
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("Título")
-                        color: Theme.textSecondary
-                        font.pixelSize: Theme.type.caption
-                    }
-                    LibraryLabel {
-                        visible: page.mixingList; width: Theme.m3c.bpmWidth
-                        anchors.verticalCenter: parent.verticalCenter; text: qsTr("BPM")
-                        color: Theme.textSecondary; font.pixelSize: Theme.type.caption
-                    }
-                    LibraryLabel {
-                        visible: page.mixingList; width: Theme.m3c.toneWidth
-                        anchors.verticalCenter: parent.verticalCenter; text: qsTr("Tono")
-                        color: Theme.textSecondary; font.pixelSize: Theme.type.caption
-                    }
-                    LibraryLabel {
-                        width: page.albumWidth
-                        visible: width > 0
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("Álbum")
-                        color: Theme.textSecondary
-                        font.pixelSize: Theme.type.caption
-                    }
-                    LibraryLabel {
-                        width: page.addedWidth
-                        visible: width > 0
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("Fecha en que se agregó")
-                        color: Theme.textSecondary
-                        font.pixelSize: Theme.type.caption
-                    }
-                    Item { visible: !page.narrowMix; width: Theme.icon.sm; height: parent.height }
-                    Item {
-                        visible: !page.narrowMix
-                        width: Theme.trackList.durationWidth
-                        height: parent.height
-                        IconImage {
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            source: Qt.resolvedUrl("../../icons/schedule.svg")
-                            sourceSize: Qt.size(Theme.icon.sm, Theme.icon.sm)
-                            color: Theme.textSecondary
-                            Accessible.role: Accessible.ColumnHeader
-                            Accessible.name: qsTr("Duración")
-                        }
-                    }
-                    Item { width: Theme.size.iconButton; height: parent.height }
-                }
-                Rectangle {
-                    anchors.bottom: parent.bottom
-                    width: parent.width
-                    height: Theme.stroke.hairline
-                    color: Theme.hairline
-                }
-            }
-        }
+        // The room the title and the sleeve take before they fold.
+        header: Item { width: 1; height: page.fold }
         delegate: TrackRow {
             id: track
             required property int bpm
@@ -919,64 +484,518 @@ Item {
                 text: qsTr("Cargar más canciones")
                 onClicked: { page.requestedAtCount = tracks.count; Backend.Library.fetchMore() }
             }
-            Item { width: parent.width; height: Theme.space.xl }
+            Item { width: parent.width; height: Theme.space.xl + (page.stageAware ? Theme.stage.reserve : 0) }
         }
     }
-    Rectangle {
-        id: compactBar
-        objectName: "mixCompactHeader"
-        opacity: pinned ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: Theme.mix.fade } }
-        z: 2; width: tracks.width; height: Theme.p5b.pinnedHeight
-        visible: opacity > 0
-        readonly property bool pinned: page.transitionsEditable && tracks.headerItem !== null
-            && tracks.contentY - tracks.headerItem.y >= tracks.headerItem.pinAt
-            && !tracks.atYBeginning
-        color: Theme.surface1
-        Image {
-            anchors.fill: parent; source: visible ? Backend.Library.currentImageUrl : ""; asynchronous: true
-            sourceSize: Qt.size(1,1); fillMode: Image.Stretch; opacity: 0.14
-        }
-        Row {
-            anchors.fill: parent; leftPadding: Theme.space.md; rightPadding: Theme.space.md; spacing: Theme.space.md
-            transform: Translate {
-                y: compactBar.pinned || !Theme.p5b.move ? 0 : -Theme.space.xs
-                Behavior on y {
-                    enabled: Theme.p5b.move
-                    NumberAnimation { duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+    // ---- the deck: what you do with the list, its genres and the columns' names.
+    Column {
+        id: deck
+        x: page.left + page.sleeveSpace
+        y: page.deckTop - page.climb
+        z: 2
+        width: tracks.width - Theme.space.sm
+        spacing: Theme.space.md
+        Item {
+            id: actions
+            width: parent.width
+            readonly property real gap: Theme.space.sm
+            readonly property real unit: Theme.pill.height + gap
+            readonly property real foldedRun: playButton.width + gap + unit
+                + (page.mixable ? unit : 0) + (page.playlistDjVisible ? unit : 0)
+                + (page.canSave ? unit : 0) + (listMore.visible ? unit : 0)
+            readonly property real toolsFolded: !page.listTools ? 0
+                : filtering ? Theme.size.coverMin / 2 + unit + Theme.space.md : 2 * unit + Theme.space.sm
+            readonly property bool stacked: page.listTools && width < foldedRun + toolsFolded
+            readonly property bool filtering: page.listTools && filterField.visible
+            readonly property real room: filtering ? -1 : width - foldedRun - (stacked ? 0 : toolsFolded)
+            readonly property real shuffleRoom: shuffleButton.labelRoom
+            readonly property real mixRoom: page.mixable ? mixWords.implicitWidth + Theme.space.lg : 0
+            readonly property real djRoom: page.playlistDjVisible ? playlistDjButton.labelRoom : 0
+            readonly property bool shuffleLabel: room >= shuffleRoom
+            readonly property bool mixLabel: room >= shuffleRoom + mixRoom
+            readonly property bool djLabel: room >= shuffleRoom + mixRoom + djRoom
+            readonly property bool sortLabel: room >= shuffleRoom + mixRoom + djRoom + sortButton.labelRoom
+            height: playButton.height + (stacked ? Theme.pill.height + Theme.space.sm : 0)
+            Row {
+                id: playButtons
+                height: playButton.height
+                spacing: actions.gap
+                MixPlayButton {
+                    id: playButton; objectName: "playCurrentButton"
+                    size: "lg"
+                    contextUri: page.listKind === "liked" ? "spotify:collection" : page.listUri
+                }
+                // v0.9.2 (user: "un botón de reproducir aleatorio además del normal"): replaces
+                // the M2 shuffle switch. Every press loads the list again with shuffle on, so
+                // the engine draws a new order each time.
+                LibraryButton {
+                    id: shuffleButton; objectName: "shufflePlayButton"
+                    variant: "secondary"
+                    anchors.verticalCenter: parent.verticalCenter
+                    implicitHeight: Theme.pill.height
+                    iconOnly: !actions.shuffleLabel
+                    text: qsTr("Aleatorio")
+                    iconSource: Qt.resolvedUrl("../../icons/shuffle.svg")
+                    enabled: Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium)
+                    onClicked: Backend.Library.shuffleCurrent()
+                }
+                // v0.9.5 Mixear: crossfade between this playlist's songs. A toggle; it needs
+                // gapless playback in Velo's own engine, otherwise it stays disabled.
+                IconButton {
+                    id: mixButton; objectName: "mixButton"
+                    visible: page.mixable
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: actions.mixLabel ? mixWords.implicitWidth + Theme.pill.height + Theme.space.lg : Theme.pill.height
+                    height: Theme.pill.height
+                    enabled: Backend.Player.mixAvailable
+                    opacity: enabled ? 1 : Theme.library.disabledOpacity
+                    text: !enabled ? qsTr("Requiere reproducción sin pausas")
+                        : active ? qsTr("Desactivar Mixear") : qsTr("Activar Mixear")
+                    toggle: true
+                    active: Backend.Library.mixCurrent
+                    hoverFill: Theme.library.clearPaint
+                    activeFill: Theme.library.clearPaint
+                    readonly property color lineInk: active ? Theme.blendInk : Theme.blendText
+                    onClicked: Backend.Library.toggleMixCurrent()
+                    PillFrame {
+                        z: -2
+                        anchors.fill: parent
+                        selected: mixButton.active
+                        hot: mixButton.enabled && mixButton.hovered
+                    }
+                    contentItem: Item {
+                        Shape {
+                            id: waves
+                            width: 22; height: 20
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: (Theme.pill.height - width) / 2 + (actions.mixLabel ? Theme.space.xs : 0)
+                            property real phase: mixButton.active ? 1 : 0
+                            Behavior on phase { NumberAnimation { duration: Theme.motion.base; easing.type: Easing.OutCubic } }
+                            ShapePath {
+                                strokeWidth: 2; strokeColor: mixButton.lineInk
+                                fillColor: "transparent"; startX: 0; startY: 5
+                                PathCubic { control1X: 9; control1Y: 5; control2X: 12; control2Y: 4 + 12 * waves.phase; x: 22; y: 4 + 12 * waves.phase }
+                            }
+                            ShapePath {
+                                strokeWidth: 2; strokeColor: mixButton.lineInk
+                                fillColor: "transparent"; startX: 0; startY: 16
+                                PathCubic { control1X: 9; control1Y: 16; control2X: 12; control2Y: 16 - 12 * waves.phase; x: 22; y: 16 - 12 * waves.phase }
+                            }
+                        }
+                        LibraryLabel {
+                            id: mixWords
+                            x: Theme.pill.height + Theme.space.xs
+                            anchors.verticalCenter: parent.verticalCenter
+                            visible: actions.mixLabel
+                            text: qsTr("Mezclar"); color: mixButton.active ? Theme.blendInk : Theme.text
+                            font.weight: Theme.type.semibold
+                        }
+                    }
+                }
+                // P5c: "DJ de esta playlist" — starts radio + voice announcement seeded from
+                // this playlist's tracks; mini-halo breathes only while active and playing.
+                LibraryButton {
+                    id: playlistDjButton
+                    objectName: "playlistDjButton"
+                    visible: page.playlistDjVisible
+                    variant: "secondary"
+                    anchors.verticalCenter: parent.verticalCenter
+                    implicitHeight: Theme.pill.height
+                    iconOnly: !actions.djLabel
+                    readonly property bool active: page.djPlaylistActive
+                    selected: active
+                    busy: page.djPlaylistSearching
+                    text: qsTr("DJ de esta playlist")
+                    iconSource: active ? Qt.resolvedUrl("../../icons/record_voice_over_fill.svg")
+                                       : Qt.resolvedUrl("../../icons/record_voice_over.svg")
+                    enabled: !busy && (Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium))
+                    Accessible.checkable: true
+                    Accessible.checked: active
+                    onClicked: {
+                        page.djRequestedPlaylistId = page.playlistId
+                        Backend.Actions.startDjForPlaylist(page.playlistId)
+                    }
+                    Item {
+                        id: playlistDjHalo
+                        objectName: "playlistDjHalo"
+                        z: -1
+                        anchors.fill: parent
+                        anchors.margins: -Theme.p5c.djHaloInset
+                        Accessible.ignored: true
+                        readonly property bool breathing: playlistDjButton.active && playlistDjButton.visible
+                            && Backend.Player.isPlaying && Theme.effectsAllowed && Theme.windowFocused && Theme.dj.pulse > 0
+                            && (!page.window || (page.window.visibility !== Window.Minimized && page.window.visibility !== Window.Hidden
+                                && page.window.active))
+                        opacity: playlistDjButton.active ? 1 : 0
+                        visible: opacity > 0
+                        Behavior on opacity {
+                            enabled: Theme.interactionAllowed && !Theme.performanceMode
+                            NumberAnimation { duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                        }
+                        Rectangle {
+                            id: djHaloRing
+                            anchors.fill: parent
+                            radius: height / 2
+                            color: Theme.accent
+                            opacity: Theme.dj.haloRest
+                        }
+                        SequentialAnimation {
+                            id: djHaloBreath
+                            running: playlistDjHalo.breathing
+                            loops: Animation.Infinite
+                            ParallelAnimation {
+                                ScaleAnimator { target: djHaloRing; from: 1; to: Theme.p5c.djHaloScale; duration: Math.max(1, Theme.dj.pulse); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
+                                OpacityAnimator { target: djHaloRing; from: Theme.dj.haloRest; to: Theme.dj.haloPeak; duration: Math.max(1, Theme.dj.pulse); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
+                            }
+                            ParallelAnimation {
+                                ScaleAnimator { target: djHaloRing; from: Theme.p5c.djHaloScale; to: 1; duration: Math.max(1, Theme.dj.pulse); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
+                                OpacityAnimator { target: djHaloRing; from: Theme.dj.haloPeak; to: Theme.dj.haloRest; duration: Math.max(1, Theme.dj.pulse); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
+                            }
+                            onRunningChanged: if (!running) Qt.callLater(playlistDjHalo.settle)
+                        }
+                        function settle() {
+                            if (djHaloBreath.running) return
+                            djHaloRing.scale = 1
+                            djHaloRing.opacity = Theme.dj.haloRest
+                        }
+                    }
+                }
+                // R4 (P2-2): save the album / someone else's playlist, and the list's own menu
+                // (queue, radio, link), as on the artist page.
+                LibraryButton {
+                    objectName: "listSaveButton"
+                    visible: page.canSave
+                    variant: "secondary"; iconOnly: true
+                    anchors.verticalCenter: parent.verticalCenter
+                    implicitHeight: Theme.pill.height
+                    text: page.saved === 1 ? qsTr("Quitar de tu biblioteca") : qsTr("Guardar en tu biblioteca")
+                    iconSource: page.saved === 1 ? Qt.resolvedUrl("../../icons/check.svg") : Qt.resolvedUrl("../../icons/add.svg")
+                    selected: page.saved === 1
+                    Accessible.checkable: true
+                    Accessible.checked: page.saved === 1
+                    // Unknown state (still asking Spotify): disabled rather than guessing.
+                    enabled: page.saved >= 0
+                    onClicked: Backend.Actions.setSaved(page.listUri, page.saved !== 1)
+                }
+                LibraryButton {
+                    id: listMore
+                    objectName: "listMoreButton"
+                    visible: page.listUri !== "" && !page.searchResults
+                    variant: "secondary"; iconOnly: true
+                    anchors.verticalCenter: parent.verticalCenter
+                    implicitHeight: Theme.pill.height
+                    text: qsTr("Más opciones de %1").arg(Backend.Library.currentTitle)
+                    iconSource: Qt.resolvedUrl("../../icons/more_horiz.svg")
+                    onClicked: page.openListMenu(listMore)
                 }
             }
-            MixCover {
-                anchors.verticalCenter: parent.verticalCenter
-                width: Theme.px(32); height: width; source: Backend.Library.currentImageUrl
-            }
-            LibraryLabel {
-                width: Math.max(0, parent.width - Theme.px(32) - (compactPlay.visible ? compactPlay.width + Theme.space.md : 0) - 3 * Theme.space.md)
-                anchors.verticalCenter: parent.verticalCenter
-                text: Backend.Library.currentTitle; font.weight: Theme.type.bold
-            }
-            LibraryPlayButton {
-                id: compactPlay
-                objectName: "compactHeaderPlay"
-                visible: compactBar.width >= Theme.px(320)
-                focusPolicy: Qt.NoFocus
-                size: "sm"
-                anchors.verticalCenter: parent.verticalCenter
-                readonly property bool here: page.listUri !== "" && Backend.Player.contextUri === page.listUri
-                text: here && Backend.Player.isPlaying ? qsTr("Pausar") : qsTr("Reproducir")
-                iconSource: here && Backend.Player.isPlaying
-                    ? Qt.resolvedUrl("../../icons/pause_fill.svg")
-                    : Qt.resolvedUrl("../../icons/play_arrow_fill.svg")
-                enabled: Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium)
-                onClicked: here ? Backend.Player.playPause() : Backend.Library.playCurrent()
+            Row {
+                id: tools
+                visible: page.listTools
+                anchors.right: parent.right
+                y: actions.stacked ? parent.height - height : (playButton.height - height) / 2
+                height: Theme.pill.height
+                spacing: Theme.space.sm
+                LibraryField {
+                    id: filterField
+                    objectName: "playlistFilterField"
+                    visible: page.searchOpen || Backend.Library.filterQuery !== ""
+                    anchors.verticalCenter: parent.verticalCenter
+                    height: Theme.pill.height
+                    width: Math.max(Theme.size.coverMin / 2, Math.min(Theme.trackList.searchFieldWidth,
+                           actions.width - (actions.stacked ? 0 : actions.foldedRun + Theme.space.md) - sortButton.width - tools.spacing))
+                    leftPadding: Theme.space.md + Theme.icon.sm + Theme.space.sm
+                    placeholderText: page.kind === "liked" ? qsTr("Buscar en Tus me gusta") : qsTr("Buscar en la playlist")
+                    Component.onCompleted: text = Backend.Library.filterQuery
+                    // G2 (A-L1): fades in when opened (fast, easeOut); closing is instant.
+                    onVisibleChanged: if (visible && Theme.motion.fast > 0) filterIn.restart()
+                    OpacityAnimator { id: filterIn; target: filterField; from: 0; to: 1; duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                    onTextEdited: Backend.Library.setFilter(text)
+                    Keys.onEscapePressed: {
+                        if (text !== "") { text = ""; Backend.Library.setFilter("") }
+                        else { page.searchOpen = false; tracks.forceActiveFocus() }
+                    }
+                    onActiveFocusChanged: if (!activeFocus && text === "") page.searchOpen = false
+                    Connections {
+                        target: Backend.Library
+                        // Remembered search of the list just opened (never while typing).
+                        function onFilterQueryChanged() {
+                            if (!filterField.activeFocus && filterField.text !== Backend.Library.filterQuery)
+                                filterField.text = Backend.Library.filterQuery
+                        }
+                    }
+                    IconImage {
+                        x: Theme.space.md
+                        anchors.verticalCenter: parent.verticalCenter
+                        source: Qt.resolvedUrl("../../icons/search.svg")
+                        sourceSize: Qt.size(Theme.icon.sm, Theme.icon.sm)
+                        color: Theme.textSecondary
+                    }
+                }
+                LibraryButton {
+                    objectName: "playlistSearchButton"
+                    visible: !filterField.visible
+                    variant: "secondary"; iconOnly: true
+                    implicitHeight: Theme.pill.height
+                    text: page.kind === "liked" ? qsTr("Buscar en Tus me gusta") : qsTr("Buscar en la playlist")
+                    iconSource: Qt.resolvedUrl("../../icons/search.svg")
+                    onClicked: { page.searchOpen = true; filterField.forceActiveFocus() }
+                }
+                LibraryButton {
+                    id: sortButton
+                    objectName: "sortButton"
+                    variant: "secondary"
+                    implicitHeight: Theme.pill.height
+                    iconOnly: !actions.sortLabel
+                    text: sortMenu.labelFor(Backend.Library.sortKey)
+                    toolTip: qsTr("Clasificar por: %1").arg(text)
+                    iconSource: Qt.resolvedUrl("../../icons/sort.svg")
+                    Accessible.name: toolTip
+                    onClicked: page.openSortMenu(sortButton)
+                }
             }
         }
-        Rectangle {
-            anchors.bottom: parent.bottom
+        // F5: genre/mood chips of the open list (Library.trackTags, most frequent first).
+        // No tags (loading, no data) → no row and no reserved space. A chip filters the
+        // list (Library.filterTag); the active chip clears it. One line holds the most
+        // frequent; the last chip opens the rest below. When the tags arrive the chips
+        // fade in and rise a few px, staggered (fast, easeOut; opacity + Translate).
+        Flow {
+            id: tagChips
+            objectName: "trackTagChips"
+            readonly property bool wanted: page.datedList && !page.searchResults
+                && Backend.Library.currentListable && Backend.Library.trackTags.length > 0
+            // Chips created within this window of the tags arriving play their entrance.
+            property bool entering: false
+            property bool expanded: false
+            property int fit: 0          // chips that share the first line with the "+N" one
+            readonly property int total: chipRepeater.count
+            readonly property bool overflows: fit < total
+            visible: wanted
             width: parent.width
-            height: Theme.stroke.hairline
-            color: Theme.hairline
+            spacing: Theme.space.sm
+            onWidthChanged: Qt.callLater(measure)
+            onWantedChanged: {
+                expanded = false
+                entering = wanted && Theme.motion.fast > 0
+                if (entering) enterWindow.restart()
+            }
+            function measure() {
+                const more = moreChip.implicitWidth
+                let used = 0, count = 0
+                for (; count < total; ++count) {
+                    const chip = chipRepeater.itemAt(count)
+                    if (!chip) return
+                    const next = used + (count > 0 ? spacing : 0) + chip.implicitWidth
+                    if (next + (count < total - 1 ? spacing + more : 0) > width) break
+                    used = next
+                }
+                fit = Math.max(1, count)
+                if (Backend.Library.trackTags.indexOf(Backend.Library.activeTag) >= fit) expanded = true
+            }
+            // One-shot window (no Timer): lasts as long as the last staggered chip's delay.
+            PauseAnimation {
+                id: enterWindow
+                duration: Theme.tagChips.stagger * Theme.tagChips.staggerMax + Theme.motion.fast
+                onFinished: tagChips.entering = false
+            }
+            Repeater {
+                id: chipRepeater
+                model: tagChips.wanted ? Backend.Library.trackTags : []
+                onCountChanged: Qt.callLater(tagChips.measure)
+                delegate: LibraryChip {
+                    id: chip
+                    required property string modelData
+                    required property int index
+                    visible: tagChips.expanded || index < tagChips.fit
+                    text: modelData
+                    selected: Backend.Library.activeTag === modelData
+                    Accessible.name: qsTr("Filtrar por %1").arg(modelData)
+                    onClicked: Backend.Library.filterTag(selected ? "" : modelData)
+                    transform: Translate { id: chipRise }
+                    function enter() {
+                        chipEntrance.stop()
+                        if (!tagChips.entering) { opacity = 1; chipRise.y = 0; return }
+                        opacity = 0
+                        chipRise.y = Theme.tagChips.rise
+                        chipDelay.duration = Math.min(index, Theme.tagChips.staggerMax) * Theme.tagChips.stagger
+                        chipEntrance.start()
+                    }
+                    Component.onCompleted: enter()
+                    SequentialAnimation {
+                        id: chipEntrance
+                        PauseAnimation { id: chipDelay }
+                        ParallelAnimation {
+                            OpacityAnimator { target: chip; from: 0; to: 1; duration: Math.max(1, Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                            NumberAnimation { target: chipRise; property: "y"; to: 0; duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+                        }
+                    }
+                }
+            }
+            LibraryChip {
+                id: moreChip
+                objectName: "moreTagsChip"
+                visible: tagChips.overflows
+                text: tagChips.expanded ? qsTr("Ver menos") : qsTr("+%1").arg(Math.max(1, tagChips.total - tagChips.fit))
+                Accessible.role: Accessible.Button
+                Accessible.checkable: false
+                Accessible.name: tagChips.expanded ? qsTr("Ver menos géneros") : qsTr("Ver todos los géneros")
+                onClicked: tagChips.expanded = !tagChips.expanded
+            }
+        }
+        // F3: column header strip, aligned with TrackRow's columns.
+        Item {
+            objectName: "trackColumns"
+            visible: Backend.Library.currentListable
+            width: parent.width
+            height: Theme.trackList.headerRow
+            Row {
+                x: Theme.trackList.rowInset
+                width: parent.width - 2 * Theme.trackList.rowInset
+                height: parent.height
+                spacing: Theme.space.md
+                LibraryLabel {
+                    width: page.numberWidth
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("#")
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.type.caption
+                    horizontalAlignment: Text.AlignRight
+                    elide: Text.ElideNone
+                }
+                LibraryLabel {
+                    width: page.titleWidth + (page.compact ? 0 : page.artWidth + Theme.space.md)
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Título")
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.type.caption
+                }
+                LibraryLabel {
+                    visible: page.mixingList; width: Theme.m3c.bpmWidth
+                    anchors.verticalCenter: parent.verticalCenter; text: qsTr("BPM")
+                    color: Theme.textSecondary; font.pixelSize: Theme.type.caption
+                }
+                LibraryLabel {
+                    visible: page.mixingList; width: Theme.m3c.toneWidth
+                    anchors.verticalCenter: parent.verticalCenter; text: qsTr("Tono")
+                    color: Theme.textSecondary; font.pixelSize: Theme.type.caption
+                }
+                LibraryLabel {
+                    width: page.albumWidth
+                    visible: width > 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Álbum")
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.type.caption
+                }
+                LibraryLabel {
+                    width: page.addedWidth
+                    visible: width > 0
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: qsTr("Fecha en que se agregó")
+                    color: Theme.textSecondary
+                    font.pixelSize: Theme.type.caption
+                }
+                Item { visible: !page.narrowMix; width: Theme.icon.sm; height: parent.height }
+                Item {
+                    visible: !page.narrowMix
+                    width: Theme.trackList.durationWidth
+                    height: parent.height
+                    IconImage {
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        source: Qt.resolvedUrl("../../icons/schedule.svg")
+                        sourceSize: Qt.size(Theme.icon.sm, Theme.icon.sm)
+                        color: Theme.textSecondary
+                        Accessible.role: Accessible.ColumnHeader
+                        Accessible.name: qsTr("Duración")
+                    }
+                }
+                Item { width: Theme.size.iconButton; height: parent.height }
+            }
+            Rectangle {
+                anchors.bottom: parent.bottom
+                width: parent.width
+                height: Theme.stroke.hairline
+                color: Theme.hairline
+            }
         }
     }
-
+    CoverPiece {
+        id: sleeve
+        objectName: "listSleeve"
+        x: page.sleeveSpot.x
+        y: page.sleeveSpot.y - page.climb
+        z: 1
+        width: page.sleeveSpot.width
+        height: width
+        visible: page.sleeveSpace > 0 && !page.sleeveHidden
+        cornerRadius: Theme.stage.sleeveRadius
+        source: page.listKind === "liked" ? "" : page.sleeveArt
+        heart: page.listKind === "liked"
+        decode: Theme.stage.sleeveMax * 0.75
+        glow: 0.55 + 0.45 * Theme.v6.bass
+        gloss: sleeveHover.hovered ? 1 : 0
+        glossAt: Qt.point(sleeveHover.point.position.x / Math.max(1, width), sleeveHover.point.position.y / Math.max(1, height))
+        Behavior on gloss { enabled: Theme.motion.scale > 0; NumberAnimation { duration: Theme.relief.lightOut } }
+        HoverHandler { id: sleeveHover }
+        // It turns to the pointer, like a record held in the hand.
+        readonly property real leanX: sleeveHover.hovered && Theme.stage.parallax > 0 ? glossAt.x * 2 - 1 : 0
+        readonly property real leanY: sleeveHover.hovered && Theme.stage.parallax > 0 ? glossAt.y * 2 - 1 : 0
+        property real turnX: leanX
+        property real turnY: leanY
+        Behavior on turnX { enabled: Theme.motion.scale > 0; SpringAnimation { spring: Theme.stage.lookSpring.spring; damping: Theme.stage.lookSpring.damping; epsilon: 0.002 } }
+        Behavior on turnY { enabled: Theme.motion.scale > 0; SpringAnimation { spring: Theme.stage.lookSpring.spring; damping: Theme.stage.lookSpring.damping; epsilon: 0.002 } }
+        transform: [
+            Rotation { origin.x: sleeve.width / 2; origin.y: sleeve.height / 2; axis { x: 0; y: 1; z: 0 } angle: Theme.stage.tilt * sleeve.turnX },
+            Rotation { origin.x: sleeve.width / 2; origin.y: sleeve.height / 2; axis { x: 1; y: 0; z: 0 } angle: -Theme.stage.tilt * sleeve.turnY }
+        ]
+    }
+    TextMetrics {
+        id: titleMeasure
+        text: Backend.Library.currentTitle
+        font.family: Theme.family
+        font.pixelSize: 100
+        font.weight: Font.ExtraBold
+        font.letterSpacing: 100 * Theme.stage.tight
+    }
+    LibraryLabel {
+        id: bigTitle
+        objectName: "listTitle"
+        visible: page.stageAware
+        readonly property int size: Theme.stage.fit(titleMeasure.advanceWidth, page.contentWidth, page.height)
+        readonly property real small: Theme.stage.foldedTitle / size
+        x: page.left - size * 0.04
+        y: Theme.stage.titleTop
+        width: page.contentWidth
+        height: Math.round(Theme.stage.titleRise(page.height) * 1.06)
+        verticalAlignment: Text.AlignBottom
+        text: Backend.Library.currentTitle
+        font.pixelSize: size
+        font.weight: Font.ExtraBold
+        font.letterSpacing: size * Theme.stage.tight
+        Accessible.role: Accessible.Heading
+        transform: [
+            Scale { xScale: 1 + (bigTitle.small - 1) * page.folded; yScale: xScale },
+            Translate {
+                x: (page.stripInset - bigTitle.x) * page.folded
+                y: (Theme.stage.stripY + Theme.size.iconButton / 2 - (bigTitle.height - bigTitle.size * 0.42) * bigTitle.small - bigTitle.y) * page.folded
+            }
+        ]
+    }
+    Row {
+        visible: page.stageAware && opacity > 0
+        x: page.left
+        y: bigTitle.y + bigTitle.height + Theme.space.sm - page.climb
+        width: page.contentWidth
+        opacity: 1 - Math.min(1, page.folded * 2.2)
+        LibraryLabel {
+            id: kindWord
+            visible: text !== ""
+            text: page.kindLabel === "" ? "" : (page.ownerLinked || page.summary !== "") ? qsTr("%1 · ").arg(page.kindLabel) : page.kindLabel
+            color: Theme.textSecondary
+            elide: Text.ElideNone
+        }
+        ListMeta { width: parent.width - kindWord.width }
+    }
 }

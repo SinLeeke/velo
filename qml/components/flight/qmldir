@@ -1,2 +1,3 @@
 singleton SongFlight 1.0 SongFlight.qml
 SongFlightLayer 1.0 SongFlightLayer.qml
+CoverTravel 1.0 CoverTravel.qml

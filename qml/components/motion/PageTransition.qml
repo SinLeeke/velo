@@ -44,26 +44,23 @@ Item {
         settle()
     }
 
+    // In depth, not sideways: what is left behind sinks into the room, what comes was nearer to you.
+    // Going back is the same trip the other way.
     ParallelAnimation {
         id: depart
-        NumberAnimation { target: host; property: "opacity"; to: 0; duration: Theme.pageTransition.exitMs; easing.type: Easing.InQuad }
-        NumberAnimation { target: host; property: "x"; to: -host.direction * Theme.pageTransition.travel; duration: Theme.pageTransition.exitMs; easing.type: Easing.InQuad }
-        NumberAnimation { target: host; property: "scale"; to: Theme.pageTransition.exitScale; duration: Theme.pageTransition.exitMs }
+        NumberAnimation { target: host; property: "opacity"; to: 0; duration: Theme.stage.leave; easing.type: Easing.OutQuad }
+        NumberAnimation { target: host; property: "scale"; to: host.direction > 0 ? Theme.stage.recede : Theme.stage.approach; duration: Theme.stage.leave; easing.type: Easing.InQuad }
         onFinished: {
             // Swap shared backend models only after the old pixels have disappeared.
             host.swapRequested()
-            host.x = host.direction * Theme.pageTransition.travel
+            host.scale = host.direction > 0 ? Theme.stage.approach : Theme.stage.recede
             arrive.start()
         }
     }
     ParallelAnimation {
         id: arrive
-        NumberAnimation { target: host; property: "opacity"; to: 1; duration: Theme.pageTransition.enterMs; easing.type: Easing.OutCubic }
-        NumberAnimation { target: host; property: "scale"; to: 1; duration: Theme.pageTransition.enterMs; easing.type: Easing.OutCubic }
-        NumberAnimation {
-            target: host; property: "x"; to: 0; duration: Theme.pageTransition.enterMs
-            easing.type: Easing.OutBack; easing.overshoot: Theme.pageTransition.overshoot
-        }
+        NumberAnimation { target: host; property: "opacity"; to: 1; duration: Theme.stage.arrive * 0.7; easing.type: Easing.OutCubic }
+        NumberAnimation { target: host; property: "scale"; to: 1; duration: Theme.stage.arrive; easing.type: Easing.OutQuint }
         onFinished: host.settle()
     }
 

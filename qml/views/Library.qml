@@ -7,6 +7,7 @@ import "../components/glass"
 import "../components/motion"
 import "../components/library"
 import "../components/flight"
+import QtQuick.Effects
 
 Item {
     id: root
@@ -29,13 +30,14 @@ Item {
     // remembered between runs (QtCore.Settings, a local convenience, like the sidebar width).
     // With a narrow window it hides itself (it never squeezes the page under Theme.resize.minPage).
     // Depends only on the window width and the queue, never on the sidebar's own width (no loop).
-    property alias sidePanelWanted: panelStore.nowPlayingPanel
+    property alias sidePanelWanted: panelStore.nowPlayingSheet
     QtCore.Settings {
         id: panelStore
         category: "layout"
-        property bool nowPlayingPanel: true
+        // The island already says what plays: the panel is an extra, off until asked for.
+        property bool nowPlayingSheet: false
     }
-    readonly property bool sidePanelFits: width - queueInset - Theme.frame.rail - Theme.resize.minPage
+    readonly property bool sidePanelFits: width - queueInset - Theme.stage.left - Theme.resize.minPage
                                           >= Theme.sidePanel.width + 2 * Theme.frame.gutter
     Binding { target: Theme.frame; property: "window"; value: root.width; when: root.visible && root.width > 0 }
     readonly property bool sidePanelShown: sidePanelWanted && Backend.Player.hasSession && sidePanelFits
@@ -45,41 +47,14 @@ Item {
     readonly property real rightInset: queueInset + sidePanelInset
     readonly property alias sidePanel: sidePanel
     // Height of everything stuck to the bottom (player bar + «Reproduciendo en…» strip); Main docks the queue and the device picker above it.
-    readonly property real bottomReserve: player.height + remoteStrip.reserve
+    readonly property real bottomReserve: Theme.stage.reserve + remoteStrip.reserve
     readonly property alias remoteStrip: remoteStrip
-    // G4: the sidebar is resizable by dragging its right edge (sidebarMin..sidebarMax, and never
-    // so wide that the page drops under Theme.resize.minPage beside the docked queue). The width
-    // is remembered at zoom 100 % (QtCore.Settings, a local convenience) and follows the pointer
-    // while dragging, with no animation. Double click on the edge: default width.
-    property real sidebarDragWidth: -1
-    QtCore.Settings {
-        id: layoutStore
-        category: "layout"
-        property real sidebarWidth: 0       // at zoom 1; 0 = default
-        property bool sidebarRail: false    // folded by hand (its button, or dragged to the edge)
-    }
-    // The sidebar folds into a rail of covers by hand, or by itself when the page would otherwise
-    // fall under Theme.frame.pageComfort. From the rail, «Biblioteca» opens the whole of it over
-    // the page (`libraryDrawer`), so nothing it does is ever out of reach.
-    readonly property bool railForced: width > 0 && width - rightInset - Theme.size.sidebar - 2 * Theme.frame.gutter < Theme.frame.pageComfort
-    readonly property bool sidebarRail: railForced || (layoutStore.sidebarRail && sidebarDragWidth < 0)
+    // The library is a dock of glass at the left (icons and covers); «Tu biblioteca» opens the whole of
+    // it over the page (`libraryDrawer`), with its search, its filters and its order.
     property bool libraryDrawer: false
-    onSidebarRailChanged: if (!sidebarRail) libraryDrawer = false
-    function toggleRail() {
-        if (railForced) libraryDrawer = !libraryDrawer
-        else if (libraryDrawer) libraryDrawer = false
-        else layoutStore.sidebarRail = !layoutStore.sidebarRail
-    }
-    // T8: nor so wide that the top bar's search box (beside Atrás/Adelante) drops under its
-    // minimum width (Windows caption buttons at the minimum window width used to squeeze it to
-    // a sliver). Depends only on the window width, never on the sidebar itself.
-    readonly property real sidebarStripCap: windowTools.x - 2 * Theme.searchBox.gap - Theme.searchBox.minWidth
-                                            - navigation.width - Theme.frame.gutter
-    readonly property real sidebarCeiling: Math.max(Theme.size.sidebarMin,
-        Math.min(Theme.size.sidebarMax, width - rightInset - Theme.resize.minPage, sidebarStripCap))
-    readonly property real sidebarWidth: sidebarRail ? Theme.frame.rail : Math.round(Math.max(Theme.size.sidebarMin, Math.min(sidebarCeiling,
-        sidebarDragWidth > 0 ? sidebarDragWidth
-        : layoutStore.sidebarWidth > 0 ? Theme.px(layoutStore.sidebarWidth) : Theme.size.sidebar)))
+    readonly property bool sidebarRail: true
+    readonly property real sidebarWidth: Theme.stage.left
+    function toggleRail() { libraryDrawer = !libraryDrawer }
     readonly property real titleInset: Theme.size.titleBar
     // Windows-style caption buttons sit at the top right of the title strip; keep clear of them.
     readonly property real chromeTrailing: Backend.Settings.windowControls === "windows" ? 3 * Theme.windowControls.buttonWidth : 0
@@ -123,6 +98,7 @@ Item {
         next.push(entry)
         history = next
         historyIndex = next.length - 1
+        libraryDrawer = false
         requestPage(entry, 1, true)
     }
     function requestPage(entry, direction, fresh) {
@@ -163,10 +139,13 @@ Item {
         let page = pageCache[family]
         const reused = !!page
         if (!page) {
-            page = pageComponent(entry.kind).createObject(pageLoader, {
-                visible: false, enabled: false,
-                width: Qt.binding(() => pageLoader.width), height: Qt.binding(() => pageLoader.height)
-            })
+            page = pageComponent(entry.kind).createObject(pageLoader, { visible: false, enabled: false })
+            // Pages made for the stage run from edge to edge; the others keep to the clear middle.
+            const wide = page.stageAware === true
+            page.x = wide ? 0 : Qt.binding(() => Theme.stage.left)
+            page.y = wide ? 0 : Qt.binding(() => Theme.stage.strip)
+            page.width = wide ? Qt.binding(() => pageLoader.width) : Qt.binding(() => Math.max(0, pageLoader.width - Theme.stage.left - Theme.stage.right))
+            page.height = wide ? Qt.binding(() => pageLoader.height) : Qt.binding(() => Math.max(0, pageLoader.height - Theme.stage.strip))
             pageCache[family] = page
         }
         if (!page) return
@@ -184,6 +163,7 @@ Item {
         recentPageFamilies = recentPageFamilies.filter(f => f !== family).concat(family).slice(-6)
         pageLoader.item = page
         page.enabled = true; page.visible = true
+        stirGlass(3000)
         Qt.callLater(syncActiveScroller)
         // Atrás / Adelante: back to where the page was scrolled (P2-5), once its rows are there.
         pendingScroll = freshEntry && entry.kind === "settings" && entry.id !== "" ? -1 : entry.scrollY || 0
@@ -225,7 +205,7 @@ Item {
         if (!flick) return
         restoreTarget = flick
         if (Backend.Library.loading || (pageKind === "search" && Backend.Library.searchLoading)) return
-        const room = flick.contentHeight - flick.height
+        const room = flick.contentHeight - flick.height + flick.bottomMargin
         flick.contentY = flick.originY + Math.max(0, Math.min(pendingScroll, room))
         if (room >= pendingScroll) { pendingScroll = -1; restoreTarget = null }
     }
@@ -284,7 +264,16 @@ Item {
             if (!saved && uri.startsWith("spotify:playlist:")) root.forgetPlaylist(uri.slice("spotify:playlist:".length))
         }
     }
-    function goBack() { if (historyIndex > 0) { rememberScroll(); requestPage(history[--historyIndex], -1, false) } }
+    function goBack() {
+        if (historyIndex <= 0) return
+        rememberScroll()
+        const from = pageLoader.item, to = history[historyIndex - 1]
+        --historyIndex
+        // The cover goes back to the place it left, if that place is still there.
+        if (travel.origin && to.kind === "home" && from && from.sleeve && from.sleeve.visible) travel.back(from.sleeve)
+        else travel.origin = null
+        requestPage(to, -1, false)
+    }
     function goForward() { if (historyIndex + 1 < history.length) { rememberScroll(); requestPage(history[++historyIndex], 1, false) } }
     function rememberQuery(query) {
         searchQuery = query
@@ -293,15 +282,30 @@ Item {
         if (pageKind === "search") loadedRouteKey = "search:" + itemId + ":" + query
     }
 
+    // What the open page puts on stage: where the lamp stands, how high, where the floor begins.
+    readonly property var scene: pageLoader.item && pageLoader.item.stageAware === true ? pageLoader.item : null
     GlassBackdrop {
         id: glassBackdrop
         anchors.fill: parent
-        sidebarWidth: root.sidebarWidth
-        playerY: player.y
-        playerHeight: player.height
         mica: root.mica
-        pageRect: Qt.rect(pageArea.x, pageArea.y, pageArea.width, pageArea.height)
+        staged: true
+        lampRect: root.scene ? root.scene.lampRect : Qt.rect(root.width * 0.56, -root.height * 0.22, root.width * 0.5, root.height * 0.5)
+        lampLevel: root.scene ? root.scene.lampLevel : 0.7
+        lampShift: root.scene ? root.scene.lampShift : 0
+        horizon: root.scene ? root.scene.horizon : -1
     }
+    // The open list's own cover lights the room; leaving it gives the light back to the song.
+    CoverSampler {
+        id: sampler
+        source: !root.scene || root.pageKind === "home" || root.pageKind === "liked" || !root.visible ? ""
+            : String(Backend.Library.currentImageUrl) !== "" ? Backend.Library.currentImageUrl : root.scene.arrivingArt || ""
+    }
+    Binding { target: Theme; property: "room"; value: root.visible && !root.nowPlayingVisible ? sampler.palette : null }
+    function stirGlass(ms) {
+        librarySidebar.glassSurface.stir(ms)
+        player.glassSurface.stir(ms)
+    }
+    readonly property alias player: player
     readonly property alias glassBackdrop: glassBackdrop
     // Mouse side buttons (XButton1 / XButton2): Atrás / Adelante, like Alt+← / Alt+→. Under
     // everything: it only accepts those two buttons, so clicks and wheel reach the pages, and
@@ -313,21 +317,36 @@ Item {
         z: 3
         onClicked: mouse => mouse.button === Qt.BackButton ? root.goBack() : root.goForward()
     }
+    RectangularShadow {
+        z: librarySidebar.z - 0.5
+        x: librarySidebar.x; y: librarySidebar.y
+        width: librarySidebar.width; height: librarySidebar.height
+        visible: Theme.relief.drawn
+        radius: Theme.stage.dockRadius
+        offset.y: Theme.px(14)
+        blur: Theme.px(44)
+        spread: -Theme.px(8)
+        color: Theme.stage.shadow
+    }
     LibrarySidebar {
         id: librarySidebar
         objectName: "librarySidebar"
         backdrop: glassBackdrop
-        // A sheet from the top of the window: the window controls sit in its own first row.
-        x: Theme.frame.margin
-        y: Theme.frame.margin
-        z: root.libraryDrawer ? 30 : 0
-        width: (root.libraryDrawer ? Theme.frame.drawer : root.sidebarWidth) - x
-        height: player.y - y
-        rail: root.sidebarRail && !root.libraryDrawer
+        page: pageArea
+        // Every size it takes is inside: opening it captures nothing new.
+        region: Qt.rect(0, 0, Theme.stage.edge * 2 + Theme.stage.drawer, root.height)
+        property real slide: root.libraryDrawer ? 1 : 0
+        Behavior on slide { enabled: Theme.motion.scale > 0; NumberAnimation { duration: Theme.stage.drawerMs; easing.type: Easing.OutQuint } }
+        readonly property real room: root.height - Theme.stage.dockTop - Theme.stage.edge - remoteStrip.reserve
+        readonly property real restHeight: Math.min(room, Theme.stage.dockMax)
+        x: Theme.stage.edge
+        y: Theme.stage.dockTop + Math.round((room - height) / 2)
+        z: root.libraryDrawer || slide > 0 ? 30 : 6
+        width: Theme.stage.dock + (Theme.stage.drawer - Theme.stage.dock) * slide
+        height: restHeight + (room - restHeight) * slide
+        rail: !root.libraryDrawer
         floating: root.libraryDrawer
         onRailToggled: root.toggleRail()
-        // G4: dragged narrow, the list switches to compact rows on its own.
-        narrow: root.sidebarWidth < Theme.size.sidebarCompactBelow
         currentPage: root.pageKind
         currentId: root.itemId
         onNavigate: (kind, itemId, owner) => { root.libraryDrawer = false; root.navigate(kind, itemId, owner) }
@@ -345,30 +364,13 @@ Item {
         onWheel: wheel => wheel.accepted = true
     }
     Shortcut { sequence: "Escape"; enabled: root.libraryDrawer && root.visible; onActivated: root.libraryDrawer = false }
-    // G4: the sidebar's right edge; double click = default width.
-    ResizeHandle {
-        objectName: "sidebarResizeHandle"
-        x: root.sidebarWidth - width / 2
-        y: root.titleInset
-        height: player.y - y
-        z: 1
-        visible: !root.sidebarRail
-        growsRight: true
-        value: root.sidebarWidth
-        minimum: Theme.size.sidebarMin
-        maximum: root.sidebarCeiling
-        onResized: w => root.sidebarDragWidth = w
-        onCommitted: w => { layoutStore.sidebarWidth = w / Theme.zoomFactor; root.sidebarDragWidth = -1 }
-        onResetRequested: { layoutStore.sidebarWidth = 0; root.sidebarDragWidth = -1 }
-    }
-    // Atrás | Adelante: one capsule on the page's own left edge, in the title strip (buttons there
-    // stay clickable: Controls).
-    GlassGroup { objectName: "libraryNavGlass"; members: [backButton, forwardButton]; pad: Theme.space.xxs }
+    // Atrás | Adelante: bare glyphs over the page's own left edge; they show when there is a way.
     Row {
         id: navigation
-        readonly property real beside: root.sidebarWidth + Theme.frame.gutter
+        readonly property real beside: Theme.stage.left - Theme.space.sm
         x: beside
-        y: Math.round((root.titleInset + Theme.frame.margin - height) / 2)
+        y: Theme.stage.stripY
+        z: 7
         IconButton { id: backButton; glassLensEnabled: false; text: qsTr("Atrás"); iconSource: Qt.resolvedUrl("../icons/arrow_back.svg"); enabled: root.historyIndex > 0; onClicked: root.goBack() }
         IconButton { id: forwardButton; glassLensEnabled: false; text: qsTr("Adelante"); iconSource: Qt.resolvedUrl("../icons/arrow_back.svg"); flipIcon: true; enabled: root.historyIndex + 1 < root.history.length; onClicked: root.goForward() }
     }
@@ -382,25 +384,26 @@ Item {
     SearchBox {
         id: searchBox
         objectName: "librarySearchBox"
-        // Reserve the same space on both sides, including the timer while it is visible.
-        readonly property real navigationReserve: navigation.beside + navigation.width + Theme.searchBox.gap
-        readonly property real sideReserve: Math.max(root.width - root.searchRight,
-            root.width - 2 * navigationReserve >= Theme.searchBox.minWidth ? navigationReserve : 0)
-        width: Math.max(Theme.size.iconButton, Math.min(Theme.searchBox.maxWidth, root.width - 2 * sideReserve))
+        // A small pill beside the tools; it opens when it has the word.
+        z: 7
+        readonly property bool wide: field.activeFocus || text !== ""
+        readonly property real roomy: Math.max(Theme.size.iconButton, root.searchRight - root.searchLeftBare)
+        width: Math.min(roomy, wide ? Theme.stage.searchOpen : Theme.stage.searchRest)
+        Behavior on width { enabled: Theme.motion.scale > 0 && searchBox.visible; NumberAnimation { duration: Theme.motion.base; easing.type: Easing.OutQuint } }
         height: Theme.searchBox.height
-        anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.round((root.titleInset + Theme.frame.margin - height) / 2)
+        x: root.searchRight - width
+        y: navigation.y + Math.round((navigation.height - height) / 2)
         onSubmitted: query => root.showSearchResults(query)
         onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner)
     }
     readonly property alias searchBox: searchBox
-    // Ajustes | tema: one capsule over the right panel's edge. Only the caption buttons push it.
-    GlassGroup { objectName: "libraryToolsGlass"; members: [settingsButton, themeButton]; pad: Theme.space.xxs }
+    // Ajustes | tema. Only the caption buttons push them.
     Row {
         id: windowTools
         anchors.right: parent.right
-        anchors.rightMargin: Theme.frame.margin + Theme.space.xs + root.chromeTrailing
+        anchors.rightMargin: Theme.stage.edge + root.chromeTrailing
         y: navigation.y
+        z: 7
         // No hay settings.svg de Material Symbols Rounded en el repo: tune.svg es el más cercano.
         IconButton {
             id: settingsButton
@@ -427,9 +430,10 @@ Item {
         objectName: "audioSetupNotice"
         active: root.noticeOn
         visible: active
-        x: root.sidebarWidth + Theme.frame.gutter
-        y: root.titleInset + Theme.space.sm
-        width: Math.max(0, root.width - x - Theme.frame.gutter - root.rightInset)
+        x: Theme.stage.left
+        y: Theme.stage.strip
+        z: 7
+        width: Math.max(0, root.width - x - Theme.stage.right - root.rightInset)
         height: item ? item.implicitHeight : 0
         sourceComponent: AudioSetupNotice { width: audioNotice.width }
     }
@@ -468,15 +472,11 @@ Item {
     // The notice moves the whole page host independently of horizontal navigation.
     Item {
         id: pageArea
-        anchors.left: parent.left
-        anchors.leftMargin: root.sidebarWidth + Theme.frame.gutter
-        anchors.right: parent.right
-        anchors.rightMargin: Theme.frame.gutter + root.rightInset
-        anchors.top: parent.top
-        anchors.topMargin: root.titleInset + Theme.space.sm + (root.noticeOn ? audioNotice.height + Theme.space.xl : 0)
-        anchors.bottom: player.top
-        anchors.bottomMargin: Theme.frame.margin
-        clip: pageLoader.moving
+        // From edge to edge: the glass floats over it.
+        anchors.fill: parent
+        anchors.rightMargin: root.rightInset
+        anchors.topMargin: root.noticeOn ? audioNotice.height + Theme.space.xl : 0
+        anchors.bottomMargin: remoteStrip.reserve
         PageTransition {
             id: pageLoader
             onSwapRequested: root.activate()
@@ -486,11 +486,35 @@ Item {
             height: parent.height
         }
     }
+    // The ceiling: what scrolls under the top pieces goes dark before it reaches them.
+    Rectangle {
+        width: parent.width - root.rightInset
+        height: Theme.stage.veil
+        z: 5
+        visible: opacity > 0
+        opacity: root.scene ? Math.min(1, root.pageScrollY / Theme.stage.strip) * (root.scene.veiled === false ? 0 : 1) : 0
+        gradient: Gradient {
+            GradientStop { position: 0; color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.94) }
+            GradientStop { position: 0.55; color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.72) }
+            GradientStop { position: 1; color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0) }
+        }
+    }
+    CoverTravel { id: travel; z: 4; anchors.fill: parent }
+    // A cover that opens a list leaves its place and flies to where the sleeve will stand.
+    function openFromCover(piece, kind, id, owner) {
+        const to = Theme.stage.sleeve(root.width, root.height, root.rightInset)
+        const lists = kind === "playlist" || kind === "album" || kind === "liked"
+        if (lists && to.width > 0 && Theme.stage.travel > 0 && pageLoader.motionAllowed) travel.go(piece, to)
+        else travel.origin = null
+        navigate(kind, id, owner)
+    }
     // G2: floating Glass header over scrolled pages (only when Glass is active and the page's
     // main scroller has scrolled past its hero/title). Frozen static when scrolling stops.
     property Flickable activeScroller: null
     function syncActiveScroller() {
         activeScroller = pageLoader.item ? mainFlickable(pageLoader.item) : null
+        // Their last row must clear the island.
+        if (activeScroller && !root.scene) activeScroller.bottomMargin = Theme.stage.reserve
     }
     onWidthChanged: Qt.callLater(syncActiveScroller)
     onHeightChanged: Qt.callLater(syncActiveScroller)
@@ -520,11 +544,14 @@ Item {
     // G5a-4: Inicio pins nothing (its greeting scrolls away with the page).
     readonly property bool scrollHeaderPinned: Theme.glass.enabled
         && pageScrollerAtTop
-        && pageKind !== "artist" && pageKind !== "home"
+        && root.scene === null && pageKind !== "artist"
         && !(pageLoader.item && pageLoader.item.transitionsEditable)
         && scrollHeaderTitle !== ""
         && pageScrollY > Theme.glass.scrollHeaderThreshold
-    onPageScrollYChanged: if (pageScrollHeader.visible) Qt.callLater(scrollHeaderGlass.scheduleRefresh)
+    onPageScrollYChanged: {
+        stirGlass(160)
+        if (pageScrollHeader.visible) Qt.callLater(scrollHeaderGlass.scheduleRefresh)
+    }
     // G3: the pinned header is a band flush with the scroller's clip (top and sides); its title
     // sits on the page's own left edge (the scroller may bleed wider than the page).
     // G5a-4: a plain band, not a card: square, no rim, no shadow, merged with the bar above.
@@ -577,8 +604,8 @@ Item {
         }
     }
     // Contrato para el trabajador del perfil: ruta profile/me, sin abrir tracks anteriores.
-    Component { id: homePage; HomePage { onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner); onQueueRequested: root.queueRequested() } }
-    Component { id: trackPage; TrackListPage { onAddToPlaylistRequested: uri => root.addToPlaylistRequested(uri); onProfileRequested: userId => root.navigate("profile", userId, "") } }
+    Component { id: homePage; HomePage { onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner); onQueueRequested: player.toggleView("queue"); rightInset: root.rightInset; onCoverOpened: (piece, kind, itemId, owner) => root.openFromCover(piece, kind, itemId, owner) } }
+    Component { id: trackPage; TrackListPage { rightInset: root.rightInset; stripInset: navigation.x + navigation.width + Theme.space.sm; arrivingArt: travel.art; sleeveHidden: travel.running; onAddToPlaylistRequested: uri => root.addToPlaylistRequested(uri); onProfileRequested: userId => root.navigate("profile", userId, "") } }
     Component { id: profilePage; ProfilePage { onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner) } }
     Component { id: searchPage; SearchPage { onQuerySubmitted: query => root.rememberQuery(query); onAddToPlaylistRequested: uri => root.addToPlaylistRequested(uri); onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner) } }
     Component { id: artistPage; ArtistPage { onAlbumRequested: albumId => root.navigate("album", albumId, ""); onArtistRequested: id => root.navigate("artist", id, "") } }
@@ -592,9 +619,9 @@ Item {
         shown: root.sidePanelShown
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.bottom: player.top
-        anchors.topMargin: Theme.size.titleBar + Theme.frame.margin
-        anchors.bottomMargin: 0
+        anchors.bottom: parent.bottom
+        anchors.topMargin: Theme.stage.strip
+        anchors.bottomMargin: root.bottomReserve
         width: Theme.sidePanel.width
         onQueueRequested: root.queueRequested()
     }
@@ -607,10 +634,20 @@ Item {
     LibraryPlayerBar {
         id: player
         backdrop: glassBackdrop
+        page: pageArea
+        region: {
+            const wide = Math.min(root.width, Theme.stage.islandView + 4 * Theme.stage.edge)
+            const tall = Math.min(root.height, Theme.stage.islandViewH + Theme.stage.islandOpenH + 4 * Theme.stage.islandGap)
+            return Qt.rect(Math.round((root.width - wide) / 2), root.height - tall, wide, tall)
+        }
+        maxWidth: root.width - 2 * Theme.stage.edge
+        maxViewHeight: root.height - Theme.stage.islandOpenH - Theme.stage.islandGap - Theme.stage.strip - remoteStrip.reserve
         sidePanelActive: root.sidePanelWanted
         onSidePanelToggled: root.sidePanelWanted = !root.sidePanelWanted
-        anchors.bottom: remoteStrip.top
-        width: parent.width
+        z: 8
+        x: (root.width - width) / 2
+        y: root.height - remoteStrip.reserve - Theme.stage.islandGap - height
+        width: implicitWidth
         height: implicitHeight
         onNowPlayingRequested: root.nowPlayingRequested()
         onQueueRequested: root.queueRequested()
@@ -625,7 +662,10 @@ Item {
     readonly property alias songFlight: songFlight
     // V2: Veli, the optional mascot (Ajustes · mascotEnabled), above everything; nothing runs while off.
     Loader {
-        anchors { fill: parent; rightMargin: root.queueInset }     // the queue would cover her
+        // She lives on the island: its top is her floor.
+        x: (root.width - width) / 2
+        width: Math.min(root.width, Theme.stage.islandRest)
+        height: parent.height
         z: 50
         active: Backend.Settings.mascotEnabled === true
         source: "../components/mascot/Mascot.qml"

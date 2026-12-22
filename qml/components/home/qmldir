@@ -1,3 +1,4 @@
 singleton GreetingStore 1.0 GreetingStore.qml
 Greeting 1.0 Greeting.qml
 HomeShelfCard 1.0 HomeShelfCard.qml
+CoverStage 1.0 CoverStage.qml

@@ -11,6 +11,7 @@ Column {
     spacing: Theme.space.xs
 
     property bool effectsAllowed: true
+    property real tall: 680                  // of the window: the title takes its share of it
     readonly property string visibleName: Backend.Account.signedIn ? Backend.Account.displayName.trim() : ""
     readonly property string title: GreetingStore.titleFor(GreetingStore.slot, Math.max(0, GreetingStore.dawnVariant), visibleName)
     readonly property string subtitle: GreetingStore.phrase
@@ -78,22 +79,22 @@ Column {
         id: titleMeasure
         text: root.title
         font.family: Theme.family
-        font.pixelSize: Theme.h1.greetingTitle
-        font.weight: Theme.type.bold
+        font.pixelSize: 100
+        font.weight: Font.ExtraBold
+        font.letterSpacing: 100 * Theme.stage.tight
     }
 
     LibraryLabel {
         id: titleLabel
         objectName: "homeGreeting"
-        readonly property int size: width > 0 && titleMeasure.advanceWidth > width * Theme.h1.greetingTitleLines
-            ? Theme.type.display : Theme.h1.greetingTitle
+        readonly property int size: Theme.stage.fit(titleMeasure.advanceWidth, width, root.tall)
+        height: Math.round(Theme.stage.titleRise(root.tall) * 1.06)
+        verticalAlignment: Text.AlignBottom
         width: parent.width
         text: root.title
         font.pixelSize: size
-        font.weight: Theme.type.bold
-        font.letterSpacing: Theme.type.tracking(size)
-        wrapMode: Text.Wrap
-        maximumLineCount: 2
+        font.weight: Font.ExtraBold
+        font.letterSpacing: size * Theme.stage.tight
         transform: Translate { id: titleShift }
         Accessible.role: Accessible.Heading
         Accessible.name: text

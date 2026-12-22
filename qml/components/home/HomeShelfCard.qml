@@ -23,7 +23,7 @@ MediaCard {
             easing.bezierCurve: Theme.motion.easeOut
         }
     }
-    onMotionAllowedChanged: if (!motionAllowed) { cardScale.complete(); shadowFade.complete(); grow() }
+    onMotionAllowedChanged: if (!motionAllowed) { cardScale.complete(); grow() }
 
     // P5a peek: on hover / focus the cover lifts a few px (spring) and the play disc grows from
     // its centre (MediaCard's own fade stays; its rise is dropped). It reaches into MediaCard's
@@ -65,40 +65,26 @@ MediaCard {
     onPlayableChanged: Qt.callLater(findDisc)
     Component.onCompleted: Qt.callLater(findDisc)
 
-    background: Rectangle {
-        radius: Theme.radius.lg
-        color: card.visualFocus ? Theme.selection : Theme.surface2
-        opacity: card.surfaceShown ? 1 : 0
-        Behavior on opacity {
-            enabled: card.effectsAllowed
-            OpacityAnimator {
-                duration: Math.max(1, card.surfaceShown ? Theme.motion.instant : Theme.motion.fast)
-                easing.type: Easing.Bezier
-                easing.bezierCurve: Theme.motion.easeOut
-            }
-        }
-        border.width: card.visualFocus ? Theme.stroke.focus : 0
-        border.color: Theme.focusRing
-
+    // No box: the cover carries its own shadow and lifts out of it.
+    background: Item {
         RectangularShadow {
-            z: -1
+            x: Theme.space.sm; y: Theme.space.sm
+            width: parent.width - 2 * x
+            height: width
+            radius: card.portrait ? width / 2 : Theme.radius.md
+            offset.y: Theme.px(card.surfaceShown ? 16 : 8)
+            blur: Theme.px(card.surfaceShown ? 34 : 22)
+            spread: -Theme.px(3)
+            visible: Theme.relief.drawn
+            color: Theme.stage.shadow
+        }
+        Rectangle {
             anchors.fill: parent
-            radius: parent.radius
-            offset.y: Theme.elevation.raised.offsetY
-            blur: Theme.elevation.raised.blur
-            spread: Theme.elevation.raised.spread
-            visible: card.effectsAllowed
-            color: Qt.rgba(0, 0, 0, Theme.elevation.raised.alpha)
-            opacity: card.surfaceShown && !card.down ? 1 : 0
-            Behavior on opacity {
-                enabled: card.effectsAllowed
-                OpacityAnimator {
-                    id: shadowFade
-                    duration: Math.max(1, card.surfaceShown ? Theme.motion.instant : Theme.motion.fast)
-                    easing.type: Easing.Bezier
-                    easing.bezierCurve: Theme.motion.easeOut
-                }
-            }
+            visible: card.visualFocus
+            radius: Theme.radius.lg
+            color: Theme.library.clearPaint
+            border.width: Theme.stroke.focus
+            border.color: Theme.focusRing
         }
     }
 }

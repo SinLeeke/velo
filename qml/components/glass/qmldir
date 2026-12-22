@@ -5,3 +5,7 @@ GlassLens 1.0 GlassLens.qml
 GlassThumb 1.0 GlassThumb.qml
 GlassGroup 1.0 GlassGroup.qml
 LavaLamp 1.0 LavaLamp.qml
+StageLight 1.0 StageLight.qml
+LiquidGlass 1.0 LiquidGlass.qml
+CoverPiece 1.0 CoverPiece.qml
+CoverSampler 1.0 CoverSampler.qml

@@ -1012,6 +1012,9 @@ QtObject {
         readonly property int dock: theme.px(60)
         readonly property int dockTop: theme.px(56)              // under the window controls
         readonly property int dockRadius: dock / 2
+        readonly property int dockMax: theme.px(640)
+        readonly property int searchRest: theme.px(230)
+        readonly property int searchOpen: theme.px(440)
         readonly property int drawer: theme.px(300)              // the dock opened: the whole library
         readonly property int drawerRadius: theme.px(28)
         readonly property int gap: theme.px(28)                  // from the dock to the page's text
@@ -1025,13 +1028,16 @@ QtObject {
         // The island: at rest, under the pointer, and grown with a view inside.
         readonly property int islandGap: theme.px(16)            // from the window's foot
         readonly property int islandRadius: theme.px(28)
-        readonly property int islandRest: theme.px(640)
+        readonly property int islandRest: theme.px(624)
         readonly property int islandOpen: theme.px(880)
         readonly property int islandView: theme.px(960)
         readonly property int islandRestH: theme.px(70)
         readonly property int islandOpenH: theme.px(88)
         readonly property int islandViewH: theme.px(380)         // of what it shows inside
         readonly property int islandArt: theme.px(48)
+        readonly property int islandCover: theme.px(236)
+        readonly property int islandDevicesH: theme.px(156)
+        readonly property int islandLyric: theme.px(26)
         readonly property int islandPad: theme.px(10)
         readonly property int islandHold: 520                    // ms it stays open after the pointer leaves
         readonly property var islandSpring: ({ spring: 3.4, damping: 0.36 })
@@ -1054,12 +1060,14 @@ QtObject {
         readonly property real readingDim: 0.42                  // the light goes down this much while reading a list
 
         // Type.
-        readonly property int shout: theme.px(84)
-        readonly property int shoutMin: theme.px(44)
+        readonly property int shout: theme.px(128)
+        readonly property int shoutMin: theme.px(40)
+        readonly property real shoutShare: 0.126                 // of the window's height, at most
         readonly property int shelf: theme.px(30)
         readonly property real tight: -0.042
-        function fit(advanceAt100, width) { return Math.max(shoutMin, Math.min(shout, Math.floor(100 * width / Math.max(1, advanceAt100)))) }
+        function fit(advanceAt100, width, tall) { return Math.max(shoutMin, Math.min(shout, Math.floor(tall * shoutShare), Math.floor(100 * width / Math.max(1, advanceAt100)))) }
 
+        readonly property int card: theme.px(184)
         // The arc of covers.
         readonly property real arcRatio: 0.785                   // each cover to the one before it
         readonly property int arcGap: theme.px(20)
@@ -1075,11 +1083,22 @@ QtObject {
 
         // The list page: the sleeve stands at the left, the songs run at the right.
         readonly property int splitAt: theme.px(640)
-        readonly property int sleeveMax: theme.px(340)
+        readonly property int sleeveMax: theme.px(480)
+        readonly property real sleeveShare: 0.34
         readonly property int sleeveGap: theme.px(36)
-        readonly property int fold: theme.px(118)                // scroll over which the title goes up to the strip
         readonly property int foldedTitle: theme.px(20)
         readonly property int sleeveRadius: theme.px(18)
+
+        readonly property int titleTop: theme.px(54)
+        function titleRise(tall) { return Math.min(shout, Math.floor(tall * shoutShare)) }
+        function deckTop(tall) { return titleTop + Math.round(titleRise(tall) * 1.06) + theme.px(48) }
+        function contentWidth(windowWidth, inset) { return Math.max(0, windowWidth - left - right - inset) }
+        // Where the sleeve of a list stands, known before its page exists: the cover flies there.
+        function sleeve(windowWidth, windowHeight, inset) {
+            const wide = contentWidth(windowWidth, inset), top = deckTop(windowHeight)
+            const side = wide < splitAt ? 0 : Math.round(Math.min(sleeveMax, wide * sleeveShare, windowHeight - top - reserve))
+            return Qt.rect(left, top, side, side)
+        }
 
         // Its cover travels from where it was to the front.
         readonly property int travel: 620 * theme.motion.scale

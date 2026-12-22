@@ -12,6 +12,7 @@ ShaderEffect {
     objectName: "glassLava"
     property rect focusRect: Qt.rect(width * 0.25, height * 0.2, width * 0.5, height * 0.4)
     property real level: 1
+    property real shift: 0                           // px down, at once (the page scrolls)
     property real horizon: -1                        // y of the floor; < 0 = none
     property bool allowMotion: true
     property real openLum: Theme.stage.lampOpen
@@ -38,13 +39,17 @@ ShaderEffect {
     property real ey: Math.max(0.05, focusRect.height / 2 / Math.max(1, height))
     property real amount: level
     property real floorAmt: horizon >= 0 ? 1 : 0
-    property real floorY: (horizon >= 0 ? horizon : height) / Math.max(1, height)
+    property real _line: 0                           // stays while the floor fades
+    onHorizonChanged: if (horizon >= 0) _line = horizon
+    readonly property real floorY: (_line + shift) / Math.max(1, height)
     Glide on cx {}
     Glide on cy {}
     Glide on ex {}
     Glide on ey {}
     Glide on floorAmt {}
-    readonly property vector4d focus: Qt.vector4d(cx, cy, ex, ey)
+    // Not on the first frames: the room is lit from where it is.
+    Component.onCompleted: Qt.callLater(() => { settled = true })
+    readonly property vector4d focus: Qt.vector4d(cx, cy + shift / Math.max(1, height), ex, ey)
 
     visible: width > 0 && height > 0
     layer.enabled: visible

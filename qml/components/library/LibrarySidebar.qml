@@ -24,6 +24,11 @@ Item {
     property bool floating: false
     signal railToggled()
     readonly property int contentInset: Theme.frame.pad
+    // The inside is laid out at its final width while the glass still grows: nothing reflows.
+    readonly property real inner: rail ? Theme.stage.dock : Theme.stage.drawer
+    property Item page: null                     // what the glass sees under it
+    property rect region: Qt.rect(0, 0, 0, 0)
+    clip: true
     onContentInsetChanged: Qt.callLater(playlists.positionViewAtBeginning)
     Component.onCompleted: Qt.callLater(playlists.positionViewAtBeginning)
     readonly property alias glassSurface: sidebarGlass
@@ -37,16 +42,17 @@ Item {
         if (event.key === Qt.Key_Space && w && w.activeFocusItem && w.activeFocusItem.activeFocusOnTab)
             event.accepted = true
     }
-    GlassSurface {
+    LiquidGlass {
         id: sidebarGlass
         objectName: "sidebarGlassSurface"
         anchors.fill: parent
-        // Over the page it needs more body than beside it.
-        material: sidebar.floating ? "thick" : "chrome"
-        radius: Theme.frame.radius
         backdrop: sidebar.backdrop
-        neutralShadow: sidebar.floating
-        shadowEnabled: true
+        page: sidebar.page
+        region: sidebar.region
+        at: Qt.point(sidebar.x, sidebar.y)
+        radius: Math.min(sidebar.rail ? Theme.stage.dockRadius : Theme.stage.drawerRadius, width / 2)
+        tint: Theme.stage.tint + (sidebar.floating ? 0.26 : 0)
+        shadowed: false                          // clipped here; the host draws it
     }
     // Swallows the clicks that would reach the page under the drawer.
     MouseArea { anchors.fill: parent; enabled: sidebar.floating; acceptedButtons: Qt.AllButtons }
@@ -189,9 +195,10 @@ Item {
     // The window controls' row. With Windows' own buttons (top right) the app signs here instead.
     IconImage {
         objectName: "sidebarMark"
-        visible: Backend.Settings.windowControls === "windows"
-        x: sidebar.rail ? (parent.width - width) / 2 : sidebar.contentInset + Theme.space.md
-        y: (Theme.frame.strip + sidebar.contentInset - height) / 2
+        visible: false
+        x: (Theme.stage.dock - width) / 2
+        y: -height
+
         source: Qt.resolvedUrl("../../icons/velo_mono.svg")
         sourceSize: Qt.size(Theme.icon.lg, Theme.icon.lg)
         color: Theme.text
@@ -201,9 +208,9 @@ Item {
         id: foldButton
         objectName: "sidebarFoldButton"
         visible: !sidebar.rail
-        anchors.right: parent.right
-        anchors.rightMargin: sidebar.contentInset
-        y: (Theme.frame.strip + sidebar.contentInset - height) / 2
+        x: sidebar.inner - width - sidebar.contentInset - Theme.space.xs
+        y: fixedNav.y + (Theme.frame.navRow - height) / 2
+        z: 2
         text: sidebar.floating ? qsTr("Cerrar la biblioteca") : qsTr("Plegar la biblioteca")
         iconSource: Qt.resolvedUrl("../../icons/right_panel_open.svg")
         iconSize: Theme.icon.sm
@@ -219,7 +226,7 @@ Item {
         y: target ? fixedNav.y + target.y : fixedNav.y
         width: fixedNav.width
         height: Theme.frame.navRow
-        radius: Theme.frame.innerRadius
+        radius: height / 2
         fillA: Theme.relief.section(0)
         fillB: Theme.relief.section(1)
         shade: Theme.library.clearPaint
@@ -239,8 +246,8 @@ Item {
     Column {
         id: fixedNav
         x: sidebar.contentInset
-        y: Theme.frame.strip
-        width: parent.width - 2 * sidebar.contentInset
+        y: sidebar.contentInset
+        width: sidebar.inner - 2 * sidebar.contentInset
         spacing: Theme.space.xs
         NavEntry { id: navHome; text: qsTr("Inicio"); iconSource: selected ? Qt.resolvedUrl("../../icons/home_fill.svg") : Qt.resolvedUrl("../../icons/home.svg"); selected: sidebar.currentPage === "home"; onClicked: sidebar.navigate("home", "", "") }
         // T3: focuses the search box of the top bar (Library.focusSearch) instead of an empty page.
@@ -263,7 +270,7 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(0, libraryTools.x - x - Theme.space.xs)
                 text: qsTr("Biblioteca")
-                font.pixelSize: Theme.type.title
+                font.pixelSize: Theme.type.heading
                 font.weight: Theme.type.bold
             }
             Row {
@@ -787,7 +794,7 @@ Item {
         anchors.topMargin: Theme.space.sm
         anchors.bottom: account.top
         anchors.bottomMargin: Theme.space.xs
-        width: parent.width - 2 * sidebar.contentInset
+        width: sidebar.inner - 2 * sidebar.contentInset
         clip: true
         reuseItems: true
         model: entries
@@ -898,7 +905,7 @@ Item {
         x: sidebar.contentInset
         anchors.bottom: parent.bottom
         anchors.bottomMargin: sidebar.contentInset
-        width: parent.width - 2 * sidebar.contentInset
+        width: sidebar.inner - 2 * sidebar.contentInset
         iconOnly: sidebar.rail
         leftPadding: sidebar.rail ? (width - Theme.size.iconButton + Theme.space.sm) / 2 : Theme.space.md
         text: Backend.Account.displayName !== "" ? Backend.Account.displayName : qsTr("Mi cuenta")

@@ -19,11 +19,11 @@ Item {
     property point glossAt: Qt.point(0.5, 0.2)
     property real lift: 0
     property real decode: Theme.px(300)
-    readonly property int status: art.status
-    readonly property bool ready: art.status === Image.Ready || heart || source.toString() === ""
+    readonly property int status: picture.status
+    readonly property bool ready: picture.status === Image.Ready || heart || source.toString() === ""
 
     Image {
-        id: art
+        id: picture
         visible: false
         source: piece.heart ? "" : piece.source
         sourceSize: Qt.size(piece.decode * Screen.devicePixelRatio, piece.decode * Screen.devicePixelRatio)
@@ -39,17 +39,16 @@ Item {
         width: piece.width + 2 * side
         height: piece.height + side + foot
         visible: piece.width > 0
-        property var source: art
+        property var source: picture
         property size itemSize: Qt.size(width, height)
-        property vector4d art_: Qt.vector4d(side, side, piece.width, piece.height)
-        property alias art: art_
+        property vector4d art: Qt.vector4d(side, side, piece.width, piece.height)
         property real radius: piece.portrait ? piece.width / 2 : piece.cornerRadius
         property real shade: piece.shade
         property real mirror: piece.mirror
         property real glow: piece.glow
         property real gloss: piece.gloss
         property point glossAt: piece.glossAt
-        property real hasArt: art.status === Image.Ready && !piece.heart ? 1 : 0
+        property real hasArt: picture.status === Image.Ready && !piece.heart ? 1 : 0
         property real dark: Theme.dark ? 1 : 0
         property real lift: piece.lift
         property color colorA: piece.heart ? Theme.blendA : Theme.surface3
@@ -59,7 +58,7 @@ Item {
     }
     IconImage {
         anchors.centerIn: parent
-        visible: piece.heart || art.status !== Image.Ready
+        visible: piece.heart || picture.status !== Image.Ready
         source: piece.heart ? Qt.resolvedUrl("../../icons/favorite_fill.svg") : piece.fallback
         sourceSize: Qt.size(Math.round(piece.width * 0.36), Math.round(piece.width * 0.36))
         color: piece.heart ? Theme.blendInk : Theme.textSecondary

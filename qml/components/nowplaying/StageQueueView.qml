@@ -14,6 +14,7 @@ Item {
     objectName: "npStageQueue"
 
     property bool unloading: false
+    property bool headed: true               // the card of the playing song on top
     readonly property bool interactionOn: visible && Window.window !== null && Theme.interactionAllowed
                                           && Theme.motion.scale > 0
 
@@ -33,7 +34,7 @@ Item {
             height: Theme.v5.queueRowHeight + Theme.space.xs
             radius: Theme.radius.lg
             color: Theme.cover.pill
-            visible: Player.hasSession
+            visible: root.headed && Player.hasSession
 
             Row {
                 anchors.fill: parent
