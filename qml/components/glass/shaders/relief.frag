@@ -31,6 +31,7 @@ layout(std140, binding = 0) uniform buf {
     float well;       // 0-1: sunk at rest
     float burst;      // 0-1: a wave of light crossing the piece once (a thing just turned on)
     float depth;      // 0-1: how marked the relief is
+    float glow;       // 0-1: how lit the song's side of it is while nobody touches it
 };
 
 float roundBox(vec2 p, vec2 b, float r) {
@@ -91,8 +92,10 @@ void main() {
     col = lay(col, song, pressed * slope * down * mix(0.30, 0.34, dark));
 
     // The song's light through the glass: it pools at the far rim (a caustic), as in a real lens.
+    // At rest it is an ember; the pointer, a turned-on state and the primary piece light it (`glow`).
+    float burn = mix(glow, 1.0, hot);
     float pool = slope * down * smoothstep(-0.2, 1.0, v);
-    col = lay(col, song, raised * pool * mix(0.16, 0.62, glass) * mix(0.75, 1.0, dark));
+    col = lay(col, song, raised * pool * mix(0.16, 0.62, glass) * mix(0.75, 1.0, dark) * burn);
 
     // Under the pointer: the light gathers inside and runs along the nearest edge.
     float far = length((px - pointer) / max(side, 1.0));
@@ -101,9 +104,9 @@ void main() {
 
     // The edge itself: a hairline of light, bright on top, coloured below, brightest by the pointer.
     float line = 1.0 - smoothstep(0.35, 1.25, abs(d + 0.75));
-    float lit = up * up * mix(0.42, 0.62, glass) * mix(1.5, 1.0, dark);
+    float lit = up * up * mix(0.42, 0.62, glass) * mix(1.5, 1.0, dark) * mix(0.62, 1.0, burn);
     col = lay(col, white, line * (raised * lit + pressed * down * 0.20));
-    col = lay(col, song, line * raised * down * down * mix(0.30, 0.75, glass) * mix(0.8, 1.0, dark));
+    col = lay(col, song, line * raised * down * down * mix(0.30, 0.75, glass) * mix(0.8, 1.0, dark) * burn);
     col = lay(col, mix(song, white, 0.55), line * hot * exp(-far * far * 0.7) * 0.75);
 
     // A thing just turned on: one ring of light crosses the piece and leaves.

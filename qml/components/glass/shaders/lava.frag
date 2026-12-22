@@ -38,11 +38,11 @@ vec3 toSrgb(vec3 l) {
 }
 float luma(vec3 l) { return dot(l, vec3(0.2126, 0.7152, 0.0722)); }
 
-// A lamp: a hot heart and a long tail.
+// A lamp: a hot heart whose light dies well before the next one, so rich black lies between them.
 float lamp(vec2 p, vec2 c, float r) {
     vec2 d = (p - c) / r;
-    float k = 1.0 / (1.0 + dot(d, d));
-    return k * k;
+    float k = 1.0 / (1.0 + 0.62 * dot(d, d));
+    return k * k * k;
 }
 
 void main() {
@@ -71,24 +71,24 @@ void main() {
     vec3 A = toLinear(c0.rgb), B = toLinear(c1.rgb);
     vec3 light = l0 * mix(A, B, m0) + l1 * mix(B, A, 0.12) + l2 * mix(A, B, m2) + l3 * mix(B, A, 0.25) + l4 * mix(A, B, 0.20);
     float body = max(luma(A) * 0.5 + luma(B) * 0.5, 0.05);
-    // Dark between the lamps: the air falls off faster than the hearts, so there is depth.
-    light *= pow(min(luma(light) / body, 1.6), 0.80) * amount * (1.0 + 0.45 * pulse);
+    // The air falls off faster than the hearts. On paper it spreads instead: ink soaks.
+    light *= pow(min(luma(light) / body, 1.6), dark > 0.5 ? 0.70 : 0.40) * amount * (1.0 + 0.45 * pulse);
 
     // Under the page the light holds back; behind the glass and in the seams it may burn.
     // A dim gold is brown wherever it lies flat: on the page it stays nearly out, around it burns more.
-    float low = lum * mix(1.0, 0.45, gold * dark), high = open * mix(1.0, 1.25, gold * dark);
+    float low = lum * mix(1.0, 0.34, gold * dark), high = open * mix(1.0, 1.70, gold * dark);
     float bound = low;
     if (page.z > 0.0) {
-        vec2 soft = vec2(0.16 / a, 0.16);
+        vec2 soft = vec2(0.20 / a, 0.16);
         vec2 q = qt_TexCoord0;
-        float inside = smoothstep(page.x - soft.x, page.x + soft.x * 0.3, q.x) * (1.0 - smoothstep(page.x + page.z - soft.x * 0.3, page.x + page.z + soft.x, q.x))
-                     * smoothstep(page.y - soft.y, page.y + soft.y * 0.3, q.y) * (1.0 - smoothstep(page.y + page.w - soft.y * 0.3, page.y + page.w + soft.y, q.y));
+        float inside = smoothstep(page.x - soft.x, page.x + soft.x * 0.9, q.x) * (1.0 - smoothstep(page.x + page.z - soft.x * 0.9, page.x + page.z + soft.x, q.x))
+                     * smoothstep(page.y - soft.y, page.y + soft.y * 0.3, q.y) * (1.0 - smoothstep(page.y + page.w - soft.y * 0.9, page.y + page.w + soft.y, q.y));
         // Dark: the page is lit from above, like a stage, and its lower half falls to black. There
         // is where a flat dim colour would look like mud.
         // The dark is a bowl with no edge of its own: a rectangle would show.
-        vec2 b = (q - vec2(page.x + page.z * 0.5, page.y + page.w * 0.86)) / vec2(page.z * 0.62, page.w * 0.74);
-        float deep = exp(-1.7 * dot(b, b));
-        bound = mix(high, low, inside) * mix(1.0, 0.16, deep * dark);
+        vec2 b = (q - vec2(page.x + page.z * 0.5, page.y + page.w * 0.86)) / vec2(page.z * 0.70, page.w * 0.70);
+        float deep = exp(-1.1 * dot(b, b));
+        bound = mix(high, low, inside) * mix(1.0, 0.30, deep * dark);
     }
 
     vec3 g = toLinear(ground.rgb), col;
@@ -98,11 +98,13 @@ void main() {
         col = g + lit;
         float L = luma(col), G = luma(g);
         float room = max(bound - G, 1e-4);
-        float to = G + room * (1.0 - exp(-(L - G) / room));
+        float part = 1.0 - exp(-(L - G) / room);
+        // A dim yellow is brown to the eye. So a gold light is either lit or out: it drops to black
+        // steeply, and what little is left of it there has hardly any colour.
+        float to = G + room * mix(part, part * smoothstep(0.0, 0.85, part), gold * 0.75);
+        vec3 near = g * (to / max(G, 1e-5));
         col *= to / max(L, 1e-5);
-        // A dim yellow is brown to the eye: where a warm light fades it also loses its colour,
-        // so it reads as gold falling to black.
-        col = mix(vec3(to), col, mix(1.0, smoothstep(0.0, high * 0.60, to), gold));
+        col = mix(near, col, mix(1.0, smoothstep(high * 0.03, high * 0.36, to), gold * 0.72));
     } else {
         // Paper: the light tints it, as a wash of watercolour would.
         float k = min(1.0, luma(light) / body);

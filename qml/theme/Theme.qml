@@ -195,6 +195,7 @@ QtObject {
         readonly property color a: theme._paint.lightA
         readonly property color b: theme._paint.lightB
         readonly property color pop: theme._paint.lightPop
+        readonly property real gold: Trio.goldness(a, b)
         readonly property real page: theme.dark ? Trio.LIGHT_PAGE.dark : Trio.LIGHT_PAGE.light
         readonly property real open: theme.dark ? Trio.LIGHT_OPEN.dark : Trio.LIGHT_OPEN.light
     }
@@ -614,6 +615,8 @@ QtObject {
             default: return glass ? theme.g3.controlFill : theme.pill.fill
             }
         }
+        // Few edges burn at once: only what is on, or what matters most. The rest wait for the pointer.
+        function glow(kind) { return kind === "primary" || kind === "chosen" || kind === "well" ? 1 : 0.22 }
         // The section in force in the sidebar: the two blending colours as light, not as paint.
         function section(end) { return _a(end ? theme.blendB : theme.blendA, (theme.dark ? 0.42 : 0.16) * (end ? 0.55 : 1)) }
         function shade(kind) {
@@ -1873,7 +1876,7 @@ QtObject {
         // Library chrome (sidebar, player bar) over a quiet backdrop (no cover bloom, only bg +
         // ambient, both bounded): far less tint, so the ambient shows through the frost. With a
         // cover bloom behind it keeps G3's tint (check_contrast.py, glass.chrome).
-        readonly property real quietChrome: theme.dark ? 0.58 : 0.55
+        readonly property real quietChrome: theme.dark ? 0.58 + 0.09 * theme.light.gold : 0.55
         readonly property real chromeSaturation: 1.5   // docs (Card): the face saturates 1.5x
         // G5a-3: Liquid Glass slider (docs: Slider). A white pill at rest (restFrost 1) that clears
         // into a lens bending the track while held (refraction 37 of 120 units, dispersion 0.12,

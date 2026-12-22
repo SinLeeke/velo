@@ -89,6 +89,7 @@ Item {
                 property real well: body.kind === "well" ? 1 : 0
                 property real burst: body._burst
                 property real depth: body.depth * (body.dimmed ? 0.4 : 1)
+                property real glow: Theme.relief.glow(body.kind)
                 fragmentShader: Qt.resolvedUrl("shaders/relief.frag.qsb")
             }
         }

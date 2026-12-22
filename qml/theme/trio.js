@@ -120,6 +120,12 @@ function warmth(h) {
     const d = apart(h, 88)
     return d >= 55 ? 0 : d <= 35 ? 1 : (55 - d) / 20
 }
+// How much a light made of these two colours is a gold (0..1). Dim gold is brown to the eye, so
+// lava.frag keeps it either lit or out, and the glass over its brighter hearts takes more tint.
+function goldness(a, b) {
+    const w = c => { const o = lch(c); return warmth(o.h) * Math.min(1, o.c / 0.05) }
+    return 0.5 * (w(a) + w(b))
+}
 // The lightness between lo and hi where a hue holds the most chroma (up to `c`), the lighter one
 // on a draw: red stays red instead of turning salmon, yellow stays yellow instead of mustard.
 function vivid(c, h, lo, hi) {
@@ -212,7 +218,7 @@ function world(trio, dark) {
     out.glassTint = make(dark ? 0.135 : 0.985, n * (dark ? 0.9 : 0.4), A.h)
     out.glassSolid = make(dark ? 0.215 : 0.965, n * 1.1, A.h)
     const beam = (h, c, w) => {
-        const hue = h < 105 ? mixHue(h, 72, 0.45 * w) : h
+        const hue = h < 105 ? mixHue(h, 82, 0.50 * w) : h
         const k = Math.min(0.22, c * (dark ? 1.35 : 0.95)) * (1 - 0.25 * w)
         return make(dark ? vivid(k, hue, 0.62, 0.84) : 0.80 + 0.06 * w, k, hue)
     }

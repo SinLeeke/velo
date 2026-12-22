@@ -40,7 +40,7 @@ ShaderEffect {
     property color c0: Theme.light.a
     property color c1: Theme.light.b
 
-    readonly property real gold: 0.45 * Trio.warmth(Trio.lch(c0).h) * Math.min(1, Trio.lch(c0).c / 0.05)
+    readonly property real gold: Trio.goldness(c0, c1)
 
     visible: width > 0 && height > 0
     layer.enabled: visible
