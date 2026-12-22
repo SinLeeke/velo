@@ -144,7 +144,7 @@ function world(trio, dark) {
     const n = Math.min(0.017, ca * 0.13) * (1 - 0.40 * wa)
     const g = (l, k) => make(l, n * k, A.h)
     const out = dark
-        ? { bg: g(0.150, 0.9), surface1: g(0.190, 1), surface2: g(0.235, 1.15), surface3: g(0.290, 1.3) }
+        ? { bg: g(0.108, 0.8), surface1: g(0.190, 1), surface2: g(0.235, 1.15), surface3: g(0.290, 1.3) }
         : { bg: g(0.972, 0.55), surface1: g(0.992, 0.25), surface2: g(0.950, 0.8), surface3: g(0.915, 1.1) }
     const lit = grey(dark ? LIGHT_PAGE.dark : LIGHT_PAGE.light)
     const grounds = [out.bg, out.surface1, out.surface2, out.surface3, lit]

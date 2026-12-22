@@ -85,8 +85,12 @@ QtObject {
                                             grafito: qsTr("Grafito"), lavanda: qsTr("Lavanda"), ambar: qsTr("Ámbar") })
     function paletteColors(name, isDark) { return Palettes.resolve(name, isDark) }
     property var _swatches: null            // the playing cover's { base, glow, colors }, set in one go
-    readonly property bool lit: tintUi && Backend.Player.hasSession && _swatches !== null
-    readonly property var _p: lit ? Trio.world(Trio.pick(_swatches, Palettes.pop(palette)), dark)
+    // The cover of the open playlist or album ({ base, glow, colors }): while its page is on stage it
+    // lights the room instead of the song, so there are still three colours, all from one picture.
+    property var room: null
+    readonly property var _lamp: !tintUi ? null : room ? room : Backend.Player.hasSession ? _swatches : null
+    readonly property bool lit: _lamp !== null
+    readonly property var _p: lit ? Trio.world(Trio.pick(_lamp, Palettes.pop(palette)), dark)
                                   : Palettes.resolve(palette, dark)
     // A new song crossfades the whole app into its colours (motion.songFade). Light/dark and preset
     // changes are immediate: the window's own transition covers those.
@@ -996,9 +1000,93 @@ QtObject {
         readonly property int barPlay: theme.px(44)
         readonly property int barSeekMin: theme.px(260)  // the progress keeps at least this; tools fold into «Más»
         readonly property int barSeekMax: theme.px(560)
-        readonly property int lightsX: margin + theme.px(6)
-        readonly property int lightsY: margin + theme.px(10)
+        readonly property int lightsX: Math.round(theme.stage.edge + (theme.stage.dock - 3 * theme.windowControls.trafficDiameter - 2 * theme.windowControls.trafficGap) / 2)
+        readonly property int lightsY: theme.px(24)
         readonly property int strip: theme.size.titleBar - margin + theme.space.xs   // the window controls' row inside the sidebar
+    }
+    // --- Escenario --- The library as one deep room: no panels, no bars. The page runs from edge to
+    // edge; over it float the dock (left), the island (bottom) and two small pieces of glass (top).
+    readonly property QtObject stage: QtObject {
+        id: stage
+        readonly property int edge: theme.px(16)                 // from the window to a floating piece
+        readonly property int dock: theme.px(60)
+        readonly property int dockTop: theme.px(56)              // under the window controls
+        readonly property int dockRadius: dock / 2
+        readonly property int drawer: theme.px(300)              // the dock opened: the whole library
+        readonly property int drawerRadius: theme.px(28)
+        readonly property int gap: theme.px(28)                  // from the dock to the page's text
+        readonly property int left: edge + dock + gap
+        readonly property int right: theme.px(28)
+        readonly property int strip: theme.px(60)                // height the top pieces take
+        readonly property int stripY: theme.px(14)
+        readonly property int veil: theme.px(96)                 // the ceiling's shade over what scrolls under it
+        readonly property int drawerMs: 380 * theme.motion.scale
+
+        // The island: at rest, under the pointer, and grown with a view inside.
+        readonly property int islandGap: theme.px(16)            // from the window's foot
+        readonly property int islandRadius: theme.px(28)
+        readonly property int islandRest: theme.px(640)
+        readonly property int islandOpen: theme.px(880)
+        readonly property int islandView: theme.px(960)
+        readonly property int islandRestH: theme.px(70)
+        readonly property int islandOpenH: theme.px(88)
+        readonly property int islandViewH: theme.px(380)         // of what it shows inside
+        readonly property int islandArt: theme.px(48)
+        readonly property int islandPad: theme.px(10)
+        readonly property int islandHold: 520                    // ms it stays open after the pointer leaves
+        readonly property var islandSpring: ({ spring: 3.4, damping: 0.36 })
+        readonly property int reserve: islandRestH + 2 * islandGap    // pages end above this
+
+        // Liquid glass over the page.
+        readonly property real frost: 13 * theme.zoomFactor
+        readonly property real bend: 26 * theme.zoomFactor
+        readonly property real bevel: 20 * theme.zoomFactor
+        readonly property real cap: theme.dark ? 0.27 : 0.80
+        readonly property real tint: theme.dark ? 0.34 : 0.30
+        readonly property real captureScale: 0.5
+        readonly property color shadow: Qt.rgba(0, 0, 0, theme.dark ? 0.62 : 0.22)
+
+        // The lamp.
+        readonly property int lampScale: 8
+        readonly property real lampOpen: theme.dark ? 0.21 : 0.46
+        readonly property int lampMove: 900 * theme.motion.scale
+        readonly property int lampRise: 1200 * theme.motion.scale
+        readonly property real readingDim: 0.42                  // the light goes down this much while reading a list
+
+        // Type.
+        readonly property int shout: theme.px(84)
+        readonly property int shoutMin: theme.px(44)
+        readonly property int shelf: theme.px(30)
+        readonly property real tight: -0.042
+        function fit(advanceAt100, width) { return Math.max(shoutMin, Math.min(shout, Math.floor(100 * width / Math.max(1, advanceAt100)))) }
+
+        // The arc of covers.
+        readonly property real arcRatio: 0.785                   // each cover to the one before it
+        readonly property int arcGap: theme.px(20)
+        readonly property real arcTurn: 26                       // degrees the wings turn to the middle
+        readonly property var arcSpring: ({ spring: 2.6, damping: 0.42 })
+        readonly property int arcEnter: 760 * theme.motion.scale
+        readonly property int arcStep: 48 * theme.motion.scale
+        readonly property real parallax: theme.motion.scale > 0 ? 1 : 0
+        readonly property int parallaxFar: theme.px(5)
+        readonly property int parallaxNear: theme.px(20)
+        readonly property var lookSpring: ({ spring: 1.6, damping: 0.42 })
+        readonly property real tilt: 9                           // degrees a cover turns to the pointer
+
+        // The list page: the sleeve stands at the left, the songs run at the right.
+        readonly property int splitAt: theme.px(640)
+        readonly property int sleeveMax: theme.px(340)
+        readonly property int sleeveGap: theme.px(36)
+        readonly property int fold: theme.px(118)                // scroll over which the title goes up to the strip
+        readonly property int foldedTitle: theme.px(20)
+        readonly property int sleeveRadius: theme.px(18)
+
+        // Its cover travels from where it was to the front.
+        readonly property int travel: 620 * theme.motion.scale
+        readonly property int leave: 150
+        readonly property int arrive: 460
+        readonly property real recede: 0.955                     // the page left behind sinks into the room
+        readonly property real approach: 1.035                   // the one that comes starts nearer
     }
     readonly property QtObject resize: QtObject {
         readonly property int handle: theme.px(6)                    // grab strip, centered on the edge
