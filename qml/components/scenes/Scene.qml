@@ -25,6 +25,7 @@ Item {
     property vector4d quietA: Qt.vector4d(0, 0, 0, 0)
     property vector4d quietB: Qt.vector4d(0, 0, 0, 0)
     property vector4d quietC: Qt.vector4d(0, 0, 0, 0)
+    property vector4d quietD: Qt.vector4d(0, 0, 0, 0)   // the close button: an icon, 3:1 is enough
     property real quietLum: Theme.g5.npLavaLum   // dark: at most; light: at least
     readonly property real dark: Theme.dark ? 1 : 0
     readonly property color ground: Theme.cover.veil

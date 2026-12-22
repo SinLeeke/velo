@@ -317,6 +317,7 @@ FocusScope {
         quietB: rightStage.visible ? Qt.vector4d(rightStage.x, rightStage.y, rightStage.width, rightStage.height)
                                    : Qt.vector4d(0, 0, 0, 0)
         quietC: Qt.vector4d(toolPill.x, toolPill.y, toolPill.width, toolPill.height)
+        quietD: Qt.vector4d(closeButton.x, closeButton.y, closeButton.width, closeButton.height)
     }
 
     // T4: background clicks. Under everything else, so a press any control (or the lyrics list)

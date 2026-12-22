@@ -1,0 +1,52 @@
+// Polished glass, the same in «Cristal» and «Materia»: what it mirrors and how it keeps quiet where
+// there is text. Needs glass.glsl, room.glsl and the samplers sea, artNow and artBefore.
+vec3 seaAt(vec2 p) { return texture(sea, clamp(p / area, vec2(0.002), vec2(0.998))).rgb; }
+vec3 artAt(vec2 uv, float blur)
+{
+    uv = fold(uv);
+    vec3 c = textureLod(artNow, uv, blur).rgb;
+    if (turn < 1.0)
+        c = mix(textureLod(artBefore, uv, blur).rgb, c, turn);
+    return toLinear(c);
+}
+// A soft box in the space of the normals: crisp edges, as the lamps of a studio.
+float box(vec2 m, vec2 half0, float edge)
+{
+    vec2 q = smoothstep(half0 + edge, half0 - edge, abs(m));
+    return q.x * q.y;
+}
+
+// The studio it stands in, looked up by where the surface faces: a window up on the left and a long
+// strip low on the right. `e`: softness of their edges.
+const vec2 KEY = normalize(vec2(-0.55, -0.83));
+vec2 facing(vec3 n) { return vec2(dot(n.xy, vec2(-KEY.y, KEY.x)), dot(n.xy, KEY)); }
+float studioWindow(vec2 m, float e)
+{
+    return box(m - vec2(-0.13, 0.74), vec2(0.20, 0.075), e) + box(m - vec2(0.25, 0.74), vec2(0.14, 0.075), e);
+}
+float studioStrip(vec2 m, float e) { return box(m - vec2(0.05, -0.90), vec2(0.45, 0.03), e); }
+
+// How much this spot belongs to the text. Two zones side by side leave no bright strip between them.
+float calm(vec2 p)
+{
+    return 1.0 - (1.0 - quiet(p, quietA, 210.0)) * (1.0 - quiet(p, quietB, 230.0)) * (1.0 - quiet(p, quietC, 60.0));
+}
+// The finished light: `col` pressed gently under the text's limit (so shapes survive there), then
+// `shine` on top, held to the limit exactly. `solid` 1: glass; 0: the wall.
+vec3 finish(vec2 p, vec3 col, vec3 shine, float solid, float q)
+{
+    if (dark > 0.5) {
+        // No light on the wall is so strong that a white icon would be lost on it.
+        float L = max(lumOf(col), 1e-5), knee = 0.5 * mix(0.30, 0.9, solid);
+        if (L > knee)
+            col *= (knee + (L - knee) / (1.0 + (L - knee) / knee)) / L;
+        L = max(lumOf(col), 1e-5);
+        col *= mix(1.0, quietLum * (1.0 - exp(-mix(0.22, 0.62, solid) * L / quietLum)) / L, q);
+    }
+    col = settle(col + shine, q, quietLum, dark);
+    col = settle(col, quiet(p, quietD, 24.0), mix(0.34, 0.20, dark), dark);   // the icon there needs 3:1
+    // Nothing clips harshly: the brightest light rolls off to white.
+    col = col / (1.0 + max(col - 0.8, 0.0));
+    float grain = fract(52.9829189 * fract(dot(p * unit, vec2(0.06711056, 0.00583715)))) - 0.5;
+    return toSrgb(clamp(col, 0.0, 1.0)) + grain / 255.0;
+}
