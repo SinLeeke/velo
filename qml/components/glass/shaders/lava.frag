@@ -77,7 +77,7 @@ void main() {
     // Under the page the light holds back; behind the glass and in the seams it may burn.
     // A dim gold is brown wherever it lies flat: there it stays nearly out, around it burns more.
     float low = lum * mix(1.0, 0.45, gold * dark), high = open * mix(1.0, 1.70, gold * dark);
-    float bound = low;
+    float bound = lum;      // no page: a room lit all over (Reproduciendo ahora)
     if (page.z > 0.0) {
         vec2 q = qt_TexCoord0, far = page.xy + page.zw, soft = vec2(0.13 / a, 0.10);
         // The hard promise to the text: all of the page is under `low`.

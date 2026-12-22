@@ -131,6 +131,7 @@ TestCase {
     }
     function test_now_playing_lava_keeps_the_ink_readable(data) {
         Theme.mode = data.mode
+        Theme.setCoverPalette(songs[0])            // the inks of this mode, as Main.qml does
         Backend.Player.durationMs = 200000
         const np = createTemporaryObject(nowPlayingComponent, test)
         const lava = findChild(np, "npLava")
