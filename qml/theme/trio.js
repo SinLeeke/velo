@@ -111,7 +111,7 @@ function of(cover, accent, dark) {
 // Brightest (dark) / darkest (light) luminance the light may reach under page text. The inks
 // below are solved against it. LIGHT_OPEN: where only glass or nothing lies over the light.
 const LIGHT_PAGE = { dark: 0.040, light: 0.70 }
-const LIGHT_OPEN = { dark: 0.115, light: 0.52 }
+const LIGHT_OPEN = { dark: 0.150, light: 0.52 }
 
 function grey(y) { const v = gam(y); return Qt.rgba(v, v, v, 1) }
 // 0..1: amber, gold, yellow. Dark and saturated they turn to mud: they need less chroma in the
@@ -135,7 +135,7 @@ function mixHue(a, b, t) { return (a + ((b - a + 540) % 360 - 180) * t + 360) % 
 function world(trio, dark) {
     const A = trio.a, B = trio.b, P = trio.pop
     // A cover's average is duller than the cover looks: give the hue back (a grey one stays grey).
-    const lively = c => c.c < 0.012 ? c.c : Math.min(0.19, 0.022 + c.c * 1.45)
+    const lively = c => c.c < 0.012 ? c.c : Math.min(0.19, 0.050 * Math.min(1, (c.c - 0.012) / 0.02) + c.c * 1.45)
     const ca = lively(A), cb = Math.max(lively(B), ca * 0.75 * Math.min(1, B.c / 0.012))
     const hb = B.c < 0.012 ? A.h : B.h
     const wa = A.c < 0.012 ? 0 : warmth(A.h), wb = B.c < 0.012 ? 0 : warmth(hb)

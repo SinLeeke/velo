@@ -81,7 +81,10 @@ void main() {
         vec2 q = qt_TexCoord0;
         float inside = smoothstep(page.x - soft.x, page.x + soft.x * 0.3, q.x) * (1.0 - smoothstep(page.x + page.z - soft.x * 0.3, page.x + page.z + soft.x, q.x))
                      * smoothstep(page.y - soft.y, page.y + soft.y * 0.3, q.y) * (1.0 - smoothstep(page.y + page.w - soft.y * 0.3, page.y + page.w + soft.y, q.y));
-        bound = mix(open, lum, inside);
+        // Dark: the page is lit from above, like a stage, and its lower half falls to black. There
+        // is where a flat dim colour would look like mud.
+        float deep = smoothstep(page.y + page.w * 0.04, page.y + page.w * 0.62, q.y);
+        bound = mix(open, lum * mix(1.0, 0.20, deep * dark), inside);
     }
 
     vec3 g = toLinear(ground.rgb), col;
