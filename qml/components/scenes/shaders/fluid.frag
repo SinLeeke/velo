@@ -72,7 +72,7 @@ void main() {
     }
 
     // The light comes from the music under the cover: full next to it, deeper in the corners.
-    float reach = mix(1.10, 0.74, smoothstep(0.0, 1.0, away)) + 0.36 * pulse.z * exp(-away / 0.16) + 0.12 * pulse.x;
+    float reach = mix(1.10, 0.86, smoothstep(0.0, 1.0, away)) + 0.36 * pulse.z * exp(-away / 0.16) + 0.12 * pulse.x;
     float light = max(dot(N, KEY), 0.0) / KEY.z;        // 1 on flat water
     float load = 1.0 - exp(-1.7 * ink.w * sqrt(max(ink.w, 0.0)));
     float relief = clamp(0.8 * skin.w, -0.06, 0.12);
@@ -99,7 +99,7 @@ void main() {
             col += tone(lab, 0.90) * shine * (0.06 + 0.62 * load) * reach;
     } else {
         // By day: wet pigment on porcelain. More ink is more colour, not more light.
-        float pig = clamp((0.10 + 0.95 * load) * reach * mix(1.0, 0.72, q), 0.0, 1.15);
+        float pig = clamp((0.10 + 0.95 * load) * reach * mix(1.0, 0.80, q), 0.0, 1.15);
         float l = 0.965 - 0.34 * pig;
         l *= mix(0.90, 1.0, smoothstep(0.2, 1.0, light)) + 0.05 * clamp(light - 1.0, 0.0, 1.0);
         l += 0.5 * relief;
@@ -114,7 +114,7 @@ void main() {
     if (near > 0.004) {
         vec2 inner = p - 2.0 * n * away + 0.06 * N.xy;
         vec2 at = clamp((inner - cover.xy) / (2.0 * cover.zw) + 0.5, 0.01, 0.99);
-        mirror = toLinear(textureLod(art, at, 1.5).rgb);
+        mirror = toLinear(textureLod(art, at, 2.5).rgb);
         col = dark > 0.5 ? col * (1.0 - 0.25 * near) + 0.34 * near * mirror : mix(col, mirror, 0.30 * near);
     }
 
@@ -143,7 +143,7 @@ void main() {
         float deep = quietLum * (1.0 - exp(-L / (1.4 * quietLum)));
         col = mix(col, col * deep / L, q);
     } else {
-        float room = 1.0 - quietLum, high = 1.0 - room * (1.0 - exp(-(1.0 - L) / (1.4 * room)));
+        float room = 1.0 - quietLum, high = 1.0 - room * tanh((1.0 - L) / room);     // by day there is room to spare
         col = mix(col, col + max(high - L, 0.0) / max(1.0 - L, 1e-4) * (vec3(1.0) - col), q);
     }
     col = settle(col, q, quietLum, dark);

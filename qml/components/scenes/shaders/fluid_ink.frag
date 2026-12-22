@@ -66,7 +66,9 @@ void main() {
         return;
     }
 
-    vec2 v = smoothRead(flowMap, uv, flowCell).xy + spring(p, cover, breath());
+    // A new cover spills in tongues, not as a frame that grows.
+    float spill = drag.w > 0.0 ? 1.0 + 1.5 * boil(1.4 * normalize(p - cover.xy + 1e-4) + 2.2 * p, spin) : 1.0;
+    vec2 v = smoothRead(flowMap, uv, flowCell).xy + spring(p, cover, breath() * max(spill, 0.1));
     float calm = calmAt(p);
     // Finer wisps than the water's grid can hold, where it already moves; the treble shakes them.
     v += (0.035 * length(v) + 0.004 * tones.z * (1.0 - still)) * (1.0 - 0.85 * calm) * own.xy;
@@ -86,7 +88,7 @@ void main() {
         float under = smoothstep(0.004, -0.010, edge) * (1.0 - still);
         ink = mix(ink, stain(c, n, 0.75 * pulse.y + 0.12 * pulse.z + 0.35 * drag.w, spin), 1.0 - exp(-dt * (16.0 + 40.0 * drag.w) * under));
         vec3 fresh = step(waves.xyz, vec3(SPARK));
-        float strike = max(step(0.975, drag.w), max(fresh.x * arc(c, hitA), max(fresh.y * arc(c, hitB), fresh.z * arc(c, hitC))));
+        float strike = max(step(0.975, drag.w) * smoothstep(0.05, 0.30, boil(c * 5.0 + 2.0, spin)), max(fresh.x * arc(c, hitA), max(fresh.y * arc(c, hitB), fresh.z * arc(c, hitC))));
         ink.z = max(ink.z, 1.3 * strike * exp(-pow((edge - 0.006) / 0.0045, 2.0)));
     }
     fragColor = clamp(ink, 0.0, 2.0);

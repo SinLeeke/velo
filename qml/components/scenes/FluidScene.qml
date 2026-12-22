@@ -26,7 +26,9 @@ Scene {
     readonly property real wakeTime: 0.7           // ... and to flow again
     readonly property real floodTime: 1.6          // s a new cover takes to spill over the last one
     readonly property real stirMax: 1.4            // heights/s the pointer can push at
-    readonly property real textMargin: 0.95        // the host's bound is worked out on greys; a saturated ink needs a hair more
+    // The host's bound, worked out on greys for the faintest text. By night a saturated ink needs a
+    // hair more; by day the colour of the controls (trio.pop) wants a brighter ground than the text.
+    readonly property real textLum: quietLum * (dark > 0.5 ? 0.95 : 1.55)
     // The window's own buttons and the way back live in this corner, outside the host's zones.
     readonly property vector4d nook: Qt.vector4d(0, 0, Theme.space.lg + Theme.size.iconButton,
                                                  Theme.size.titleBar + Theme.size.iconButton - Theme.space.sm)
@@ -285,7 +287,7 @@ Scene {
         property real aspect: scene.aspect
         property real corner: scene.corner
         property real dark: scene.dark
-        property real quietLum: scene.quietLum * (scene.dark > 0.5 ? scene.textMargin : 1)
+        property real quietLum: scene.textLum
         property real hasArt: scene.artReady && scene.art ? 1 : 0
         property real unit: Screen.devicePixelRatio
         property size inkCell: Qt.size(1 / scene.inkGrid.width, 1 / scene.inkGrid.height)
