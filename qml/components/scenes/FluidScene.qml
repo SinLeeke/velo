@@ -154,7 +154,7 @@ Scene {
     }
     function redraw() {
         tick = 1 - tick
-        for (const layer of [roomLayer, forceLayer, press1, press2, press3, waterLayer, inkLayer, skinLayer])
+        if (scene.poured) return; for (const layer of [roomLayer, forceLayer, press1, press2, press3, waterLayer, inkLayer, skinLayer])
             layer.scheduleUpdate()
     }
     HoverHandler { id: pointer; enabled: scene.live }

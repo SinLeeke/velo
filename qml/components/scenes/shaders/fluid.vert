@@ -15,6 +15,8 @@ layout(location = 5) out vec3 oldB;
 #include "room.glsl"
 #include "fluid.glsl"
 
+const float LOAD = 0.165;      // chroma of a loaded ink (OKLab)
+
 vec2 turned(vec2 v, float a) { return vec2(v.x * cos(a) - v.y * sin(a), v.x * sin(a) + v.y * cos(a)); }
 
 void inks(vec3 first, vec3 second, out vec3 a, out vec3 b) {
@@ -29,8 +31,8 @@ void inks(vec3 first, vec3 second, out vec3 a, out vec3 b) {
     a.yz = turned(a.yz, -open);
     b.yz = turned(b.yz, open);
     // Loaded as ink is: the same hue with more chroma.
-    a.yz *= mix(1.0, clamp(0.150 / max(ca, 1e-3), 1.0, 2.8), smoothstep(0.012, 0.035, ca));
-    b.yz *= mix(1.0, clamp(0.150 / max(cb, 1e-3), 1.0, 2.8), smoothstep(0.012, 0.035, cb));
+    a.yz *= mix(1.0, clamp(LOAD / max(ca, 1e-3), 1.0, 3.7), smoothstep(0.012, 0.035, ca));
+    b.yz *= mix(1.0, clamp(LOAD / max(cb, 1e-3), 1.0, 3.7), smoothstep(0.012, 0.035, cb));
 }
 
 void main() {

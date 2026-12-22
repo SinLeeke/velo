@@ -76,17 +76,25 @@ void main() {
     float light = max(dot(N, KEY), 0.0) / KEY.z;        // 1 on flat water
     float load = 1.0 - exp(-1.7 * ink.w * sqrt(max(ink.w, 0.0)));
     float relief = clamp(0.8 * skin.w, -0.06, 0.12);
-    float shine = 0.0;
+    // Thick and clear: the side away from the light glows from within, and the slopes that face
+    // the room's ceiling mirror it, more the steeper they are.
+    float inner = clamp(-dot(N.xy, KEY.xy) * 1.5, 0.0, 1.0) * load;
+    float shine = 0.0, sheen = 0.0;
     if (q < 1.0) {
         vec3 W = normalize(vec3(-2.2 * lean, 1.0));
         vec2 R = 2.0 * W.z * W.xy;
         shine = (lamp(R, -0.66, 0.085, vec2(-0.85, 0.45)) + 0.35 * lamp(R.yx, 0.70, 0.07, vec2(-0.4, 0.6))) * (1.0 - q);
+        float steep = 1.0 - W.z;
+        sheen = steep * steep * smoothstep(0.05, -0.75, R.y) * (1.0 - q);
     }
 
     vec3 col;
     if (dark > 0.5) {
-        float l = (0.09 + 0.66 * load * mix(1.0, 0.80, q)) * mix(0.40, 1.0, light) * reach + relief;
+        float l = (0.07 + 0.68 * load * mix(1.0, 0.74, q)) * mix(0.34, 1.0, light) * reach + relief;
+        l = mix(l, 0.92 * smoothstep(0.0, 0.92, l), 0.55);         // deep shades, clean lights
+        l = max(l, 0.52 * inner * reach);
         col = tone(lab, clamp(l, 0.03, 0.90));
+        col += tone(lab, 0.80) * sheen * 0.55 * reach;
         if (shine > 0.002)
             col += tone(lab, 0.90) * shine * (0.06 + 0.62 * load) * reach;
     } else {
@@ -113,9 +121,9 @@ void main() {
     // A hit: a hot thread of light, white-hot in the middle, and the glow it throws on the liquid.
     float hot = ink.z, halo = 1.0 - exp(-2.6 * skin.z);
     if (halo + hot > 0.01) {
-        float core = smoothstep(0.10, 0.34, hot), white = smoothstep(0.30, 0.95, hot);
+        float core = smoothstep(0.10, 0.34, hot), white = smoothstep(0.62, 1.25, hot);
         vec3 glow = tone(labPop, mix(0.60, 0.74, dark));
-        vec3 lit = tone(labPop, mix(mix(0.62, 0.72, dark), mix(0.74, 0.95, dark), white));
+        vec3 lit = tone(labPop, mix(mix(0.60, 0.74, dark), mix(0.76, 0.87, dark), white));
         col = mix(col, glow * (0.35 + 0.65 * light), 0.62 * halo * (0.35 + 0.65 * load)) + 0.10 * dark * halo * halo * glow;
         col = mix(col, lit, core);
     }
