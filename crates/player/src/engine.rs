@@ -547,7 +547,8 @@ impl Engine {
                                 let echo = gate.echo(*volume, Instant::now());
                                 stale_volume = !echo.apply;
                                 if let Some(next) = echo.send {
-                                    send_volume(&event_spirc, &mut gate, &event_volume, next);
+                                    // Si falla, `send_volume` ya soltó la compuerta.
+                                    let _ = send_volume(&event_spirc, &mut gate, &event_volume, next);
                                 } else if gate.settled() {
                                     event_volume.clear();
                                 }
@@ -660,7 +661,8 @@ impl Engine {
                     } => {
                         let mut gate = event_gate.lock().unwrap_or_else(|e| e.into_inner());
                         if let Some(next) = gate.expire(Instant::now()) {
-                            send_volume(&event_spirc, &mut gate, &event_volume, next);
+                            // Si falla, `send_volume` ya soltó la compuerta.
+                            let _ = send_volume(&event_spirc, &mut gate, &event_volume, next);
                         }
                     },
                     () = event_wake.notified() => {},

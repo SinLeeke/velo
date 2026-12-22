@@ -606,7 +606,7 @@ impl CacheSettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppearanceSettings {
-    pub theme: String,    // "system" | "light" | "dark"
+    pub theme: String, // "system" | "light" | "dark"
     /// Tema Glass: superficies translúcidas con desenfoque sobre el fondo (se apaga en Modo rendimiento).
     pub glass_enabled: bool,
     pub language: String, // "system" | "es" | "en"
@@ -712,17 +712,32 @@ pub struct PlaybackSettings {
     pub mix_auto: bool,
     /// Voz del DJ: `"auto"` (la que manda Spotify) o una de [`DJ_VOICES`].
     pub dj_voice: String,
+    /// Idioma de la última narración del DJ (vacío hasta que suene una).
+    pub dj_language: String,
     pub mascot_enabled: bool,
     pub color_theme: String,
 }
-/// IDs aceptados por el barrido del 02-12-2026. La sesión en español usó VOICE1 (Livi).
-/// Las demás no tienen nombre conocido: se numeran y al elegirlas se oye una muestra.
-pub const DJ_VOICES: &[(&str, &str)] = &[
-    ("1", "Livi"),
-    ("33", "Voz 2"),
-    ("35", "Voz 3"),
-    ("40", "Voz 4"),
-];
+/// IDs que acepta el TTS del DJ (barridos del 02 y 22-12-2026).
+pub const DJ_VOICES: &[&str] = &["1", "33", "35", "40"];
+
+/// Nombre y descripción de quien habla con esa voz en `language`: el mismo ID es otra persona
+/// según el idioma. Solo la 1 tiene nombre oficial (X en inglés, Livi en español); las demás se
+/// describen por el tono medido en muestras reales.
+pub fn dj_voice_label(id: &str, language: &str) -> (&'static str, &'static str) {
+    let spanish = language
+        .split('-')
+        .next()
+        .is_some_and(|lang| lang.eq_ignore_ascii_case("es"));
+    match id {
+        "1" if spanish => ("Livi", "Mujer · la DJ de Spotify en español"),
+        "1" => ("X", "Hombre · el DJ de Spotify en inglés"),
+        "33" if spanish => ("Voz de hombre", "Hombre · tono grave"),
+        "33" => ("Voz de hombre", "Hombre · tono medio"),
+        "35" => ("Mujer · tono alto", "Mujer · tono alto"),
+        "40" => ("Mujer · tono medio", "Mujer · tono medio"),
+        _ => ("", ""),
+    }
+}
 impl Default for PlaybackSettings {
     fn default() -> Self {
         Self {
@@ -738,6 +753,7 @@ impl Default for PlaybackSettings {
             mix_seconds: MixConfig::DEFAULT_SECONDS,
             mix_auto: false,
             dj_voice: "auto".into(),
+            dj_language: String::new(),
             mascot_enabled: false,
             color_theme: "velo".into(),
         }
@@ -1109,8 +1125,7 @@ impl Settings {
             .playback
             .mix_seconds
             .clamp(MixConfig::MIN_SECONDS, MixConfig::MAX_SECONDS);
-        if self.playback.dj_voice != "auto"
-            && !DJ_VOICES.iter().any(|(id, _)| *id == self.playback.dj_voice)
+        if self.playback.dj_voice != "auto" && !DJ_VOICES.contains(&self.playback.dj_voice.as_str())
         {
             self.playback.dj_voice = "auto".into();
         }

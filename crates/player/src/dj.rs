@@ -214,6 +214,8 @@ pub struct DjState {
     pub jump_label: Option<String>,
     /// Cuántos bloques (ondas) empezaron en esta sesión; sube con cada «Cambiar de onda».
     pub section: u32,
+    /// Idioma del SSML de la última narración: decide quién es cada voz.
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -757,15 +759,40 @@ pub async fn fetch_phrase_voice(session: &Session, phrase: &str) -> Result<Voice
         .replace('<', "&lt;")
         .replace('>', "&gt;");
     let locale = preferred_locale();
-    let language = if locale
-        .split('-')
-        .next()
-        .is_some_and(|lang| lang.eq_ignore_ascii_case("es"))
-    {
+    let language = if is_spanish(&locale) {
         locale.as_str()
     } else {
         "es-MX"
     };
+    synthesize(session, &text, language).await
+}
+
+/// La muestra al elegir voz suena en el idioma en que narra el DJ: es la persona que se va a
+/// oír (la voz 1 es un hombre en inglés y una mujer en español).
+pub async fn fetch_sample_voice(session: &Session, language: &str) -> Result<VoiceClip, DjError> {
+    let (language, text) = sample_phrase(language);
+    synthesize(session, text, &language).await
+}
+
+fn is_spanish(locale: &str) -> bool {
+    locale
+        .split('-')
+        .next()
+        .is_some_and(|lang| lang.eq_ignore_ascii_case("es"))
+}
+
+fn sample_phrase(language: &str) -> (String, &'static str) {
+    if is_spanish(language) {
+        (language.to_owned(), "Hola, así sueno yo cuando soy tu DJ.")
+    } else {
+        (
+            "en-US".to_owned(),
+            "Hi, this is how I sound when I'm your DJ.",
+        )
+    }
+}
+
+async fn synthesize(session: &Session, text: &str, language: &str) -> Result<VoiceClip, DjError> {
     let narration = Narration {
         ssml: format!("<speak xml:lang=\"{language}\">{text}</speak>"),
         voice: 1,
@@ -1052,6 +1079,7 @@ pub(crate) async fn run<H: DjHost>(
             speech: None,
             jump_label: first.jump_label.clone(),
             section: 0,
+            language: None,
         },
         host: host.clone(),
         block: first,
@@ -1557,6 +1585,7 @@ impl<H: DjHost> Dj<H> {
             return Ok(());
         };
         let started = Instant::now();
+        self.view.language = narration_locale(&narration.ssml).or(self.view.language.take());
         self.view.speech = Some(DjSpeech {
             title: narration.title.clone(),
             artist: "DJ".into(),
@@ -1750,6 +1779,15 @@ mod tests {
         assert!(block.tracks[1].outro.is_none());
         for url in ["hm://", "hm://a/../b", "hm://a b", "/relative"] {
             assert!(!valid_page_url(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn the_voice_sample_speaks_the_language_the_dj_speaks() {
+        assert_eq!(sample_phrase("es-CL").0, "es-CL");
+        assert!(sample_phrase("es-CL").1.starts_with("Hola"));
+        for other in ["en-US", "fr-FR", ""] {
+            assert_eq!(sample_phrase(other).0, "en-US", "{other}");
         }
     }
 
