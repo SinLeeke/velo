@@ -296,7 +296,7 @@ QtObject {
         readonly property int minimumHitTarget: 32    // screen pixels: still 32 at zoom 0.75
         readonly property int playDisc: theme.px(52)
         readonly property int coverMin: theme.px(200)
-        readonly property int coverMax: theme.px(460)
+        readonly property int coverMax: theme.px(300)
         readonly property int sidebar: theme.px(232)
         readonly property int sidebarCollapsed: theme.px(72)
         // G4: the library sidebar can be resized by dragging its right edge (default `sidebar`).
@@ -550,7 +550,8 @@ QtObject {
     readonly property QtObject nowPlaying: QtObject {
         readonly property real leftColumnRatio: 0.46    // left column share of the width with lyrics
         readonly property real lyricsStartRatio: 0.5    // lyrics pill left edge
-        readonly property real coverHeightRatio: 0.46   // cover side vs window height (clamped to coverMin..coverMax)
+        readonly property real coverHeightRatio: 0.46   // cover side vs window height (clamped to size.coverMin..coverMax)
+        readonly property int coverMax: theme.px(460)
         readonly property real ringSlotRatio: 1.16      // the slot (art + the room its aura needs) vs the bare cover
         readonly property real cookieRatio: 0.88        // round art vs its slot
         readonly property real scallopDepthPlay: 0.09   // the 52 px disc needs deeper notches than the cover
@@ -1426,14 +1427,13 @@ QtObject {
         property bool _settled: false
         onRawChanged: _settled = false
         onHeardChanged: _settled = false
-        // Gain that brings the recent peak of the spectrum to 1 (aura), and one that only tames
-        // spectra above 1 (the band at the bottom keeps the user's sensitivity up to there).
-        readonly property real spectrumGain: heard / Math.max(0.3, _top)
+        // Tames only spectra above 1: the band at the bottom keeps the user's sensitivity up to
+        // there. `_top` survives a pause, so the band left on screen does not grow.
         readonly property real bandGain: 1 / Math.max(1, _top)
 
         onLiveChanged: if (!live) {
             bass = 0; kick = 0; energy = 0
-            _crest = [0, 0, 0]; _mean = [0, 0, 0]; _top = 0; _sinceBeat = 1
+            _crest = [0, 0, 0]; _mean = [0, 0, 0]; _sinceBeat = 1
             waves = Qt.vector4d(1, 1, 1, 1)
             swell = 0; tones = Qt.vector4d(0, 0, 0, 0)
         }

@@ -394,7 +394,8 @@ Item {
                         readonly property real foldedRun: playButton.width + gap + unit
                             + (page.mixable ? unit : 0) + (page.playlistDjVisible ? unit : 0)
                             + (page.canSave ? unit : 0) + (listMore.visible ? unit : 0)
-                        readonly property real toolsFolded: page.listTools ? 2 * unit + Theme.space.sm : 0
+                        readonly property real toolsFolded: !page.listTools ? 0
+                            : filtering ? Theme.size.coverMin / 2 + unit + Theme.space.md : 2 * unit + Theme.space.sm
                         readonly property bool stacked: page.listTools && width < foldedRun + toolsFolded
                         readonly property bool filtering: page.listTools && filterField.visible
                         readonly property real room: filtering ? -1 : width - foldedRun - (stacked ? 0 : toolsFolded)
@@ -525,7 +526,7 @@ Item {
                                     Rectangle {
                                         id: djHaloRing
                                         anchors.fill: parent
-                                        radius: (Theme.button.radius.md || Theme.radius.md) + Theme.p5c.djHaloInset
+                                        radius: height / 2
                                         color: Theme.accent
                                         opacity: Theme.dj.haloRest
                                     }

@@ -16,8 +16,10 @@ T.AbstractButton {
     readonly property bool selected: Backend.Actions.djMood === moodKey
         && (Backend.Actions.djRequestState === "buscando" || (Backend.Actions.djRequestState === "sonando"
             && !/^spotify:(playlist|album|artist|show|user|collection)/.test(Backend.Player.contextUri)))
-    readonly property bool awake: (hovered || visualFocus || selected) && visible && tile.Window.window !== null
-        && Theme.motion.scale > 0 && Theme.effectsAllowed && Theme.windowFocused
+    // Under the pointer or the focus it shows itself even in silence (that is when a mood is
+    // chosen); the one playing moves with the music and stops with it.
+    readonly property bool awake: (hovered || visualFocus ? Theme.interactionAllowed : selected && Theme.effectsAllowed)
+        && visible && tile.Window.window !== null && Theme.motion.scale > 0 && Theme.windowFocused
     readonly property real turns: 200 * Math.PI
     objectName: "djMood_" + moodKey
     onAwakeChanged: {

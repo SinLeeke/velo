@@ -265,7 +265,7 @@ Item {
             id: image
             anchors.fill: parent
             visible: false
-            sourceSize: Qt.size(Theme.size.coverMax * Screen.devicePixelRatio, Theme.size.coverMax * Screen.devicePixelRatio)
+            sourceSize: Qt.size(Theme.nowPlaying.coverMax * Screen.devicePixelRatio, Theme.nowPlaying.coverMax * Screen.devicePixelRatio)
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
             smooth: true

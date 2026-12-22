@@ -242,7 +242,7 @@ FocusScope {
     readonly property bool compact: columnRoom < baseControlsHeight + gaps(false) + Theme.size.coverMin * slotRatio
     // The cover the window asks for: a share of its height that also fits the column's width.
     readonly property real coverWanted: Math.min(
-        Math.max(Theme.size.coverMin, Math.min(Theme.size.coverMax, height * Theme.nowPlaying.coverHeightRatio)),
+        Math.max(Theme.size.coverMin, Math.min(Theme.nowPlaying.coverMax, height * Theme.nowPlaying.coverHeightRatio)),
         (leftWidthFor(queueInset) - 2 * Theme.space.gutter) / slotRatio)
     // Quality line and «Siguiente» pill only while the cover stays close to that size.
     readonly property bool roomy: !compact && columnRoom >= baseControlsHeight + roomyExtras + gaps(false)
