@@ -24,14 +24,62 @@ const SWEEP: [u64; 22] = [
 
 #[tokio::main]
 async fn main() -> Result<()> {
-    let engine = Engine::from_keyring(EngineConfig::velo("Velo")).await?;
-    let result = if std::env::args().any(|arg| arg == "--profile") {
+    // Otro nombre de dispositivo: la sonda no pisa la Velo que el usuario tenga abierta.
+    let engine = Engine::from_keyring(EngineConfig::velo("Velo sonda")).await?;
+    let result = if std::env::args().any(|arg| arg == "--samples") {
+        samples(&engine).await
+    } else if std::env::args().any(|arg| arg == "--profile") {
         profile(&engine).await
     } else {
         probe(&engine).await
     };
     engine.shutdown().await;
     result
+}
+
+/// Guarda el MP3 de cada voz × idioma en `VELO_VOICE_DIR`: `VELO_VOICES="1,33"`, `VELO_LANGS="es-MX,en-US"`.
+async fn samples(engine: &Engine) -> Result<()> {
+    let list = |key: &str, default: &str| -> Vec<String> {
+        std::env::var(key)
+            .unwrap_or_else(|_| default.into())
+            .split(',')
+            .map(|v| v.trim().to_owned())
+            .collect()
+    };
+    let dir = std::path::PathBuf::from(
+        std::env::var("VELO_VOICE_DIR").map_err(|_| anyhow!("falta VELO_VOICE_DIR"))?,
+    );
+    std::fs::create_dir_all(&dir)?;
+    for voice in list("VELO_VOICES", "1,33,35,40") {
+        for language in list("VELO_LANGS", "es-MX,en-US") {
+            let phrase = if language.starts_with("en") {
+                "Hey, how are you? Today I am bringing you music to dance to, all night long."
+            } else {
+                "Hola, ¿cómo estás? Hoy te traigo música para bailar durante toda la noche."
+            };
+            let narration = Narration {
+                ssml: format!("<speak xml:lang=\"{language}\">{phrase}</speak>"),
+                voice: voice.parse()?,
+                provider: 6,
+                sample_rate: PROFILE_RATE as u32,
+                loudness_db: None,
+                true_peak_db: None,
+                image: None,
+                title: String::new(),
+                artist: String::new(),
+                album: String::new(),
+            };
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            match fetch_voice_mp3(engine.session(), tts_request(&narration)).await {
+                Ok(mp3) => {
+                    std::fs::write(dir.join(format!("{voice}.{language}.mp3")), &mp3)?;
+                    println!("VOICE{voice} {language}: {} bytes", mp3.len());
+                }
+                Err(error) => println!("VOICE{voice} {language}: {error}"),
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn profile(engine: &Engine) -> Result<()> {
