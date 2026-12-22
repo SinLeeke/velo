@@ -13,6 +13,7 @@
 
 pub mod analysis;
 pub mod artist;
+pub mod automix;
 pub mod collection;
 mod connect_devices;
 pub mod descriptors;

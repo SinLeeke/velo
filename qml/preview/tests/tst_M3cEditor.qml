@@ -68,6 +68,41 @@ TestCase {
         press(findChild(page,"mixPair_0")); press(findChild(editor,"preset_auto")); press(findChild(editor,"mixSave"))
         compare(Object.keys(Backend.Player.transitionEdits).length,0)
     }
+    function test_auto_shows_the_real_plan_and_edits_start_from_it() {
+        const root = createTemporaryObject(fixture,test), page = activate(root)
+        press(findChild(page,"mixPair_0"))
+        const editor = findChild(page,"mixEditor")
+        const reason = findChild(editor,"mixAutoReason"), points = findChild(editor,"mixAutoPoints")
+        tryVerify(() => editor.autoPlan.startAMs > 0)
+        verify(editor.automatic && editor.shown.beatSync)
+        compare(reason.text,"Mismo pulso, pero los tonos chocan: cruce breve con filtro")
+        verify(points.text.includes("sincronizados"), points.text)
+        verify(points.text.includes("4,2 s") || points.text.includes("4.2 s"), points.text)
+        compare(findChild(editor,"mixBeatSync").checked,true)
+        waitForRendering(editor)
+        shoot(root,"auto")
+        const plan = editor.autoPlan, end = plan.startAMs + plan.durationMs
+        editor.change("durationMs",6000)
+        compare(editor.draft.preset,"custom")
+        compare(editor.draft.startAMs + 6000,end)
+        compare(editor.draft.filter,plan.filter)
+        verify(editor.draft.reason === undefined && !reason.visible)
+        press(findChild(editor,"mixSave"))
+        const saved = JSON.parse(Backend.Player.transitionJson("p1","spotify:track:t1","spotify:track:t2"))
+        compare(saved.startAMs,end - 6000)
+        // The saved edit wins; going back to Auto shows its plan again.
+        press(findChild(page,"mixPair_0")); verify(!editor.automatic)
+        press(findChild(editor,"preset_auto")); verify(reason.visible)
+        compare(editor.shown.startAMs,plan.startAMs)
+        keyClick(Qt.Key_Escape)
+    }
+    function test_reorder_by_mix_only_touches_the_queue() {
+        const player = Backend.Player, rows = player.queue.count, last = player.queue.get(rows-1).uri
+        player.reorderQueueByMix()
+        compare(player.mixReorders,1); compare(player.queue.count,rows)
+        compare(player.queue.get(0).uri,last)
+        player.reorderQueueByMix()
+    }
     function test_scroll_motion_and_return_focus() {
         height = 420
         Theme.performanceMode = false

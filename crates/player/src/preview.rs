@@ -14,6 +14,8 @@ use librespot_playback::{
 use tokio::sync::{broadcast, oneshot, watch};
 
 use super::Engine;
+use crate::analysis::TrackAnalysis;
+use crate::automix;
 use crate::dsp::{MixPlan, Resampler, TransitionDsp};
 use crate::mix::{self, TransitionRecipe};
 use crate::pcm::{AnalysisLookup, VoiceClip};
@@ -251,7 +253,12 @@ impl Sections {
             return Err("No hay suficiente audio para escuchar este cruce.");
         }
         let fade_frames = frames(fade_ms);
-        let start_a_ms = a_ms.saturating_sub(fade_ms + 4000);
+        // Dónde acaba el cruce: el final de A, salvo que la receta la haga salir antes.
+        let end_a_ms = match recipe.start_a_ms {
+            0 => a_ms,
+            start => start.saturating_add(fade_ms).min(a_ms),
+        };
+        let start_a_ms = end_a_ms.saturating_sub(fade_ms + 4000);
         // BeatSync puede consumir hasta un 8 % más muestras de B durante el cruce.
         let b_margin = if recipe.beat_sync {
             fade_frames * 8 / 100 + 2
@@ -261,7 +268,7 @@ impl Sections {
         Ok(Self {
             start_a_ms,
             start_b_ms,
-            capture_a_frames: frames(a_ms - start_a_ms),
+            capture_a_frames: frames(end_a_ms - start_a_ms),
             capture_b_frames: (fade_frames + b_margin + frames(3000)).min(frames(b_remaining)),
             fade_frames,
         })
@@ -273,7 +280,7 @@ async fn prepare(
     config: PlayerConfig,
     a: SpotifyUri,
     b: SpotifyUri,
-    recipe: TransitionRecipe,
+    mut recipe: TransitionRecipe,
     analysis: Option<AnalysisLookup>,
 ) -> Result<VoiceClip, &'static str> {
     let (item_a, item_b) = tokio::try_join!(
@@ -281,6 +288,19 @@ async fn prepare(
         AudioItem::get_file(&session, b.clone())
     )
     .map_err(|_| DECODE)?;
+    let lookup = |uri: &str| analysis.as_ref().and_then(|find| find(uri));
+    let (known_a, known_b) = (lookup(&item_a.uri), lookup(&item_b.uri));
+    if recipe.mode == "auto" {
+        // La misma decisión que tomará el sink; `duration_ms` trae los segundos del usuario.
+        recipe = automix::plan(
+            known_a.as_deref().unwrap_or(&TrackAnalysis::default()),
+            item_a.duration_ms,
+            known_b.as_deref().unwrap_or(&TrackAnalysis::default()),
+            item_b.duration_ms,
+            recipe.duration_ms / 1000,
+        )
+        .recipe;
+    }
     let sections = Sections::new(item_a.duration_ms, item_b.duration_ms, recipe)?;
     let (a, b) = tokio::try_join!(
         capture(
@@ -298,11 +318,10 @@ async fn prepare(
             sections.capture_b_frames
         ),
     )?;
-    let lookup = |uri: &str| analysis.as_ref().and_then(|find| find(uri));
     let plan = MixPlan {
         recipe,
-        a: lookup(&item_a.uri),
-        b: lookup(&item_b.uri),
+        a: known_a,
+        b: known_b,
         a_duration_ms: item_a.duration_ms,
     };
     render(&plan, sections, a, b)
@@ -442,6 +461,7 @@ mod tests {
                 mode: "manual",
                 preset: "custom",
                 duration_ms: 2000,
+                start_a_ms: 0,
                 start_b_ms: 5000,
                 volume: "center_cut",
                 eq: "none",
@@ -458,6 +478,13 @@ mod tests {
         let sections = Sections::new(60_000, 20_000, plan.recipe).unwrap();
         assert_eq!(sections.start_a_ms, 54_000);
         assert_eq!(sections.start_b_ms, 5000);
+        let early = TransitionRecipe {
+            start_a_ms: 50_000,
+            ..plan.recipe
+        };
+        let early = Sections::new(60_000, 20_000, early).unwrap();
+        assert_eq!(early.start_a_ms, 46_000);
+        assert_eq!(early.capture_a_frames, frames(6000));
         let a = vec![0.25; 2 * frames(6000)];
         let b = vec![0.5; 2 * sections.capture_b_frames];
         let rendered = render(&plan, sections, a, b).unwrap();

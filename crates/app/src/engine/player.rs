@@ -18,6 +18,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::AbortHandle;
 use velo_domain::{MusicProvider, Palette, RepeatMode, Track, VeloError};
 use velo_player::analysis::{AnalysisCache, TrackAnalysis};
+use velo_player::automix;
 use velo_player::mix::{PlaylistTransitions, TransitionRecipe};
 use velo_player::queue::{self, QueueEdit, edit_queue};
 use velo_player::{Engine, EngineState, PlayerError, TrackFailure};
@@ -41,6 +42,10 @@ use crate::bridge::source_remote::RemoteSource;
 use crate::bridge::source_velo::VeloSource;
 use crate::model::ModelOp;
 
+/// «Reordenar por mezcla» ordena hasta aquí (cabe en la caché de análisis); el resto va detrás.
+const MIX_REORDER_MAX: usize = 400;
+/// Canciones siguientes cuyo análisis se pide por adelantado.
+const ANALYSIS_AHEAD: usize = 2;
 /// Pause between volume requests while the slider is being dragged.
 const VOLUME_COALESCE: Duration = Duration::from_millis(150);
 const VOLUME_COALESCE_LOCAL: Duration = Duration::from_millis(16);
@@ -86,6 +91,9 @@ pub struct PlayerView {
     pub mixing: bool,
     /// Se puede mezclar: motor local de Velo, gapless activado y sin DJ.
     pub mix_available: bool,
+    /// Análisis de la canción que suena: BPM (0 = desconocido) y energía 0–1 (calma → intensa).
+    pub track_bpm: i32,
+    pub track_energy: Option<f64>,
     pub fx: FxSettings,
     pub fx_available: bool,
     /// Contexto que suena según Velo (playlist, álbum, artista o `spotify:collection` para
@@ -896,6 +904,7 @@ impl PlayerCtl {
                     .audio
                     .engine()
                     .is_some_and(|engine| engine.mix_available());
+            self.set_mood(&mut next);
             if track_changed {
                 next.liked = false;
             }
@@ -925,6 +934,81 @@ impl PlayerCtl {
             self.advance_queue();
             self.refresh_queue();
         }
+        self.prefetch_analysis();
+    }
+
+    /// BPM y energía de `view.uri` según la caché; desconocidos hasta que llegue su análisis.
+    fn set_mood(&self, view: &mut PlayerView) {
+        let known = Some(&view.uri)
+            .filter(|uri| !uri.is_empty())
+            .and_then(|uri| self.analysis.cached(uri));
+        view.track_bpm = known.as_ref().map_or(0, |a| a.bpm as i32);
+        view.track_energy = known.and_then(|a| a.energy()).map(f64::from);
+    }
+
+    /// El análisis de la que suena y de las siguientes, antes de que Mezclar lo necesite.
+    fn prefetch_analysis(self: &Arc<Self>) {
+        let mut uris = vec![self.view.borrow().uri.clone()];
+        let queue = self.queue_snapshot();
+        uris.extend(
+            queue
+                .tracks
+                .iter()
+                .take(ANALYSIS_AHEAD)
+                .map(|t| t.uri().to_owned()),
+        );
+        drop(queue);
+        self.request_analysis(uris);
+    }
+
+    /// Pide en segundo plano lo que no esté en caché ni ya pedido, en una sola consulta.
+    fn request_analysis(self: &Arc<Self>, mut uris: Vec<String>) {
+        uris.retain(|uri| {
+            velo_player::parse_track_uri(uri).is_ok() && self.analysis.cached(uri).is_none()
+        });
+        if uris.is_empty() || !self.env.audio.is_ready() {
+            return;
+        }
+        let Some(session) = self.env.audio.engine().map(|e| e.session().clone()) else {
+            return;
+        };
+        let pending = || {
+            self.pending_analysis
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+        };
+        {
+            let mut pending = pending();
+            uris.retain(|uri| pending.insert(uri.clone()));
+        }
+        if uris.is_empty() {
+            return;
+        }
+        let this = self.clone();
+        self.env.rt.spawn(async move {
+            this.analysis.fetch(&session, &uris).await;
+            {
+                let mut pending = this
+                    .pending_analysis
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                for uri in &uris {
+                    pending.remove(uri);
+                }
+            }
+            this.publish_mood();
+            for uri in uris {
+                this.ui.send(PlayerUi::AnalysisReady(uri));
+            }
+        });
+    }
+
+    fn publish_mood(&self) {
+        self.view.send_if_modified(|v| {
+            let before = (v.track_bpm, v.track_energy);
+            self.set_mood(v);
+            before != (v.track_bpm, v.track_energy)
+        });
     }
 
     pub fn metadata_current(&self, generation: u64) -> bool {
@@ -1568,6 +1652,7 @@ impl PlayerCtl {
                     {
                         this.set_queue_status("unavailable", "");
                     }
+                    this.prefetch_analysis();
                 }
                 Err(e) if this.queue_refresh_generation.load(Ordering::SeqCst) == generation => {
                     tracing::debug!(error = %e, "queue snapshot unavailable");
@@ -1929,6 +2014,71 @@ impl PlayerCtl {
         });
     }
 
+    /// `Player.reorderQueueByMix()`: lo que falta por sonar, en un orden en el que el BPM y el
+    /// tono fluyen desde la canción actual. Solo cambia la reproducción, nunca la playlist.
+    pub fn reorder_queue_by_mix(self: &Arc<Self>) {
+        if !self.view.borrow().queue_editable {
+            let _ = self.env.errors.send(ONLY_VELO.into());
+            return;
+        }
+        let Some(engine) = self.env.audio.engine() else {
+            return;
+        };
+        let this = self.clone();
+        self.env.rt.spawn(async move {
+            let operation = this.queue_operation.lock().await;
+            let generation = this.play_generation.load(Ordering::SeqCst);
+            match this.reorder_by_mix_now(&engine, generation).await {
+                Ok(()) => {}
+                Err(e) => {
+                    tracing::debug!(error = %e, "mix reorder refused");
+                    let _ = this.env.errors.send(audio_message(&e));
+                    drop(operation);
+                    this.refresh_queue();
+                }
+            }
+        });
+    }
+
+    async fn reorder_by_mix_now(
+        &self,
+        engine: &Arc<Engine>,
+        generation: u64,
+    ) -> Result<(), PlayerError> {
+        let (current, rows) = {
+            let s = self.queue_snapshot();
+            (s.current.clone(), s.tracks.clone())
+        };
+        let current = current
+            .filter(|c| self.engine_track_uri().as_ref() == Some(c))
+            .ok_or(PlayerError::QueueChanged)?;
+        let visible: Vec<String> = rows.iter().map(|t| t.uri().to_owned()).collect();
+        let tail = self.context_tail(engine, None, &current, &visible).await?;
+        // La radio que sigue a la playlist se queda detrás de ella.
+        let own = rows.iter().take_while(|t| !t.from_autoplay).count();
+        let (own, radio) = visible.split_at(own);
+        let mut upcoming: Vec<String> = own.iter().chain(&tail).cloned().collect();
+        let mut rest = upcoming.split_off(upcoming.len().min(MIX_REORDER_MAX));
+        rest.extend_from_slice(radio);
+
+        let mut wanted = upcoming.clone();
+        wanted.push(current.clone());
+        let found = self.analysis.fetch(engine.session(), &wanted).await;
+        let analysed: Vec<_> = upcoming
+            .iter()
+            .map(|uri| found.get(uri).map(Arc::as_ref))
+            .collect();
+        let order = automix::mix_order(found.get(&current).map(Arc::as_ref), &analysed);
+        if order.is_sorted() || !self.playback_current(generation) {
+            return Ok(());
+        }
+        let reordered: Vec<String> = order.iter().map(|&i| upcoming[i].clone()).collect();
+        engine.replace_queue(&current, &reordered, &rest)?;
+        // Las filas llegan con la cola que confirme Spotify; hasta entonces no se editan.
+        self.queue_snapshot().current = None;
+        Ok(())
+    }
+
     /// The context songs after `visible` (the Web API queue cuts at about 20 rows), so an edit
     /// or a retry does not end the playlist early. Shuffled contexts stay shuffled.
     async fn context_tail(
@@ -2160,32 +2310,41 @@ impl PlayerCtl {
         if let Some(analysis) = self.analysis.cached(&uri) {
             return analysis.to_json();
         }
-        if let Some(session) = self
-            .env
-            .audio
-            .engine()
-            .filter(|_| self.env.audio.is_ready())
-            .map(|engine| engine.session().clone())
-            && velo_player::parse_track_uri(&uri).is_ok()
-            && self
-                .pending_analysis
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(uri.clone())
-        {
-            let this = self.clone();
-            self.env.rt.spawn(async move {
-                this.analysis
-                    .fetch(&session, std::slice::from_ref(&uri))
-                    .await;
-                this.pending_analysis
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .remove(&uri);
-                this.ui.send(PlayerUi::AnalysisReady(uri));
-            });
-        }
+        self.request_analysis(vec![uri]);
         TrackAnalysis::default().to_json()
+    }
+
+    fn mix_seconds(&self) -> u32 {
+        self.env
+            .audio
+            .mix_config(&self.env.prefs.settings())
+            .seconds
+    }
+
+    /// Lo que «Auto» hará con el par: la receta con sus puntos y el motivo (`reason`). Con lo que
+    /// haya en caché; al llegar `analysisReady` de una de las dos, volver a preguntar.
+    pub fn auto_plan_json(&self, uri_a: &str, a_ms: i32, uri_b: &str, b_ms: i32) -> String {
+        const UNKNOWN_MS: u32 = 600_000;
+        let length = |ms: i32| u32::try_from(ms).ok().filter(|ms| *ms > 0);
+        let seconds = self.mix_seconds();
+        let plan = match (length(a_ms), length(b_ms)) {
+            (Some(a_ms), Some(b_ms)) => {
+                let known = |uri| self.analysis.cached(uri).unwrap_or_default();
+                automix::plan(&known(uri_a), a_ms, &known(uri_b), b_ms, seconds)
+            }
+            _ => {
+                let none = TrackAnalysis::default();
+                automix::plan(&none, UNKNOWN_MS, &none, UNKNOWN_MS, seconds)
+            }
+        };
+        let r = plan.recipe;
+        json!({
+            "mode": r.mode, "preset": r.preset, "durationMs": r.duration_ms,
+            "startAMs": r.start_a_ms, "startBMs": r.start_b_ms, "volume": r.volume,
+            "eq": r.eq, "filter": r.filter, "effect": r.effect, "loop": r.loop_beats,
+            "beatSync": r.beat_sync, "curve": r.curve, "reason": plan.reason,
+        })
+        .to_string()
     }
 
     pub fn transition_json(&self, playlist_id: &str, uri_a: &str, uri_b: &str) -> String {
@@ -2234,7 +2393,12 @@ impl PlayerCtl {
             let recipe = Transition::from_json(recipe_json)
                 .map_err(|_| "La receta de transición no es válida.")?
                 .recipe();
-            engine.preview_transition(uri_a, uri_b, engine_recipe(recipe))
+            let mut recipe = engine_recipe(recipe);
+            if recipe.mode == "auto" {
+                // El motor decide como en la mezcla real, con los segundos de Ajustes.
+                recipe.duration_ms = self.mix_seconds() * 1000;
+            }
+            engine.preview_transition(uri_a, uri_b, recipe)
         };
         let mut status = match start() {
             Ok(status) => status,
@@ -2524,6 +2688,7 @@ fn engine_recipe(recipe: velo_services::transitions::Recipe) -> TransitionRecipe
         mode: recipe.mode.id(),
         preset: recipe.preset.id(),
         duration_ms: recipe.duration_ms,
+        start_a_ms: recipe.start_a_ms,
         start_b_ms: recipe.start_b_ms,
         volume: recipe.volume.id(),
         eq: recipe.eq.id(),
@@ -2811,6 +2976,63 @@ mod tests {
         rows.iter()
             .map(|r| r["uri"].as_str().unwrap().to_owned())
             .collect()
+    }
+
+    #[test]
+    fn mood_and_auto_plan_follow_the_analysis_of_the_playing_song() {
+        use super::super::r4b_test_support::{Server, runtime};
+        use velo_player::analysis::Waveform;
+        let rt = runtime();
+        let (_dir, env) = super::super::test_env(&rt);
+        rt.block_on(async {
+            let server = Server::new().await;
+            env.account.set_test_session_provider(server.provider());
+            let player = controller(&env);
+            let (a, b) = (format!("{:022}", 1), format!("{:022}", 2));
+            let uri = |id: &str| format!("spotify:track:{id}");
+            let mood = || {
+                let v = player.view.borrow();
+                (v.track_bpm, v.track_energy.is_some())
+            };
+            let song = || {
+                Arc::new(TrackAnalysis {
+                    bpm: 120,
+                    camelot_key: "8A",
+                    beats_ms: (0..400).map(|i| i * 500).collect(),
+                    waveform: Waveform {
+                        low: vec![0.6; 256],
+                        mid: vec![0.5; 256],
+                        high: vec![0.4; 256],
+                    },
+                })
+            };
+            let plan = || {
+                let json = player.auto_plan_json(&uri(&a), 200_000, &uri(&b), 200_000);
+                serde_json::from_str::<serde_json::Value>(&json).unwrap()
+            };
+            player.analysis.remember(uri(&a), song(), None);
+            queue_state(&player, &a, true);
+            assert_eq!(mood(), (120, true));
+            queue_state(&player, &b, true);
+            assert_eq!(mood(), (0, false), "la anterior no se arrastra");
+            player.analysis.remember(uri(&b), song(), None);
+            player.publish_mood();
+            assert_eq!(mood(), (120, true));
+
+            let known = plan();
+            assert_eq!(known["beatSync"], true);
+            assert_eq!(known["reason"], "Mismo pulso y tonos compatibles");
+            assert!(known["startAMs"].as_u64().unwrap() > 180_000);
+            // Partir de Auto y guardar conserva sus puntos.
+            let mut manual = known;
+            manual["mode"] = json!("manual");
+            manual["preset"] = json!("custom");
+            let saved = Transition::from_json(&manual.to_string()).unwrap().recipe();
+            assert_eq!(json!(saved.start_a_ms), manual["startAMs"]);
+            assert_eq!(engine_recipe(saved).start_a_ms, saved.start_a_ms);
+            let unknown = player.auto_plan_json("", 0, "", 0);
+            assert!(unknown.contains(automix::NO_ANALYSIS) && unknown.contains("\"startAMs\":0"));
+        });
     }
 
     #[test]

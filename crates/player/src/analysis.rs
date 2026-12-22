@@ -21,7 +21,7 @@ const AUDIO_ATTRIBUTES_V2: i32 = 222;
 const THREEBAND_WAVEFORMS: i32 = 237;
 pub const ANALYSIS_BATCH_SIZE: usize = 25;
 const CACHE_CAPACITY: usize = 500;
-const WAVEFORM_POINTS: usize = 256;
+pub(crate) const WAVEFORM_POINTS: usize = 256;
 const MAX_PAYLOAD_BYTES: usize = 1024 * 1024;
 const MAX_BEATS: usize = 32_768;
 
@@ -41,6 +41,50 @@ pub struct Waveform {
 }
 
 impl TrackAnalysis {
+    /// Spotify no dio nada de esta canción (o todavía no se pidió).
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Energía 0–1 (calma → intensa): densidad de la onda, brillo de los agudos y tempo. La onda
+    /// va normalizada al pico de cada canción, así que mide lo sostenida que suena, no su volumen.
+    pub fn energy(&self) -> Option<f32> {
+        let mean = |band: &[f32]| band.iter().sum::<f32>() / band.len().max(1) as f32;
+        let bands = [&self.waveform.low, &self.waveform.mid, &self.waveform.high];
+        let level = bands.map(|band| mean(band)).into_iter().fold(0.0, f32::max);
+        if level <= 0.0 {
+            return None;
+        }
+        let density = ((level - 0.15) / 0.6).clamp(0.0, 1.0);
+        let bright = (mean(&self.waveform.high) / 0.4).clamp(0.0, 1.0);
+        let sound = (0.5 * density + 0.2 * bright) / 0.7;
+        if self.bpm == 0 {
+            return Some(sound);
+        }
+        let pace = ((self.bpm as f32 - 70.0) / 80.0).clamp(0.0, 1.0);
+        Some(0.7 * sound + 0.3 * pace)
+    }
+
+    /// Tempo alrededor de `ms` medido en los beats (el BPM de Spotify llega redondeado); si no
+    /// cuadran con él, manda el BPM. 0 = desconocido.
+    pub fn tempo_at(&self, ms: u32) -> f32 {
+        const SPAN: usize = 16;
+        let bpm = self.bpm as f32;
+        let from = self
+            .beats_ms
+            .partition_point(|&beat| beat < ms)
+            .min(self.beats_ms.len().saturating_sub(SPAN + 1));
+        let Some(&to) = self.beats_ms.get(from + SPAN) else {
+            return bpm;
+        };
+        let measured = 60_000.0 * SPAN as f32 / (to - self.beats_ms[from]) as f32;
+        if (measured / bpm - 1.0).abs() < 0.04 {
+            measured
+        } else {
+            bpm
+        }
+    }
+
     pub fn to_json(&self) -> String {
         json!({
             "bpm": self.bpm,
@@ -84,6 +128,19 @@ impl AnalysisCache {
         Some(value)
     }
 
+    /// Guarda un análisis; `expires_at` marca los fallos que se pueden volver a pedir.
+    pub fn remember(&self, uri: String, value: Arc<TrackAnalysis>, expires_at: Option<Instant>) {
+        let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if entries.len() == CACHE_CAPACITY {
+            entries.pop_front();
+        }
+        entries.push_back(Cached {
+            uri,
+            value,
+            expires_at,
+        });
+    }
+
     pub async fn fetch(
         &self,
         session: &Session,
@@ -116,26 +173,17 @@ impl AnalysisCache {
                     .get_extended_metadata(analysis_request(&missing)),
             )
             .await;
-            let (parsed, expires_at) = match response {
+            let (mut parsed, expires_at) = match response {
                 Ok(Ok(response)) => (parse_response(&response, &missing), None),
                 _ => (
                     HashMap::new(),
                     Some(Instant::now() + Duration::from_secs(15)),
                 ),
             };
-            let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-            let mut parsed = parsed;
             for uri in missing {
                 let value = Arc::new(parsed.remove(&uri).unwrap_or_default());
                 results.insert(uri.clone(), value.clone());
-                if entries.len() == CACHE_CAPACITY {
-                    entries.pop_front();
-                }
-                entries.push_back(Cached {
-                    uri,
-                    value,
-                    expires_at,
-                });
+                self.remember(uri, value, expires_at);
             }
         }
         results
@@ -469,6 +517,41 @@ mod tests {
                 "waveform": {"low": [0.0, 1.0], "mid": [0.5], "high": [0.25]}})
         );
         assert_eq!(decoded[B], TrackAnalysis::default());
+    }
+
+    #[test]
+    fn energy_goes_from_calm_to_intense_and_needs_the_waveform() {
+        let song = |bpm, level: f32| TrackAnalysis {
+            bpm,
+            waveform: Waveform {
+                low: vec![level; 8],
+                mid: vec![level * 0.8; 8],
+                high: vec![level * 0.5; 8],
+            },
+            ..Default::default()
+        };
+        let (calm, mid, loud) = (song(72, 0.2), song(105, 0.5), song(150, 0.9));
+        let energy = |t: &TrackAnalysis| t.energy().unwrap();
+        assert!(energy(&calm) < 0.25 && energy(&loud) > 0.85);
+        assert!(energy(&calm) < energy(&mid) && energy(&mid) < energy(&loud));
+        assert!((0.0..=1.0).contains(&energy(&song(0, 1.0))));
+        assert_eq!(song(120, 0.0).energy(), None);
+        assert_eq!(TrackAnalysis::default().energy(), None);
+    }
+
+    #[test]
+    fn local_tempo_comes_from_the_beats_unless_they_disagree() {
+        let mut song = TrackAnalysis {
+            bpm: 121,
+            beats_ms: (0..64).map(|i| i * 497).collect(),
+            ..Default::default()
+        };
+        assert!((song.tempo_at(5_000) - 60_000.0 / 497.0).abs() < 0.01);
+        assert!((song.tempo_at(u32::MAX) - 60_000.0 / 497.0).abs() < 0.01);
+        song.bpm = 100;
+        assert_eq!(song.tempo_at(0), 100.0);
+        song.beats_ms.truncate(3);
+        assert_eq!(song.tempo_at(0), 100.0);
     }
 
     #[test]
