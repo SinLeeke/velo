@@ -11,6 +11,7 @@ import "../motion"
 // DjButton (the chevron next to it). It holds:
 //  - the request field («Pídele algo al DJ»; Enter -> Backend.Actions.djRequest(text)),
 //  - one short state line from Actions.djRequestState / djRequestLabel,
+//  - the moods (DjMoods -> Backend.Actions.startDjMood(key)),
 //  - the voice chips (Settings.djVoice / djVoiceIds / djVoiceNames).
 // Motion: it grows out of the button that opened it (transformOrigin on that side), scale
 // Theme.djPanel.fromScale -> 1 + opacity over `enter`, ease-out, on render-thread Animators; it
@@ -18,7 +19,7 @@ import "../motion"
 // background window make both instant (Theme.motion.scale / djPanel.fade). The only loop is the
 // «Buscando» dots: it runs while a request is searched with the panel open and motion on, and
 // stops (dots back at rest) as soon as the state changes.
-// Focus: the field takes it on open; Tab walks field -> voices and wraps; Esc closes and gives the
+// Focus: the field takes it on open; Tab walks field -> moods (one stop, arrows inside) -> voices and wraps; Esc closes and gives the
 // focus back to the button that opened the panel.
 T.Popup {
     id: panel
@@ -38,7 +39,7 @@ T.Popup {
         case "sonando": return requestLabel !== "" ? qsTr("Sonando: %1").arg(requestLabel) : qsTr("Listo, ya suena.")
         case "sin_resultados": return qsTr("No encontré eso. Prueba con otro nombre.")
         case "error": return qsTr("No pude pedirlo. Prueba de nuevo.")
-        default: return qsTr("Un artista, una canción o un género.")
+        default: return qsTr("Un artista, una canción, un género… o elige un ánimo.")
         }
     }
     readonly property var voiceIds: Backend.Settings.djVoiceIds || []
@@ -256,6 +257,11 @@ T.Popup {
                 // A stopped wave leaves dots mid-pulse: put them back at rest.
                 onRunningChanged: if (!running) Qt.callLater(panel.settleDots)
             }
+        }
+
+        DjMoods {
+            objectName: "djMoods"
+            width: parent.width
         }
 
         LibraryLabel {

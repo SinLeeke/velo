@@ -1,6 +1,9 @@
 //! F5: géneros/ánimos reales por canción, si la sesión autoriza TRACK_DESCRIPTOR.
 //! No son todavía los chips personalizados de Me gusta del cliente oficial.
-use std::{collections::HashSet, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 use librespot_core::Session;
 use librespot_protocol::{
@@ -68,16 +71,64 @@ pub async fn track_descriptors(session: &Session, uri: &str) -> Result<Vec<Descr
     parse_response(&response, uri)
 }
 
+/// Etiquetas en minúsculas de muchas canciones, 50 por petición. Es información de apoyo: lo que
+/// no llegue a tiempo o falle simplemente no aparece en el resultado.
+pub async fn track_tags(session: &Session, uris: &[String]) -> HashMap<String, Vec<String>> {
+    let mut requests = tokio::task::JoinSet::new();
+    for batch in uris.chunks(50) {
+        let batch: Vec<String> = batch
+            .iter()
+            .filter(|uri| parse_track_uri(uri).is_ok())
+            .cloned()
+            .collect();
+        let session = session.clone();
+        requests.spawn(async move {
+            let response = tokio::time::timeout(
+                Duration::from_secs(6),
+                session
+                    .spclient()
+                    .get_extended_metadata(descriptors_request(&batch)),
+            )
+            .await
+            .ok()?
+            .ok()?;
+            Some(tags_of(&response, &batch))
+        });
+    }
+    let mut tags = HashMap::new();
+    while let Some(result) = requests.join_next().await {
+        tags.extend(result.ok().flatten().unwrap_or_default());
+    }
+    tags
+}
+
+fn tags_of(response: &BatchedExtensionResponse, uris: &[String]) -> HashMap<String, Vec<String>> {
+    uris.iter()
+        .filter_map(|uri| {
+            let found = parse_response(response, uri).ok()?;
+            let texts = found.into_iter().map(|d| d.text.to_lowercase()).collect();
+            Some((uri.clone(), texts))
+        })
+        .collect()
+}
+
 fn descriptor_request(uri: &str) -> BatchedEntityRequest {
+    descriptors_request(&[uri.to_owned()])
+}
+
+fn descriptors_request(uris: &[String]) -> BatchedEntityRequest {
     BatchedEntityRequest {
-        entity_request: vec![EntityRequest {
-            entity_uri: uri.into(),
-            query: vec![ExtensionQuery {
-                extension_kind: EnumOrUnknown::new(ExtensionKind::TRACK_DESCRIPTOR),
+        entity_request: uris
+            .iter()
+            .map(|uri| EntityRequest {
+                entity_uri: uri.clone(),
+                query: vec![ExtensionQuery {
+                    extension_kind: EnumOrUnknown::new(ExtensionKind::TRACK_DESCRIPTOR),
+                    ..Default::default()
+                }],
                 ..Default::default()
-            }],
-            ..Default::default()
-        }],
+            })
+            .collect(),
         ..Default::default()
     }
 }

@@ -19,6 +19,7 @@ pub mod ffi {
         #[qproperty(f64, sleep_ends_at_ms, READ, NOTIFY)]
         #[qproperty(QString, dj_request_state, READ, NOTIFY)]
         #[qproperty(QString, dj_request_label, READ, NOTIFY)]
+        #[qproperty(QString, dj_mood, READ, NOTIFY)]
         type Actions = super::ActionsRust;
 
         #[qinvokable]
@@ -41,6 +42,8 @@ pub mod ffi {
         fn start_dj(self: &Actions);
         #[qinvokable]
         fn dj_request(self: &Actions, text: &QString);
+        #[qinvokable]
+        fn start_dj_mood(self: &Actions, key: &QString);
         #[qinvokable]
         fn start_dj_for_playlist(self: &Actions, playlist_id: &QString);
         #[qinvokable]
@@ -79,6 +82,7 @@ pub struct ActionsRust {
     sleep_ends_at_ms: f64,
     dj_request_state: QString,
     dj_request_label: QString,
+    dj_mood: QString,
 }
 
 impl Default for ActionsRust {
@@ -90,6 +94,7 @@ impl Default for ActionsRust {
             sleep_ends_at_ms: 0.0,
             dj_request_state: QString::default(),
             dj_request_label: QString::default(),
+            dj_mood: QString::default(),
         }
     }
 }
@@ -167,10 +172,12 @@ impl ffi::Actions {
                 generation,
                 state,
                 label,
+                mood,
             } => {
                 if !core().actions.dj_request_current(generation) {
                     return;
                 }
+                set_ro!(self, dj_mood, dj_mood_changed, QString::from(mood));
                 let state = QString::from(state.as_str());
                 let label = QString::from(label.as_str());
                 let (state_changed, label_changed) = {
@@ -207,6 +214,10 @@ impl ffi::Actions {
 
     pub fn start_dj(&self) {
         core().actions.start_dj();
+    }
+
+    pub fn start_dj_mood(&self, key: &QString) {
+        core().actions.start_dj_mood(&key.to_string());
     }
 
     pub fn dj_request(&self, text: &QString) {

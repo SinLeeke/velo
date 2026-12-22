@@ -19,6 +19,7 @@ mod connect_devices;
 pub mod descriptors;
 pub mod discover;
 pub mod dj;
+pub mod dj_mood;
 pub mod dj_request;
 mod dsp;
 mod engine;

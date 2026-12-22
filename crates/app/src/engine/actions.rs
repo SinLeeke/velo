@@ -3,6 +3,7 @@
 //! song that is playing, and the sleep timer. Network work runs on tokio; results reach QML as
 //! eventos. Minutos usan un sleep; fin local usa EOF/PCM; remoto sigue los eventos del transporte.
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -14,7 +15,7 @@ use super::{Bus, Env};
 use crate::bridge::source::SourceState;
 use crate::bridge::source::{activate_device, retry_device_action};
 use tokio::task::AbortHandle;
-use velo_player::{Engine, discover::Discover, dj_request, session_api::catalog};
+use velo_player::{Engine, discover::Discover, dj_mood, dj_request, session_api::catalog};
 
 /// Tracks queued by "Añadir a la cola" on an album or playlist (one Web API call each).
 const CONTEXT_QUEUE_MAX: usize = 50;
@@ -71,6 +72,8 @@ pub enum ActionsUi {
         generation: u64,
         state: DjRequestState,
         label: String,
+        /// Clave del ánimo pedido (`velo_player::dj_mood`), "" si se pidió otra cosa.
+        mood: &'static str,
     },
 }
 
@@ -198,7 +201,12 @@ impl ActionsCtl {
 
     pub fn dj_request(self: &Arc<Self>, text: String) {
         let input = dj_request::validate(&text)
-            .map(|query| DjRequestInput::Text(query.to_owned()))
+            .map(
+                |query| match dj_mood::from_request(&super::tracklist::fold(query)) {
+                    Some(mood) => DjRequestInput::Mood(mood),
+                    None => DjRequestInput::Text(query.to_owned()),
+                },
+            )
             .ok_or("Escribe un pedido de 1 a 120 caracteres, sin caracteres de control.");
         self.begin_dj_request(input);
     }
@@ -207,13 +215,24 @@ impl ActionsCtl {
         self.begin_dj_request(Ok(DjRequestInput::Playlist(playlist_id)));
     }
 
+    pub fn start_dj_mood(self: &Arc<Self>, key: &str) {
+        if let Some(mood) = dj_mood::find(key) {
+            self.begin_dj_request(Ok(DjRequestInput::Mood(mood)));
+        }
+    }
+
     fn begin_dj_request(self: &Arc<Self>, input: std::result::Result<DjRequestInput, &str>) {
         let mut request = self.dj_request.lock().unwrap_or_else(|e| e.into_inner());
         let generation = request.begin();
+        request.mood = match &input {
+            Ok(DjRequestInput::Mood(mood)) => mood.key,
+            _ => "",
+        };
         self.ui.send(ActionsUi::DjRequest {
             generation,
             state: request.state,
             label: String::new(),
+            mood: request.mood,
         });
         let input = match input {
             Ok(input) => input,
@@ -352,6 +371,7 @@ impl ActionsCtl {
         let result = match input {
             DjRequestInput::Text(query) => plan_dj_request(&engine, &query).await?,
             DjRequestInput::Playlist(id) => Some(self.plan_playlist_dj(&engine, &id).await?),
+            DjRequestInput::Mood(mood) => self.plan_mood_dj(&engine, mood).await?,
         };
         Ok(result.map(|plan| (engine, plan)))
     }
@@ -388,6 +408,107 @@ impl ActionsCtl {
         })
     }
 
+    /// Radio sembrada con canciones que el usuario ya escucha y que tienen ese ánimo; Velo descarta
+    /// lo que lo contradice y ordena por energía, BPM y tono.
+    async fn plan_mood_dj(
+        &self,
+        engine: &Engine,
+        mood: &'static dj_mood::Mood,
+    ) -> std::result::Result<Option<DjRequestPlan>, String> {
+        use super::sidebar::HistoryReader;
+        use std::{
+            collections::HashSet,
+            hash::{BuildHasher, RandomState},
+        };
+        const SEEDS: usize = 5;
+        const HISTORY: usize = 100;
+        const RECENT: usize = 25;
+
+        let mix = RandomState::new().hash_one(());
+        let uris = |tracks: Vec<Track>| tracks.into_iter().map(|track| track.uri);
+        let history = super::player::history::LocalHistoryReader(self.player.history.clone());
+        let played: Vec<String> = uris(history.top(HISTORY)).collect();
+        let known: HashSet<String> = if mood.is_surprise() {
+            uris(history.top(usize::MAX)).collect()
+        } else {
+            uris(history.recent(RECENT)).collect()
+        };
+
+        let mut seeds = mood.seeds(
+            &self.mood_songs(engine, played, false).await.songs(),
+            SEEDS,
+            mix,
+        );
+        if seeds.len() < 2 {
+            // Historial corto o sin nada de ese ánimo: se parte de playlists de Spotify.
+            let found = catalog::search(engine.session(), mood.search, 0, 5)
+                .await
+                .map_err(|_| "No se pudo buscar música para ese ánimo.".to_owned())?;
+            let mut pool = Vec::new();
+            for playlist in found.playlists.items.iter().take(2) {
+                if let Ok(items) =
+                    velo_player::playlist::playlist_items(engine, &playlist.uri).await
+                {
+                    pool.extend(items.into_iter().take(60).map(|item| item.uri));
+                }
+            }
+            let tagged = self.mood_songs(engine, pool.clone(), false).await;
+            let mut more = mood.seeds(&tagged.songs(), SEEDS, mix);
+            if more.is_empty() {
+                more = dj_request::playlist_seeds(pool, &[]);
+            }
+            more.retain(|uri| !seeds.contains(uri));
+            seeds.extend(more);
+            seeds.truncate(SEEDS);
+        }
+        if seeds.is_empty() {
+            return Ok(None);
+        }
+        let station = dj_request::playlist_radio(engine, &seeds).await;
+        if station.is_empty() {
+            return Err("Spotify no pudo preparar la radio para ese ánimo.".into());
+        }
+        let mut order = mood.arrange(
+            &self.mood_songs(engine, station, true).await.songs(),
+            &known,
+        );
+        // Abre una canción conocida, salvo cuando se piden sorpresas.
+        let opening = (!mood.is_surprise()).then(|| seeds[0].clone());
+        order = dj_request::track_list(opening.as_deref(), order);
+        let Some(first) = order.first() else {
+            return Ok(None);
+        };
+        let announcement = dj_request::track_details(engine.session(), first)
+            .await
+            .map(|(title, artist)| mood.announcement(&title, &artist, mix));
+        Ok(Some(DjRequestPlan {
+            uris: order,
+            label: mood.label.into(),
+            announcement,
+            radio_start: usize::from(opening.is_some()),
+        }))
+    }
+
+    /// Etiquetas y, si se pide, análisis de cada canción. Lo que no llegue queda en blanco.
+    async fn mood_songs(&self, engine: &Engine, uris: Vec<String>, sound: bool) -> MoodSongs {
+        let analysis = async {
+            if !sound {
+                return HashMap::new();
+            }
+            let fetch = self.player.analysis.fetch(engine.session(), &uris);
+            tokio::time::timeout(Duration::from_secs(6), fetch)
+                .await
+                .unwrap_or_default()
+        };
+        let tags = velo_player::descriptors::track_tags(engine.session(), &uris);
+        let (tags, analysis) = tokio::join!(tags, analysis);
+        MoodSongs {
+            uris,
+            tags,
+            analysis,
+        }
+    }
+
     fn dj_request_playback_current(&self, engine: &Arc<Engine>, playback: u64) -> bool {
         self.player.playback_current(playback)
             && self
@@ -410,6 +531,7 @@ impl ActionsCtl {
                 generation,
                 state,
                 label,
+                mood: request.mood,
             });
             if let Some(message) = error {
                 let _ = self.env.errors.send(message);
@@ -901,6 +1023,26 @@ fn dj_request_seed<'a>(query: &str, results: &'a SearchResults) -> Option<&'a st
 enum DjRequestInput {
     Text(String),
     Playlist(String),
+    Mood(&'static dj_mood::Mood),
+}
+
+struct MoodSongs {
+    uris: Vec<String>,
+    tags: HashMap<String, Vec<String>>,
+    analysis: HashMap<String, Arc<velo_player::analysis::TrackAnalysis>>,
+}
+
+impl MoodSongs {
+    fn songs(&self) -> Vec<dj_mood::Song<'_>> {
+        self.uris
+            .iter()
+            .map(|uri| dj_mood::Song {
+                uri: uri.clone(),
+                tags: self.tags.get(uri).cloned().unwrap_or_default(),
+                analysis: self.analysis.get(uri).map(Arc::as_ref),
+            })
+            .collect()
+    }
 }
 
 struct DjRequestPlan {
@@ -970,6 +1112,7 @@ async fn plan_dj_request(
 #[derive(Default)]
 struct DjRequestTask {
     generation: u64,
+    mood: &'static str,
     state: DjRequestState,
     running: Option<AbortHandle>,
 }

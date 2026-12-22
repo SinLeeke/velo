@@ -33,6 +33,11 @@ const MICRO_FRAMES: usize = SAMPLE_RATE as usize * 8 / 1000;
 const FX_FRAMES: usize = SAMPLE_RATE as usize / 20;
 /// E5b: cortar la voz (siguiente, otra carga) con un fundido de ~30 ms, sin clic.
 const VOICE_STOP_FRAMES: usize = SAMPLE_RATE as usize * 30 / 1000;
+/// El anuncio del DJ va encima de la canción: la música baja a este nivel (−11 dB), la voz entra
+/// cuando ya bajó, y vuelve a subir al terminar la frase.
+const DUCK_GAIN: f32 = 0.28;
+const DUCK_IN_FRAMES: usize = SAMPLE_RATE as usize * 350 / 1000;
+const DUCK_OUT_FRAMES: usize = SAMPLE_RATE as usize * 700 / 1000;
 const WAIT_STEP: Duration = Duration::from_millis(5);
 /// Mixear: margen para que el decoder termine A y empiece B antes de que empiece el solape.
 const MIX_MARGIN_MS: u64 = 1000;
@@ -287,6 +292,16 @@ struct Voice {
     progress: watch::Sender<VoiceProgress>,
 }
 
+/// Voz del DJ sobre la canción que suena. No toma el transporte: pausa, seek y siguiente siguen
+/// siendo de la canción, y cualquiera de ellos la retira.
+struct Announcement {
+    clip: Arc<VoiceClip>,
+    /// Frames que faltan para hablar, mientras la música baja.
+    wait: usize,
+    frame: usize,
+    ramp: Ramp,
+}
+
 struct PreviewPcm {
     clip: VoiceClip,
     eq: Equalizer,
@@ -435,6 +450,8 @@ struct Playback {
     timer_state: watch::Sender<TrackEndTimerState>,
     /// E5b: la voz de Livi tiene prioridad sobre la canción (que espera en pausa).
     voice: Option<Voice>,
+    announcement: Option<Announcement>,
+    duck: Ramp,
     /// Comandos al worker de salida, para abrir el dispositivo solo para la voz.
     worker: Option<std_mpsc::Sender<OutputCommand>>,
     /// La voz se cortó desde fuera: al terminar, soltar la salida si la canción no suena.
@@ -537,6 +554,8 @@ impl Playback {
             end_remaining: None,
             timer_state: watch::channel(TrackEndTimerState::Cancelled).0,
             voice: None,
+            announcement: None,
+            duck: Ramp::new(1.0),
             worker: None,
             release_after_voice: false,
             mix: MixControl::default(),
@@ -599,6 +618,9 @@ impl Playback {
         }
     }
     fn discontinuity(&mut self) {
+        if let Some(announcement) = self.announcement.as_mut() {
+            announcement.ramp.to(0.0, VOICE_STOP_FRAMES);
+        }
         self.final_tail = false;
         self.spans.clear(); // Discarded seek/manual-load PCM cannot count as listening.
         self.ledger_active = None;
@@ -1372,7 +1394,7 @@ impl Playback {
             let volume = self.volume.step();
             if !self.preview_frame(volume)
                 && !self.voice_frame(volume, output)
-                && !self.song_frame(volume, output)
+                && !self.announced_song_frame(volume, output)
             {
                 return 0.0; // No consumir PCM en pausa; el worker suelta el dispositivo.
             }
@@ -1401,6 +1423,46 @@ impl Playback {
         if preview.frame == preview.clip.frames() && preview.drain_frames == 0 {
             if let Some(done) = preview.done.take() {
                 let _ = done.send(());
+            }
+        }
+        true
+    }
+    /// La canción, con el DJ hablando encima si hay un anuncio.
+    fn announced_song_frame(
+        &mut self,
+        volume: f32,
+        output: &std_mpsc::Sender<OutputCommand>,
+    ) -> bool {
+        if !self.song_frame(volume, output) {
+            // En pausa total el anuncio ya no viene al caso.
+            self.announcement = None;
+            self.duck = Ramp::new(1.0);
+            return false;
+        }
+        let mut spoken = [0.0; 2];
+        if let Some(announcement) = self.announcement.as_mut() {
+            let gain = announcement.ramp.step();
+            if announcement.frame >= announcement.clip.frames()
+                || (announcement.ramp.target == 0.0 && gain == 0.0)
+            {
+                self.announcement = None;
+                self.duck.to(1.0, DUCK_OUT_FRAMES);
+            } else if announcement.wait > 0 {
+                announcement.wait -= 1;
+            } else {
+                spoken = announcement
+                    .clip
+                    .frame(announcement.frame)
+                    .map(|sample| sample * gain * self.transport.value);
+                announcement.frame += 1;
+            }
+        }
+        let duck = self.duck.step();
+        if duck != 1.0 || self.announcement.is_some() {
+            for (channel, voice) in spoken.into_iter().enumerate() {
+                self.raw_frame[channel] = self.raw_frame[channel] * duck + voice;
+                self.frame[channel] =
+                    (self.frame[channel] * duck + voice * volume).clamp(-1.0, 1.0);
             }
         }
         true
@@ -1832,6 +1894,8 @@ impl OutputControl {
         if let Some(old) = state.voice.take() {
             old.finish();
         }
+        state.announcement = None;
+        state.duck.to(1.0, MICRO_FRAMES);
         state.release_after_voice = false;
         let (progress, receiver) = watch::channel(VoiceProgress {
             position_ms: 0,
@@ -1859,6 +1923,26 @@ impl OutputControl {
             return None;
         }
         Some(receiver)
+    }
+    /// El DJ habla encima de la canción que suena; sin canción sonando, habla solo.
+    pub fn announce(&self, clip: Arc<VoiceClip>) {
+        {
+            let mut state = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            if state.voice.is_some() {
+                return;
+            }
+            if state.playing {
+                state.duck.to(DUCK_GAIN, DUCK_IN_FRAMES);
+                state.announcement = Some(Announcement {
+                    clip,
+                    wait: DUCK_IN_FRAMES * 3 / 4,
+                    frame: 0,
+                    ramp: Ramp::new(1.0),
+                });
+                return;
+            }
+        }
+        let _ = self.play_voice(clip);
     }
     /// Hay un «al terminar esta canción» esperando su límite.
     pub fn timer_armed(&self) -> bool {
@@ -2548,6 +2632,76 @@ mod tests {
             assert!(progress.borrow().finished);
             assert!(!control.voice_active());
         }
+    }
+
+    #[test]
+    fn an_announcement_ducks_the_song_and_never_stops_or_takes_over_it() {
+        let (control, _, _commands) = voice_output(false);
+        let worker = control.0.lock().unwrap().worker.clone().unwrap();
+        let talk = SAMPLE_RATE as usize;
+        let total = DUCK_IN_FRAMES + talk + 2 * DUCK_OUT_FRAMES;
+        {
+            let mut state = control.0.lock().unwrap();
+            state.playing = true;
+            state.transport = Ramp::new(1.0);
+            state.volume = Ramp::new(1.0);
+            state.micro = Ramp::new(1.0);
+            state.queue.extend(vec![0.5; (total + 1000) * 2]);
+        }
+        control.announce(Arc::new(VoiceClip::new(vec![0.2; talk], 1).unwrap()));
+        assert!(
+            !control.voice_active(),
+            "el transporte sigue siendo de la canción"
+        );
+        let mut state = control.0.lock().unwrap();
+        let before = state.queue.len();
+        let out = frames(&mut state, &worker, total);
+        assert_eq!(
+            before - state.queue.len(),
+            total * 2,
+            "la canción no se detiene"
+        );
+        let at = |frame: usize| out[frame * 2];
+        assert!((at(0) - 0.5).abs() < 0.01);
+        let talking = 0.5 * DUCK_GAIN + 0.2;
+        assert!((at(DUCK_IN_FRAMES + talk / 2) - talking).abs() < 0.01);
+        assert!(
+            (at(total - 1) - 0.5).abs() < 0.001,
+            "la música vuelve a su nivel"
+        );
+        assert!(state.announcement.is_none());
+        assert!(
+            out.chunks_exact(2)
+                .zip(out.chunks_exact(2).skip(1))
+                .all(|(a, b)| (a[0] - b[0]).abs() < 0.21),
+            "sin saltos aparte de la entrada de la voz de prueba"
+        );
+    }
+
+    #[test]
+    fn skipping_or_pausing_takes_the_announcement_away() {
+        let (control, _, _commands) = voice_output(false);
+        let worker = control.0.lock().unwrap().worker.clone().unwrap();
+        let clip = Arc::new(VoiceClip::new(vec![0.2; SAMPLE_RATE as usize], 1).unwrap());
+        {
+            let mut state = control.0.lock().unwrap();
+            state.playing = true;
+            state.transport = Ramp::new(1.0);
+            state.queue.extend(vec![0.5; 40_000]);
+        }
+        control.announce(clip.clone());
+        {
+            let mut state = control.0.lock().unwrap();
+            state.discontinuity();
+            state.queue.extend(vec![0.5; 40_000]);
+            frames(&mut state, &worker, VOICE_STOP_FRAMES + 2);
+            assert!(state.announcement.is_none());
+        }
+        control.announce(clip);
+        let mut state = control.0.lock().unwrap();
+        state.transport(false);
+        frames(&mut state, &worker, PAUSE_FRAMES + 2);
+        assert!(state.announcement.is_none() && state.duck.value == 1.0);
     }
 
     #[test]

@@ -25,6 +25,7 @@ TestCase {
         Backend.Actions.djRequestState = ""
         Backend.Actions.djRequestLabel = ""
         Backend.Actions.lastDjRequest = ""
+        Backend.Actions.djMood = ""
     }
     function cleanup() {
         for (const host of [card, bar]) {
@@ -49,7 +50,7 @@ TestCase {
     function test_home_request_with_enter() {
         const panel = openPanel(card, "homeDjRequest")
         const status = findChild(panel.contentItem, "djRequestStatusText")
-        compare(status.text, "Un artista, una canción o un género.")
+        compare(status.text, "Un artista, una canción, un género… o elige un ánimo.")
         panel.field.text = "   "
         keyClick(Qt.Key_Return)
         compare(Backend.Actions.djRequestState, "")
@@ -69,6 +70,8 @@ TestCase {
         const panel = openPanel(bar, "playerBarDjRequest")
         verify(panel.above)
         const voice = findChild(panel.contentItem, "djVoice_35")
+        keyClick(Qt.Key_Tab)                 // the moods are one stop
+        verify(findChild(panel.contentItem, "djMood_energia").activeFocus)
         keyClick(Qt.Key_Tab)
         verify(findChild(panel.contentItem, "djVoice_auto").activeFocus)
         keyClick(Qt.Key_Right)
@@ -86,6 +89,31 @@ TestCase {
         keyClick(Qt.Key_Escape)
         tryCompare(panel, "visible", false)
         verify(findChild(bar, "playerBarDjRequest").activeFocus)
+    }
+    function test_moods_play_and_move_only_when_awake() {
+        Theme.reduceMotion = false
+        const panel = openPanel(bar, "playerBarDjRequest")
+        const calm = findChild(panel.contentItem, "djMood_calma")
+        const party = findChild(panel.contentItem, "djMood_fiesta")
+        verify(!calm.awake && !party.awake, "nothing moves at rest")
+        mouseClick(calm)
+        compare(Backend.Actions.djMood, "calma")
+        verify(calm.selected && calm.awake)
+        tryCompare(Backend.Actions, "djRequestState", "sonando")
+        compare(findChild(panel.contentItem, "djRequestStatusText").text, "Sonando: Relajo")
+        Backend.Player.contextUri = "spotify:album:x"
+        verify(!calm.selected, "another album ends the mood")
+        Backend.Player.contextUri = ""
+        Theme.performanceMode = true
+        verify(calm.selected && !calm.awake)
+        Theme.performanceMode = false
+        keyClick(Qt.Key_Left)
+        verify(party.activeFocus && party.awake)
+        keyClick(Qt.Key_Return)
+        compare(Backend.Actions.djMood, "fiesta")
+        verify(!calm.selected)
+        Backend.Actions.djRequest("boleros")
+        verify(!party.selected, "a written request takes the mood's place")
     }
     function test_search_feedback_and_motion() {
         Theme.reduceMotion = false

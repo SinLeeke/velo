@@ -1693,6 +1693,6 @@ mod occurrence_tests {
 // P1: anuncio de pedidos
 impl Engine {
     pub fn dj_announce(&self, clip: VoiceClip) {
-        let _ = self.output_control.play_voice(Arc::new(clip));
+        self.output_control.announce(Arc::new(clip));
     }
 }

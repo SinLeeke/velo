@@ -39,12 +39,23 @@ QtObject {
     property string lastDjRequest: ""
     property string lastDjPlaylistId: ""
     property int djRequestDelay: 600
+    // DJ by mood: startDjMood(key) runs the same states as a written request; the label is the
+    // mood's name. djMood = the mood asked for last ("" once something else is asked).
+    property string djMood: ""
+    readonly property var djMoodNames: ({ energia: qsTr("Energía"), fiesta: qsTr("Fiesta"), foco: qsTr("Concentración"),
+        calma: qsTr("Relajo"), romance: qsTr("Romántico"), melancolia: qsTr("Melancolía"), sorpresa: qsTr("Sorpréndeme") })
+    function startDjMood(key) {
+        if (djMoodNames[key] === undefined) return
+        djRequest(key)
+        djMood = key
+    }
     function djRequest(text) {
         const t = String(text === undefined ? "" : text).trim()
         if (t === "") return
         djPlaylistTimer.stop()
         lastDjPlaylistId = ""
         lastDjRequest = t
+        djMood = ""
         djRequestLabel = ""
         djRequestState = "buscando"
         djRequestTimer.restart()
@@ -55,6 +66,7 @@ QtObject {
         djRequestTimer.stop()
         lastDjRequest = ""
         lastDjPlaylistId = id
+        djMood = ""
         djRequestLabel = ""
         djRequestState = "buscando"
         djPlaylistTimer.restart()
@@ -66,7 +78,8 @@ QtObject {
             if (t === "nada") { actions.djRequestState = "sin_resultados"; return }
             if (t === "falla") { actions.djRequestState = "error"; return }
             if (!Player.djActive) actions.startDj()
-            actions.djRequestLabel = qsTr("Radio de %1").arg(actions.lastDjRequest)
+            Player.contextUri = ""
+            actions.djRequestLabel = actions.djMood !== "" ? actions.djMoodNames[actions.djMood] : qsTr("Radio de %1").arg(actions.lastDjRequest)
             actions.djRequestState = "sonando"
         }
     }
