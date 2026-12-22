@@ -174,7 +174,14 @@ Scene {
     function repour() { if (seed > 0) Qt.callLater(pour) }
     onCoverChanged: repour()
     onAspectChanged: repour()
-    Component.onCompleted: pour()
+    Component.onCompleted: {
+        // Held, not bound: when recolor() looks they must still be the last cover's.
+        tintA = lastA = Theme.trio.a
+        tintB = lastB = Theme.trio.b
+        tintPop = lastPop = Theme.trio.pop
+        byNight = Theme.dark
+        pour()
+    }
     // A new cover spills over what the last one left. Between two covers the images may be
     // missing for a moment: the shaders keep the last ones at hand and `hasArt` says so.
     property Item heldArt: null

@@ -54,7 +54,7 @@ void main() {
     // around all of it, and the ink's own: loaded ribbons lap closer, so no box shows.
     float shore = 1.45 - 0.75 * clamp(ink.w, 0.0, 1.0);
     float q = max(1.0 - smoothstep(0.0, 130.0 * shore, bay(px)),
-                  max(quiet(px, quietC, 60.0), quiet(px, quietD, 44.0)));
+                  max(quiet(px, quietC, 60.0), quiet(px, quietD, 70.0 * shore)));
 
     float edge = rim(p, cover, corner), away = max(edge, 0.0);
     vec2 n = rimNormal(p, cover, corner);
