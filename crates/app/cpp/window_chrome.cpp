@@ -190,6 +190,10 @@ public:
     {
         if (eventType != "windows_generic_MSG")
             return false;
+        // Mensaje de la cola: Qt no pasa result (ver Tray::nativeEventFilter en desktop.cpp).
+        qintptr unused = 0;
+        if (!result)
+            result = &unused;
         auto *msg = static_cast<MSG *>(message);
         if (msg->hwnd != m_hwnd || !m_window)
             return false;

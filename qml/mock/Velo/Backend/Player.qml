@@ -62,6 +62,10 @@ QtObject {
     property string contextTitle: ""
     readonly property bool mixAvailable: !remote && Settings.gapless && !djActive
     property var transitionEdits: ({})
+    // Ánimo de la canción que suena (análisis de Spotify; llega un momento después del cambio):
+    // trackBpm 0 = desconocido; trackEnergy 0–1 (calma → intensa), -1 = desconocida.
+    property int trackBpm: 0
+    property real trackEnergy: -1
     // V6 «Efectos» (contract: .orquestar/tareas/V6.md). fxSpeed 0.7–1.25 (1 = normal; below 1 is
     // "slowed": pitch and tempo drop together like a vinyl), fxReverb 0–1. fxAvailable is false
     // with Connect on another device or without Velo's own engine (the UI greys the card out).

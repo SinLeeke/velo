@@ -181,6 +181,10 @@ public:
     bool nativeEventFilter(const QByteArray &type, void *message, qintptr *result) override
     {
         if (type != "windows_generic_MSG") return false;
+        // Qt entrega result == nullptr cuando el mensaje sale de la cola (PostMessage): así llegan
+        // los clics de la miniatura de la barra de tareas. Escribir ahí cerraba la aplicación.
+        qintptr unused = 0;
+        if (!result) result = &unused;
         auto *msg = static_cast<MSG *>(message);
         if (msg->hwnd != m_data.hWnd) return false;
         if (msg->message == WM_SETTINGCHANGE) {
@@ -236,7 +240,8 @@ private:
             const QString tip = tips[i].left(259); tip.toWCharArray(b.szTip); b.szTip[tip.size()] = L'\0';
         }
         if (addButtons) m_buttonsAdded = SUCCEEDED(m_taskbar->ThumbBarAddButtons(m_data.hWnd, 4, buttons));
-        else m_taskbar->ThumbBarUpdateButtons(m_data.hWnd, 4, buttons);
+        else if (FAILED(m_taskbar->ThumbBarUpdateButtons(m_data.hWnd, 4, buttons)))
+            qWarning("desktop: no se pudieron actualizar los botones de la miniatura");
     }
     void add()
     {
