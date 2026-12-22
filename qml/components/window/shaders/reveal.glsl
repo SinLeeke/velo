@@ -12,8 +12,9 @@ layout(std140, binding = 0) uniform buf {
     float rim;        // width of the liquid's rounded edge
     float push;       // how far the edge shoves the interface ahead
     float bend;       // how far the rim bends the picture
-    float glow;       // reach of the light in front of the dawn / behind the ink
+    float glow;       // reach of the light in front of the edge
     float drop;       // radius of the biggest loose drop
+    float wave;       // longest the wave of colour gets, as a share of the way to the far corner
     vec2 size;
     vec2 origin;
     vec4 ground;      // window colour under the photo

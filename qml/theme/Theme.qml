@@ -424,6 +424,13 @@ QtObject {
         readonly property int bend: theme.px(46)                // how far its edge bends the picture
         readonly property int glow: theme.px(88)                // light ahead of the dawn, colour behind the edge
         readonly property int drop: theme.px(20)                // the biggest loose drop
+        readonly property real wave: 0.42                       // longest the wave of colour gets, share of the way to the far corner
+        // Its three colours: the cover's, or the preset's own when the cover has none to give (a
+        // grey wave is no wave of colour). Same hues, vivid enough to fill the window.
+        function tones() {
+            const t = theme.trio, grey = Trio.dull(t.a) && Trio.dull(t.b)
+            return { a: Trio.vivid(grey ? theme.blendA : t.a, 0.54), b: Trio.vivid(grey ? theme.blendB : t.b, 0.66), pop: t.pop }
+        }
         readonly property int glyph: 620 * theme.motion.scale   // the sun / the moon comes up in the button
         readonly property real glyphTurn: -110                  // deg
         readonly property real glyphFrom: 0.35

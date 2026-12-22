@@ -64,7 +64,10 @@ Item {
         fx.ground = Theme.bg
         fx.seed = Math.random()
         fx.dawn = photoDark ? 1 : 0
-        if (photoDark) dress()
+        const tones = Theme.reveal.tones()
+        fx.toneA = tones.a
+        fx.toneB = tones.b
+        fx.tonePop = tones.pop
         fx.gather = 0
         fx.t = 0
         fx.cover = 0
@@ -74,13 +77,6 @@ Item {
         phase = "shoot"
         shot.scheduleUpdate()
         watchdog.restart()
-    }
-
-    // The colours of the dark side: they shine on the edge whichever way it goes.
-    function dress() {
-        fx.toneA = Theme.trio.a
-        fx.toneB = Theme.trio.b
-        fx.tonePop = Theme.trio.pop
     }
 
     // The button may have moved or changed (a segment is chosen by now), so it is asked late.
@@ -115,7 +111,6 @@ Item {
         apply()
         console.log("MARCA cambio de tema", Date.now() - before, "ms")
         Theme.flipping = false
-        if (!photoDark) dress()
         watchdog.restart()                              // the flip itself does not count as waiting
     }
 
@@ -249,6 +244,7 @@ Item {
         property real bend: Theme.reveal.bend
         property real glow: Theme.reveal.glow
         property real drop: Theme.reveal.drop
+        property real wave: Theme.reveal.wave
         property size size: Qt.size(width, height)
         property point origin
         property color ground
