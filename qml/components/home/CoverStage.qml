@@ -120,6 +120,7 @@ Item {
             x: stage.middle - width / 2 + (off < 0 ? -1 : 1) * stage.reach(away) * (0.72 + 0.28 * come) + drift
             y: stage.floorAt - height + (1 - come) * Theme.px(70)
             hoverEnabled: true
+            HoverHandler { id: under }
             focusPolicy: Qt.TabFocus
             text: label
             Accessible.role: Accessible.Button
@@ -153,7 +154,8 @@ Item {
                     }
                     CoverPiece {
                         id: art
-                        anchors.fill: parent
+                        width: body.width
+                        height: body.height
                         source: piece.imageUrl
                         heart: piece.kind === "liked"
                         portrait: piece.kind === "artist"
@@ -163,7 +165,11 @@ Item {
                         y: -lift
                         shade: Math.min(0.62, 0.15 * piece.away) * (1 - 0.8 * piece.rise)
                         gloss: piece.rise
-                        glossAt: piece.hovered ? Qt.point(piece.hoverX / Math.max(1, piece.width), piece.hoverY / Math.max(1, piece.height)) : Qt.point(0.5, 0.2)
+                        // Where the pointer is on the cover as it is seen, which is `near` times its full size.
+                        glossAt: under.hovered
+                            ? Qt.point((under.point.position.x / Math.max(1, piece.width) - 0.5) / piece.near + 0.5,
+                                       (under.point.position.y / Math.max(1, piece.height) - 1) / piece.near + 1)
+                            : Qt.point(0.5, 0.2)
                         // The one in front breathes with the music.
                         glow: piece.away < 0.5 ? 0.5 + 0.5 * Theme.v6.bass : 0
                     }

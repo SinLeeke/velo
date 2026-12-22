@@ -470,7 +470,7 @@ Item {
                         DjCard {
                             id: djCard
                             visible: Backend.Player.djAvailable
-                            y: Theme.space.xs
+                            y: 0                // its art stands on the same line as the cards beside it
                             width: Theme.stage.card
                             onActiveFocusChanged: {
                                 if (activeFocus) {

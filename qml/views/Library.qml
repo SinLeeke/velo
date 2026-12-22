@@ -314,6 +314,10 @@ Item {
         librarySidebar.glassSurface.stir(ms)
         player.glassSurface.stir(ms)
     }
+    // While covers move under the glass it keeps looking; it closes its eyes when they settle.
+    readonly property bool glassBusy: pageLoader.moving || travel.running || (pageLoader.item !== null && pageLoader.item.stirring === true)
+    Binding { target: librarySidebar.glassSurface; property: "busy"; value: root.glassBusy }
+    Binding { target: player.glassSurface; property: "busy"; value: root.glassBusy }
     readonly property alias player: player
     readonly property alias travel: travel
     readonly property alias glassBackdrop: glassBackdrop
