@@ -13,7 +13,10 @@ layout(std140, binding = 0) uniform buf {
     float gain;
     float bars;
     float glass;
-    vec4 ink;
+    float flow;
+    vec4 colorA;
+    vec4 colorB;
+    vec4 pop;
     vec4 bins0;
     vec4 bins1;
     vec4 bins2;
@@ -55,7 +58,11 @@ float band(int index)
 
 float heightFor(float level)
 {
-    return clamp(level * gain * maxHeight, 3.0, maxHeight);
+    // Drawn as is up to 0.7; above, it bends toward the top (loud passages keep their shape
+    // instead of a flat plateau).
+    float l = level * gain;
+    l = l < 0.7 ? l : 0.7 + 0.3 * (1.0 - exp((0.7 - l) / 0.3));
+    return max(3.0, l * maxHeight);
 }
 
 float gaussian(float distance, float radius)
@@ -64,9 +71,11 @@ float gaussian(float distance, float radius)
     return max(0.0, (exp(-4.5 * t * t) - 0.011109) / 0.988891);
 }
 
-vec4 paint(float alpha)
+// Two colours of the cover melt along the band; what climbs past the calm range takes the third.
+vec3 tint(float x, float climb)
 {
-    return ink * alpha;
+    vec3 blend = mix(colorA.rgb, colorB.rgb, 0.5 + 0.5 * sin(6.2831853 * (x / itemSize.x * 1.5 - flow)));
+    return mix(blend, pop.rgb, smoothstep(0.50, 0.92, climb));
 }
 
 vec3 picture(vec2 at)
@@ -116,7 +125,8 @@ vec4 drawWave(vec2 px)
 
     float halo = 0.35 * gaussian(abs(distance), 10.0);
     float fill = 0.18 * tail * clamp(depth + 0.5, 0.0, 1.0);
-    return paint(1.0 - (1.0 - 0.90 * line) * (1.0 - halo) * (1.0 - fill));
+    float alpha = 1.0 - (1.0 - 0.90 * line) * (1.0 - halo) * (1.0 - fill);
+    return vec4(tint(px.x, (spectrumBase - crest) / maxHeight) * alpha, alpha);
 }
 
 vec2 capsuleOffset(vec2 px, float centerX, float xOrigin, float count)
@@ -140,7 +150,7 @@ vec4 drawBars(vec2 px)
         float d = length(capsuleOffset(reflected, i, origin, count)) - 1.5;
         float fade = max(0.0, 1.0 - below / (itemSize.y - spectrumBase));
         float alpha = clamp(0.5 - d, 0.0, 1.0) * fade * 0.20;
-        return glass > 0.5 ? vec4(alpha) : paint(alpha);
+        return glass > 0.5 ? vec4(alpha) : vec4(tint(px.x, 0.0) * alpha, alpha);
     }
 
     vec2 offset = capsuleOffset(px, i, origin, count);
@@ -157,7 +167,8 @@ vec4 drawBars(vec2 px)
     float left = length(capsuleOffset(px, max(i - 1.0, 0.0), origin, count)) - 1.5;
     float right = length(capsuleOffset(px, min(i + 1.0, count - 1.0), origin, count)) - 1.5;
     float glow = 0.30 * gaussian(max(0.0, min(distance, min(left, right))), 6.0);
-    return paint(0.55 * cover + glow * (1.0 - cover));
+    float alpha = 0.82 * cover + glow * (1.0 - cover);
+    return vec4(tint(px.x, -below / maxHeight) * alpha, alpha);
 }
 
 void main()

@@ -39,11 +39,15 @@ Item {
         property rect sourceRect
 
         readonly property size itemSize: Qt.size(width, height)
-        readonly property real spectrumBase: Theme.vz2.haloRoom + Theme.vz2.bandHeight
-        readonly property real maxHeight: Theme.vz2.bandHeight
+        property real maxHeight: Theme.vz2.bandHeight
+        readonly property real spectrumBase: Theme.vz2.haloRoom + maxHeight
         readonly property real bars: shape === "bars" ? 1 : 0
         readonly property real glass: source ? 1 : 0
-        readonly property color ink: Theme.coverVizColor
+        // The cover's trio: two colours that blend along the band, the third on what stands out.
+        readonly property color colorA: Theme.trio.a
+        readonly property color colorB: Theme.trio.b
+        readonly property color pop: Theme.trio.pop
+        readonly property real flow: Theme.v6.flow
 
         // Rust supplies the already smoothed display-rate spectrum. Bindings only pack it;
         // the shader samples the bands and draws both silhouettes without a UI animation clock.

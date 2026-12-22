@@ -5,7 +5,7 @@ import QtQuick.Controls.impl
 import "../../theme"
 import "../glass"
 
-// Play/pause on a clean round disc (cover.control) with a soft RectangularShadow and, only while
+// Play/pause on a clean round disc in the cover's standout colour (Theme.trio.pop) with a soft RectangularShadow and, only while
 // music plays, a faint halo ring that breathes around it. The user asked for a plain circle or a
 // design of our own instead of the scalloped "flower"; this is the own design: a quiet disc whose
 // only ornament is the breathing ring (ambient, so it stops when paused/minimised/Modo rendimiento).
@@ -75,7 +75,7 @@ T.AbstractButton {
             radius: width / 2
             color: Theme.library.clearPaint
             border.width: Theme.stroke.focus
-            border.color: Theme.cover.control
+            border.color: Theme.trio.pop
             opacity: control.kick * Theme.v6.playRingPeak
             scale: 1 + control.kick * (control.haloMaxScale - 1)
         }
@@ -98,7 +98,7 @@ T.AbstractButton {
                 anchors.fill: parent
                 scale: 1 + control.kick * Theme.v6.playKick
                 radius: width / 2
-                color: control.enabled ? Theme.cover.control : Theme.cover.inkFaint
+                color: control.enabled ? Theme.trio.pop : Theme.cover.inkFaint
                 // G5a-3: Liquid Glass rim (bent backdrop, lit edge), swells under the pointer.
                 GlassLens {
                     id: playLens
@@ -136,7 +136,7 @@ T.AbstractButton {
             property bool shown
             anchors.centerIn: parent
             sourceSize: Qt.size(Theme.icon.play, Theme.icon.play)
-            color: Theme.cover.controlInk
+            color: Theme.trio.ink
             opacity: shown ? 1 : 0
             scale: shown ? 1 : Theme.feel.toolMarkFrom
             visible: opacity > 0

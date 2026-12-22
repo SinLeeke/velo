@@ -178,7 +178,7 @@ Item {
                     width: Theme.v5.lyricAccentWidth
                     height: Math.max(Theme.space.md, parent.height - 2 * Theme.space.md)
                     radius: width / 2
-                    color: Theme.coverVizColor
+                    color: Theme.trio.pop
                     transform: Scale {
                         origin.x: Theme.v5.lyricAccentWidth / 2
                         origin.y: (Math.max(Theme.space.md, line.height - 2 * Theme.space.md)) / 2

@@ -83,6 +83,11 @@ TestCase {
         tryVerify(() => glow.level > 0)
         compare(glow.level, Theme.v6.bass)
         verify(Theme.v6.kick > 0)
+        // Focus only matters with «Pausar en segundo plano» on.
+        Theme.windowFocused = false
+        verify(Theme.v6.live)
+        Theme.windowFocused = true
+        Theme.pauseInBackground = true
         for (const [owner, prop, off] of [[Theme, "windowFocused", false], [Theme, "windowVisible", false],
                                          [Theme, "performanceMode", true], [Theme, "reduceMotion", true],
                                          [Backend.Player, "isPlaying", false], [Backend.Visualizer, "running", false]]) {
@@ -94,6 +99,7 @@ TestCase {
             owner[prop] = !off
             tryVerify(() => glow.level > 0)
         }
+        Theme.pauseInBackground = false
         Backend.Visualizer.bands = [0, 0, 0, 0]
         tryCompare(Theme.v6.clock, "running", false)
         compare(glow.level, 0)

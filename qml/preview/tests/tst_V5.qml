@@ -59,6 +59,7 @@ TestCase {
     }
 
     function init() {
+        test.height = 720
         Theme.reduceMotion = false
         Theme.performanceMode = false
         Theme.pauseInBackground = false
@@ -210,6 +211,8 @@ TestCase {
     }
 
     function test_now_playing_lyrics_and_queue_tabs() {
+        // «Siguiente» and the quality line are extras: they need a tall window (the album comes first).
+        test.height = 1000
         Backend.Player.queue.clear()
         Backend.Player.queue.append({
             trackId: "v5q1", uri: "spotify:track:v5q1", title: "Próxima canción",

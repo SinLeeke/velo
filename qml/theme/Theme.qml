@@ -2,6 +2,7 @@ pragma Singleton
 import QtQuick
 import Velo.Backend as Backend
 import "palettes.js" as Palettes
+import "trio.js" as Trio
 
 // Velo design tokens. Single source of truth for color, type, space, shape, depth and motion.
 // Rules:
@@ -154,6 +155,14 @@ QtObject {
         readonly property color toolActiveInk: theme.tintUi ? inkDeep : theme.dark ? theme.bg : theme.text
     }
 
+    // Three colours for the Now Playing world, from the playing cover: `a` and `b` blend (halo,
+    // aura, spectrum), `pop` stands out (play disc, progress, beats) with `ink` on it. The cover's
+    // own colours first, then the app's accent (theme/trio.js). Without «Teñir la interfaz» they
+    // are the preset's three, made readable on the cover's veil.
+    readonly property var trio: tintUi
+        ? Trio.of({ base: cover.base, glow: cover.glow, colors: cover.colors, veil: cover.veil }, accentFill, dark)
+        : Trio.of({ base: blendA, glow: blendB, colors: [], veil: cover.veil }, accentFill, dark)
+
     // Called from Main.qml when the backend publishes a new palette (strings "#RRGGBB").
     function setCoverPalette(p) {
         cover.base = p.base
@@ -287,7 +296,7 @@ QtObject {
         readonly property int minimumHitTarget: 32    // screen pixels: still 32 at zoom 0.75
         readonly property int playDisc: theme.px(52)
         readonly property int coverMin: theme.px(200)
-        readonly property int coverMax: theme.px(300)
+        readonly property int coverMax: theme.px(460)
         readonly property int sidebar: theme.px(232)
         readonly property int sidebarCollapsed: theme.px(72)
         // G4: the library sidebar can be resized by dragging its right edge (default `sidebar`).
@@ -529,9 +538,9 @@ QtObject {
     readonly property QtObject nowPlaying: QtObject {
         readonly property real leftColumnRatio: 0.46    // left column share of the width with lyrics
         readonly property real lyricsStartRatio: 0.5    // lyrics pill left edge
-        readonly property real coverHeightRatio: 0.34   // cover side vs window height (clamped to coverMin..coverMax)
-        readonly property real ringSlotRatio: 1.15      // circular slot (cookie + visualizer blob) vs square cover
-        readonly property real cookieRatio: 0.69        // cookie diameter vs slot in circular mode
+        readonly property real coverHeightRatio: 0.46   // cover side vs window height (clamped to coverMin..coverMax)
+        readonly property real ringSlotRatio: 1.16      // the slot (art + the room its aura needs) vs the bare cover
+        readonly property real cookieRatio: 0.88        // round art vs its slot
         readonly property real scallopDepthPlay: 0.09   // the 52 px disc needs deeper notches than the cover
         readonly property real waveLength: 22 * theme.zoomFactor           // wavy progress, px
         readonly property real waveAmplitude: 3 * theme.zoomFactor
@@ -581,7 +590,14 @@ QtObject {
         readonly property real blobSaturationLift: 1.15   // the cover's own saturation, a touch richer
         // Square cover with its reactive frame (v0.9.2): the art's side vs the slot (the slot is
         // ringSlotRatio × the cover size, as in circular mode).
-        readonly property real squareArtRatio: 0.78
+        readonly property real squareArtRatio: 0.88
+        // Aura (CoverAura): how far the light goes past the sleeve, a share of the art's side
+        // capped so it dies before the title below.
+        readonly property real auraReach: 0.26
+        readonly property int auraReachMax: theme.px(76)
+        // Extras of the left column (quality line, «Siguiente» pill) show only while the cover
+        // keeps this share of the size it wants: the album comes first.
+        readonly property real extrasCoverShare: 0.88
         // Soft edge of the local scrim behind the text and controls (v0.9.2).
         readonly property real scrimBlur: theme.px(56)
         readonly property int driftScaleMs: 30000
@@ -1344,36 +1360,96 @@ QtObject {
     // even when silence produces no more notifications. It sleeps once the envelope settles.
     readonly property QtObject v6: QtObject {
         id: v6
-        readonly property bool live: theme.windowFocused && theme.effectsAllowed
+        // Same rule as the backend: with «Pausar en segundo plano» off it goes on while another
+        // window has the focus (effectsAllowed already carries that switch).
+        readonly property bool live: theme.effectsAllowed
             && !theme.reduceMotion && !theme.performanceMode && Backend.Player.isPlaying
             && Backend.Visualizer.running
-        property real bass: 0          // 0..1 low-band energy at the heard volume (fast attack, slow release)
-        property real kick: 0          // 0..1 bass above its own running average: the beat
-        property real _avg: 0
-        readonly property real energy: {
+        property real bass: 0          // 0..1 pulse of the music (fast attack, slow release)
+        property real kick: 0          // 0..1 how far a register jumps above its own running average: the beat
+        property real energy: 0        // 0..1 where `bass` is heading
+        property real flow: 0          // turns; grows with the music, drifts the aura's pattern
+        // Age (0..1, 1 = gone) of the last three beats, for the rings that leave the sleeve.
+        property vector4d waves: Qt.vector4d(1, 1, 1, 1)
+
+        // The pulse listens to three registers (30-160 Hz, to 1.5 kHz, above), each measured
+        // against its own recent crest. It used to be the lowest four bands against a fixed 0..1:
+        // deaf in passages without sub-bass, and stuck at 1 (no movement) in loud ones or with
+        // the sensitivity up.
+        readonly property var weights: [1, 0.85, 0.62]
+        readonly property var raw: {
             const b = live ? Backend.Visualizer.bands : null
-            if (!b || b.length < 4) {
-                return 0
+            if (!b || b.length < 4)
+                return [0, 0, 0, 0]
+            const cut = b.length < 48 ? [0, b.length, b.length, b.length] : [0, 12, 30, 48]
+            const out = [0, 0, 0, 0]
+            for (let g = 0; g < 3; ++g) {
+                let sum = 0
+                for (let i = cut[g]; i < cut[g + 1]; ++i) {
+                    sum += b[i]
+                    out[3] = Math.max(out[3], b[i])
+                }
+                out[g] = cut[g + 1] > cut[g] ? sum / (cut[g + 1] - cut[g]) : 0
             }
-            const vol = Math.max(0, Math.min(100, Backend.Player.volume)) / 100
-            const low = (b[0] + b[1] + b[2] + b[3]) / 4
-            return Math.max(0, Math.min(1, low * Math.pow(vol, theme.vizStyle.volumeCurve)))
+            return out
         }
-        onLiveChanged: if (!live) { bass = 0; kick = 0; _avg = 0 }
+        // 0 when muted; a low volume calms the pulse without killing it.
+        readonly property real heard: {
+            const v = Math.max(0, Math.min(100, Backend.Player.volume)) / 100
+            return v <= 0 ? 0 : 0.45 + 0.55 * Math.pow(v, theme.vizStyle.volumeCurve)
+        }
+        property var _crest: [0, 0, 0]
+        property var _mean: [0, 0, 0]
+        property real _top: 0          // recent peak over every band
+        property real _sinceBeat: 1
+        property bool _settled: false
+        onRawChanged: _settled = false
+        onHeardChanged: _settled = false
+        // Gain that brings the recent peak of the spectrum to 1 (aura), and one that only tames
+        // spectra above 1 (the band at the bottom keeps the user's sensitivity up to there).
+        readonly property real spectrumGain: heard / Math.max(0.3, _top)
+        readonly property real bandGain: 1 / Math.max(1, _top)
+
+        onLiveChanged: if (!live) {
+            bass = 0; kick = 0; energy = 0
+            _crest = [0, 0, 0]; _mean = [0, 0, 0]; _top = 0; _sinceBeat = 1
+            waves = Qt.vector4d(1, 1, 1, 1)
+        }
         function approach(value, target, dt, tau) {
             const delta = (value - target) * Math.exp(-dt / tau)
             return Math.abs(delta) < 0.001 ? target : target + delta
         }
         readonly property FrameAnimation clock: FrameAnimation {
-            running: v6.live && (v6.bass !== v6.energy || v6._avg !== v6.energy || v6.kick > 0)
-            onTriggered: {
-                const dt = Math.min(0.1, frameTime)
-                const raw = v6.energy
-                v6.bass = v6.approach(v6.bass, raw, dt, raw > v6.bass ? v6.attackTau : v6.releaseTau)
-                v6._avg = v6.approach(v6._avg, raw, dt, v6.averageTau)
-                const onset = Math.min(1, Math.max(0, raw - v6._avg) * v6.kickGain)
-                v6.kick = Math.max(onset, v6.approach(v6.kick, 0, dt, v6.kickTau))
+            running: v6.live && !v6._settled
+            onTriggered: v6.step(Math.min(0.1, frameTime))
+        }
+        function step(dt) {
+            let target = 0, onset = 0, moving = false
+            for (let g = 0; g < 3; ++g) {
+                const r = raw[g]
+                _crest[g] = approach(_crest[g], r, dt, r > _crest[g] ? crestAttack : crestRelease)
+                // Below crestFloor the register is only noise: it does not count as a crest.
+                const n = Math.min(1, r / Math.max(crestFloor, _crest[g]))
+                target = Math.max(target, weights[g] * Math.pow(n, contrast))
+                const before = _mean[g]
+                _mean[g] = approach(before, n, dt, averageTau)
+                moving = moving || _mean[g] !== n
+                onset = Math.max(onset, weights[g] * Math.min(1, Math.max(0, n - before) * kickGain))
             }
+            _top = approach(_top, raw[3], dt, raw[3] > _top ? crestAttack : crestRelease)
+            energy = target * heard
+            bass = approach(bass, energy, dt, energy > bass ? attackTau : releaseTau)
+            onset *= heard
+            kick = Math.max(onset, approach(kick, 0, dt, kickTau))
+            flow = (flow + dt * (flowRest + flowPush * bass)) % 1000
+            _sinceBeat += dt
+            let w = [waves.x, waves.y, waves.z].map(a => Math.min(1, a + dt / waveLife))
+            if (onset > beatAt && _sinceBeat > beatGap) {
+                _sinceBeat = 0
+                w[w.indexOf(Math.max(w[0], w[1], w[2]))] = 0
+            }
+            waves = Qt.vector4d(w[0], w[1], w[2], 1)
+            _settled = !moving && kick === 0 && bass === energy && w[0] + w[1] + w[2] >= 3
         }
         // Envelope (seconds).
         readonly property real attackTau: 0.035
@@ -1381,6 +1457,15 @@ QtObject {
         readonly property real averageTau: 0.6
         readonly property real kickTau: 0.14
         readonly property real kickGain: 3.2
+        readonly property real crestAttack: 0.05
+        readonly property real crestRelease: 5
+        readonly property real crestFloor: 0.18
+        readonly property real contrast: 1.7       // opens the distance between the bed and the hit
+        readonly property real beatAt: 0.42        // onset that sends a ring out ...
+        readonly property real beatGap: 0.17       // ... at most this often
+        readonly property real waveLife: 0.95
+        readonly property real flowRest: 0.012     // turns per second
+        readonly property real flowPush: 0.075
 
         // Cover halo (motion/BeatGlow): a soft shadow in the cover's own colour that breathes
         // with the bass. Opacity + scale only (one SDF quad, fixed blur).
@@ -1469,7 +1554,6 @@ QtObject {
         readonly property real spectrumCrest: 0.70
         readonly property real spectrumBase: 0.20
         readonly property real sleeveEdge: 0.18
-        readonly property real sleevePulse: 0.32
     }
 
     // G5a
@@ -1603,6 +1687,8 @@ QtObject {
     // VZ2
     readonly property QtObject vz2: QtObject {
         readonly property int bandHeight: 72
+        // Taller windows give the band more room: 72 px up to ~680 px of height, 120 at most.
+        function bandHeightFor(height) { return Math.round(Math.max(bandHeight, Math.min(120, height * 0.106))) }
         readonly property int bottomMargin: 24
         readonly property int haloRoom: 10
         readonly property int reflection: 16

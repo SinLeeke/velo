@@ -38,6 +38,7 @@ Item {
     property url source
     property bool circular: false
     property bool frame: false           // square art with room for the reactive frame (v0.9.2)
+    property bool aura: false            // the light around the sleeve (NowPlaying: visualizer on)
     property alias ringSlot: ring
     property bool tiltEnabled: true      // NowPlaying turns it off while the cover is flying
     property bool playing: Player.isPlaying
@@ -117,6 +118,32 @@ Item {
             id: hover
             onPointChanged: root.aim()
             onHoveredChanged: root.aim()
+        }
+    }
+
+    // The art's own reactive (CoverAura), behind the sleeve and its shadow. It shares the tilt and
+    // the lift, and trails the pointer a little less than the art, so it reads as a layer behind.
+    Loader {
+        id: auraLayer
+        objectName: "npAuraLayer"
+        anchors.centerIn: parent
+        active: root.aura
+        visible: active && root.hasArt && opacity > 0
+        opacity: root.ringReveal
+        scale: root.lift
+        transform: [
+            Matrix4x4 {
+                matrix: root.aimX === 0 && root.aimY === 0 ? Qt.matrix4x4()
+                    : Qt.matrix4x4(Morph.tilt(auraLayer.width / 2, auraLayer.height / 2, -root.aimY * Theme.motion.tiltMax,
+                                              root.aimX * Theme.motion.tiltMax, Theme.motion.tiltPerspective))
+            },
+            Translate { x: root.aimX * Theme.v5.parallaxArt / 2; y: root.aimY * Theme.v5.parallaxArt / 2 }
+        ]
+        sourceComponent: CoverAura {
+            artSize: root.artSize
+            artCorner: root.artCorner
+            shape: Visualizer.shape
+            reach: Math.min(root.artSize * Theme.nowPlaying.auraReach, Theme.nowPlaying.auraReachMax)
         }
     }
 

@@ -75,7 +75,7 @@ Item {
                     anchors.verticalCenter: parent.verticalCenter
                     source: Qt.resolvedUrl("../../icons/graphic_eq.svg")
                     sourceSize: Qt.size(Theme.icon.sm, Theme.icon.sm)
-                    color: Theme.coverVizColor
+                    color: Theme.trio.pop
                 }
             }
         }

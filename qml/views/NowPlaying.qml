@@ -223,7 +223,8 @@ FocusScope {
     readonly property real topIn: enterStep(Theme.motion.npWinTop, Theme.motion.npEase)
 
 
-    readonly property real bandReserve: bandShown ? Theme.viz.bandHeight / 2 : 0
+    readonly property int bandHeight: Theme.vz2.bandHeightFor(height)
+    readonly property real bandReserve: bandShown ? Theme.viz.bandHeight / 2 + bandHeight - Theme.vz2.bandHeight : 0
 
     // R2 (adapt): the left column always fits between the title strip and the band. The cover
     // takes what the controls leave: its preferred size (a share of the height, coverMin..coverMax)
@@ -239,19 +240,22 @@ FocusScope {
                                                + seekBar.implicitHeight + transport.implicitHeight + volumeSlider.implicitHeight
     readonly property real roomyExtras: trackInfo.metaHeight + (nextUpWanted ? Theme.v5.nextUpHeight + Theme.space.md : 0)
     readonly property bool compact: columnRoom < baseControlsHeight + gaps(false) + Theme.size.coverMin * slotRatio
-    // Quality line and «Siguiente» pill only while the cover keeps most of its size (between coverMin and coverFloor).
+    // The cover the window asks for: a share of its height that also fits the column's width.
+    readonly property real coverWanted: Math.min(
+        Math.max(Theme.size.coverMin, Math.min(Theme.size.coverMax, height * Theme.nowPlaying.coverHeightRatio)),
+        (leftWidthFor(queueInset) - 2 * Theme.space.gutter) / slotRatio)
+    // Quality line and «Siguiente» pill only while the cover stays close to that size.
     readonly property bool roomy: !compact && columnRoom >= baseControlsHeight + roomyExtras + gaps(false)
-                                  + (Theme.size.coverMin + Theme.nowPlaying.coverFloor) / 2 * slotRatio
+                                  + coverWanted * Theme.nowPlaying.extrasCoverShare * slotRatio
     readonly property real controlsHeight: baseControlsHeight + (roomy ? roomyExtras : 0)
     function gaps(tight) {
         return (circular || coverReactive ? Theme.space.lg : tight ? Theme.space.md : Theme.space.xxl)
              + (tight ? Theme.space.sm : Theme.space.xl) + 2 * (tight ? Theme.space.sm : Theme.space.lg)
     }
     readonly property real coverSize: {
-        const preferred = Math.max(Theme.size.coverMin, Math.min(Theme.size.coverMax, height * Theme.nowPlaying.coverHeightRatio))
         const fits = (columnRoom - controlsHeight - gaps(compact)) / slotRatio
         // v0.9.2: the floor holds for the whole slot (art + reactive), which now also sits over the band.
-        return Math.floor(Math.max(Theme.nowPlaying.coverFloor / slotRatio, Math.min(preferred, fits)))
+        return Math.floor(Math.max(Theme.nowPlaying.coverFloor / slotRatio, Math.min(coverWanted, fits)))
     }
 
     // The engine analyses the PCM before the volume (V1b); the drawing follows the volume the user
@@ -344,7 +348,7 @@ FocusScope {
         anchors.right: parent.right
         anchors.bottom: parent.bottom
         anchors.bottomMargin: Theme.vz2.bottomMargin - Theme.vz2.reflection
-        height: Theme.vz2.haloRoom + Theme.vz2.bandHeight + Theme.vz2.reflection
+        height: Theme.vz2.haloRoom + root.bandHeight + Theme.vz2.reflection
         visible: root.bandShown && opacity > 0
         opacity: root.enterStep(Theme.motion.npWinBand, Theme.motion.npEase)
 
@@ -353,7 +357,8 @@ FocusScope {
             active: root.bandShown
             sourceComponent: VisualizerBand.Spectrum {
                 bands: Theme.v7.bands
-                gain: root.vizGain
+                gain: root.vizGain * Theme.v6.bandGain
+                maxHeight: root.bandHeight
                 shape: Visualizer.shape
                 // LavaLamp already exposes its low-resolution layer as a texture provider.
                 source: npLava.visible ? npLava : null
@@ -362,7 +367,7 @@ FocusScope {
         }
     }
 
-    // The cover catches a little light at its edge on a beat.
+    // A hairline of light finishes the sleeve against its aura.
     Loader {
         parent: cover.ringSlot
         anchors.fill: parent
@@ -373,7 +378,7 @@ FocusScope {
             color: "transparent"
             border.width: Theme.stroke.hairline
             border.color: Theme.cover.ink
-            opacity: Theme.v7.sleeveEdge + Theme.v7.sleevePulse * cover.beat
+            opacity: Theme.v7.sleeveEdge
             Accessible.ignored: true
         }
     }
@@ -549,6 +554,7 @@ FocusScope {
                 retainEmpty: Player.hasSession
                 circular: root.circular
                 frame: root.coverReactive && !root.circular
+                aura: root.coverReactive
                 tiltEnabled: !root.morphing
                 reactive: !root.morphing && !root.idle
                 ringReveal: root.enterStep(Theme.motion.npWinRing, Theme.motion.npEase)
