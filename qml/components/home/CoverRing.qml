@@ -188,13 +188,15 @@ Item {
         }
         // Only hand the vinyl to the new front cover once it is fully tucked behind the old one.
         if (drawn <= 0.01 && (recordOwner !== frontIndex || recordUri !== frontUri)) own(sleeve ? frontIndex : -1, sleeve ? frontUri : "")
-        const goal = wantRecord ? 1 : 0
+        // Worked out here: `wantRecord` may not have heard yet of what has just changed.
+        const wants = () => sleeve && settled && recordOwner === frontIndex && recordUri === frontUri
+        const goal = wants() ? 1 : 0
         if (!effectsAllowed || Theme.vinyl.tuck <= 0) {
             outgo.stop(); tuck.stop()
             drawn = goal
             if (drawn <= 0.01 && sleeve && (recordOwner !== frontIndex || recordUri !== frontUri)) {
                 own(frontIndex, frontUri)
-                drawn = wantRecord ? 1 : 0
+                drawn = wants() ? 1 : 0
             }
             return
         }
@@ -279,6 +281,9 @@ Item {
     readonly property real makeWay: Theme.vinyl.room[0] + Theme.vinyl.room[1] * drawn + Theme.vinyl.room[2] * deck * Math.min(1, drawn) + Theme.vinyl.room[3] * launch * Math.min(1, drawn)
     readonly property real shift: -(makeWay - Theme.stage.recordRoom) * 0.62
 
+    // With the music stopped its light goes down.
+    property real alight: Backend.Player.isPlaying ? 1 : Theme.vinyl.ember
+    Behavior on alight { enabled: ring.effectsAllowed && Theme.motion.scale > 0; NumberAnimation { duration: Math.max(1, Theme.vinyl.tipOut); easing.type: Easing.InOutQuad } }
     // The room's spotlights lean towards the record that plays.
     readonly property real lampTo: (0.34 * deck * Math.min(1, drawn) + 0.30 * flare) * hero
 
@@ -317,7 +322,6 @@ Item {
     onFrontIndexChanged: { syncRecord(); syncAura() }
     onFrontPieceChanged: { syncRecord(); syncAura() }
     onSettledChanged: syncRecord()
-    onWantRecordChanged: syncRecord()              // `settled` may tell before this one has been worked out again
     onCastChanged: { syncRecord(); syncAura() }
     onCountChanged: syncRecord()
     onDrawnChanged: if (drawn <= 0.01 && !outgo.running && !tuck.running) syncRecord()
@@ -473,7 +477,7 @@ Item {
                         sourceComponent: LikedHeart {
                             awake: piece.away < 0.5
                             moves: ring.effectsAllowed
-                            rise: piece.rise
+                            rise: Math.max(piece.rise, sleeve.lets ? Math.max(ring.tip, ring.flare) : 0)     // it leaps when it arrives
                             shade: art.shade
                             lean: ring.look
                         }
@@ -501,14 +505,15 @@ Item {
                             objectName: "homeQuickPlay"
                             overlayLensEnabled: false
                             size: "lg"
-                            uri: piece.entry ? piece.entry.uri : ""
+                            // Spotify calls «Tus me gusta» by another name while it sounds: with that one it offers to pause.
+                            uri: !piece.entry ? "" : piece.kind === "liked" && ring.sounding && piece.first ? String(Backend.Player.contextUri) : piece.entry.uri
                             name: piece.label
                             shown: piece.away < 0.3
                             // A song is a link, not a context.
                             selfPlays: piece.kind !== "track"
                             onPlayRequested: Backend.Library.openLink(uri)
                             // Its own press already started it, or stopped it: the record answers.
-                            onClicked: if (!Vinyl.sounds(piece.entry, wasContext, wasTrack)) ring.throwOut(uri)
+                            onClicked: if (!Vinyl.sounds(piece.entry, wasContext, wasTrack)) ring.throwOut(piece.entry.uri)
                             property string wasContext: ""
                             property string wasTrack: ""
                             onPressed: { wasContext = String(Backend.Player.contextUri); wasTrack = String(Backend.Player.trackUri) }
@@ -532,7 +537,7 @@ Item {
         width: ring.hero * Theme.vinyl.disc
         height: width
         x: (ring.hero - width) / 2 + ring.reach * ring.hero
-        y: (ring.hero - height) / 2 - (ring.ownerPiece ? ring.ownerPiece.art.lift : 0)
+        y: (ring.hero - height) / 2 - (ring.ownerPiece ? ring.ownerPiece.art.lift : 0) - Theme.vinyl.hop * 0.7 * ring.launch * ring.hero
         visible: ring.ownerPiece !== null && ring.ownerPiece.visible && ring.drawn > 0.01 && ring.entrance > 0.5
         cover: ring.ownerEntry && ring.ownerEntry.kind !== "liked" ? ring.ownerEntry.imageUrl || "" : ""
         heart: !!ring.ownerEntry && ring.ownerEntry.kind === "liked"
@@ -544,7 +549,8 @@ Item {
         spin: ring.spin
         speed: ring.speed
         pulse: Theme.v6.bass
-        halo: Math.min(1.5, 0.95 * ring.deck + 0.8 * ring.flare)
+        halo: Math.min(1.5, 0.95 * ring.deck * ring.alight + 0.8 * ring.flare)
+        scale: 1 + Theme.vinyl.hop * ring.launch
         mirror: 0.40
         floorAt: ring.hero - y
         turnLight: 0.35 * ring.look + 1.5 * (1 - Math.min(1, ring.drawn)) - 1.1 * ring.launch

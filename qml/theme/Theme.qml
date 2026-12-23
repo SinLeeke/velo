@@ -1283,7 +1283,7 @@ QtObject {
         readonly property real disc: 0.95                        // its diameter
         readonly property real show: 0.44                        // out of its sleeve when its cover is in front
         readonly property real play: 0.27                        // and this much more while that list sounds
-        readonly property real launch: 0.42                      // and this much more on pressing play: it leaves the sleeve
+        readonly property real launch: 0.29                      // and this much more on pressing play: it leaves the sleeve
         readonly property real margin: 0.17                      // round the disc: the light it gives off
         readonly property real foot: 0.42                        // under it: its reflection
         readonly property real peek: 0.27                        // what a cover at the sides lets out when pointed at
@@ -1308,7 +1308,9 @@ QtObject {
         readonly property int spinUp: 1300 * theme.motion.scale
         readonly property int spinDown: 2600 * theme.motion.scale
         readonly property int launchOut: 430 * theme.motion.scale
-        readonly property int launchHold: 150 * theme.motion.scale
+        readonly property int launchHold: 40 * theme.motion.scale
+        readonly property real hop: 0.055                        // it comes nearer and up as it leaves
+        readonly property real ember: 0.30                       // of its light, with the music stopped
         readonly property int launchBack: 720 * theme.motion.scale
         readonly property int launchWait: 6000                   // ms it waits for the music
         // The arm: its pivot from the centre of the record that plays, its length, the grooves it reads.
@@ -1327,8 +1329,8 @@ QtObject {
         readonly property real card: 0.017                       // thickness of a sleeve
         readonly property real pace: 5.5                         // covers per second that count as full speed
         // Entrance: they come round to their places out of the dark.
-        readonly property int enter: 1050 * theme.motion.scale
-        readonly property int enterStep: 70 * theme.motion.scale
+        readonly property int enter: 900 * theme.motion.scale
+        readonly property int enterStep: 55 * theme.motion.scale
         readonly property real enterSwirl: 2.4
         readonly property real enterRise: 0.42
         readonly property int wings: 1150 * theme.motion.scale
