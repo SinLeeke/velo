@@ -103,6 +103,7 @@ T.AbstractButton {
             font.pixelSize: Theme.type.caption
             font.weight: Theme.type.semibold
             color: charm.on ? Theme.accent : charm.hovered ? Theme.text : Theme.textSecondary
+            opacity: charm.come * charm.come * charm.come
             Accessible.ignored: true
         }
     }

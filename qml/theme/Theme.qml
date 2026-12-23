@@ -1294,7 +1294,7 @@ QtObject {
         // A record has weight: it goes past its place and comes back.
         readonly property var weight: ({ spring: 2.1, damping: 0.19, epsilon: 0.0025 })
         readonly property var settle: ({ spring: 1.5, damping: 0.26, epsilon: 0.0025 })
-        readonly property int lead: 70 * theme.motion.scale      // the sleeve leans first
+        readonly property int lead: 40 * theme.motion.scale      // the sleeve leans first
         readonly property int tuck: 210 * theme.motion.scale     // back in, before the next one comes out
         readonly property int tipIn: 190 * theme.motion.scale
         readonly property int tipOut: 760 * theme.motion.scale
@@ -1320,18 +1320,18 @@ QtObject {
         readonly property int armIn: 620 * theme.motion.scale
         readonly property int armDrop: 260 * theme.motion.scale
         readonly property int armUp: 240 * theme.motion.scale
-        readonly property int armOut: 170 * theme.motion.scale
+        readonly property int armOut: 130 * theme.motion.scale
         // The ring turning: covers have weight and thickness.
         readonly property real lean: 5.5                         // degrees at full speed
         readonly property real leanTurn: 16
         readonly property real card: 0.017                       // thickness of a sleeve
         readonly property real pace: 5.5                         // covers per second that count as full speed
         // Entrance: they come round to their places out of the dark.
-        readonly property int enter: 1250 * theme.motion.scale
+        readonly property int enter: 1050 * theme.motion.scale
         readonly property int enterStep: 70 * theme.motion.scale
-        readonly property real enterSwirl: 1.7
+        readonly property real enterSwirl: 2.4
         readonly property real enterRise: 0.42
-        readonly property int wings: 1300 * theme.motion.scale
+        readonly property int wings: 1150 * theme.motion.scale
         readonly property real wingStep: 0.09                    // of that, from one thing to the next
         readonly property real wingSpan: 0.52
         // The artist's liquid.

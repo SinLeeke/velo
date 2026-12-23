@@ -122,7 +122,11 @@ Item {
         troupe = which
         ring.swap(gather)
     }
-    function enter() { ring.enter(); wings.start() }
+    function enter() {
+        ring.enter()
+        if (!effectsAllowed || Theme.vinyl.wings <= 0) wingsIn = 1
+        else wings.restart()
+    }
     function turn(by) { ring.touched = true; ring.turn(by) }
 
     // ---- where things stand
@@ -445,7 +449,7 @@ Item {
         Shout {
             objectName: "stageTitle"
             entry: titleBox.shown
-            y: height * (1 - titleBox.swap)
+            y: height * (1 - titleBox.swap * set.arrives(1))
             Accessible.role: Accessible.Heading
             Accessible.name: text
         }
@@ -459,7 +463,7 @@ Item {
         y: titleBox.y + titleBox.height + Theme.px(2)
         horizontalAlignment: Text.AlignHCenter
         text: !entry ? "" : entry.by !== "" ? qsTr("%1 · %2").arg(entry.type).arg(entry.by) : entry.type
-        opacity: titleBox.swap
+        opacity: titleBox.swap * Math.min(1, set.arrives(3))
         color: Theme.textSecondary
         font.weight: Theme.type.medium
     }

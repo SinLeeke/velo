@@ -153,8 +153,8 @@ Item {
     // ---- the record of the one in front: parented inside its sleeve (z: -1) so it always stays
     // behind its own cover and never detaches or passes over another piece during fast turns.
     readonly property bool sleeved: !!frontPiece && frontPiece.kind !== "artist"
-    readonly property bool settled: !drag.active && entrance === 1 && stay === 1
-        && !entry.running && !leave.running && Math.abs(position - front) < 0.12
+    readonly property bool settled: !drag.active && entrance >= 0.96 && stay === 1
+        && !leave.running && Math.abs(position - front) < 0.26
     property int recordOwner: -1
     property string recordUri: ""
     readonly property Item ownerPiece: recordOwner >= 0 && recordOwner < count && recordOwner < pieces.count
@@ -317,6 +317,7 @@ Item {
     onFrontIndexChanged: { syncRecord(); syncAura() }
     onFrontPieceChanged: { syncRecord(); syncAura() }
     onSettledChanged: syncRecord()
+    onWantRecordChanged: syncRecord()              // `settled` may tell before this one has been worked out again
     onCastChanged: { syncRecord(); syncAura() }
     onCountChanged: syncRecord()
     onDrawnChanged: if (drawn <= 0.01 && !outgo.running && !tuck.running) syncRecord()
@@ -368,8 +369,10 @@ Item {
             Behavior on rise { enabled: ring.effectsAllowed; SpringAnimation { spring: Theme.button.spring; damping: Theme.button.damping; epsilon: 0.004 } }
 
             visible: present && fade > 0.01
-            readonly property real fade: come * Math.max(0, Math.min(1, (ring.planes + 0.75 - away) * 1.6))
-            opacity: fade * ring.stay
+            // Things, not ghosts: they are solid at once and the light finds them as they come.
+            readonly property real lit: come * come * ring.stay
+            readonly property real fade: Math.min(1, come * 5) * Math.max(0, Math.min(1, (ring.planes + 0.75 - away) * 1.6))
+            opacity: fade * Math.min(1, ring.stay * 2)
             enabled: fade > 0.5
             z: 100 - away * 10
             width: ring.hero
@@ -447,7 +450,7 @@ Item {
                         decode: piece.pieceDecode
                         lift: Theme.px(12) * piece.rise * (piece.first ? 0.4 : 1)
                         y: -lift
-                        shade: ring.at(ring.places.shade, piece.away) * (1 - 0.8 * piece.rise)
+                        shade: 1 - (1 - ring.at(ring.places.shade, piece.away) * (1 - 0.8 * piece.rise)) * piece.lit
                         // Only what stands on the polished floor is mirrored in it.
                         mirror: 0.34 * Math.max(0, 1 - ring.at(ring.places.base, piece.away) * 5)
                         gloss: piece.rise
@@ -456,7 +459,7 @@ Item {
                                        (under.point.position.y / Math.max(1, piece.height) - 1) / piece.near + 1)
                             : Qt.point(0.5, 0.2)
                         // «Tus me gusta» brings its own light, wherever it stands.
-                        glow: piece.away < 0.5 ? 0.5 + 0.5 * Theme.v6.bass : heart ? 0.45 : 0
+                        glow: piece.lit * (piece.away < 0.5 ? 0.5 + 0.5 * Theme.v6.bass : heart ? 0.45 : 0)
                         // A sleeve has a side, seen when it is turned; a portrait does not.
                         edge: portrait ? 0 : -Math.max(-1, Math.min(1, (body.turned + sleeve.turned) / 26)) * Theme.vinyl.card * width
                         sweep: 1.6 - 2.0 * piece.away
@@ -555,7 +558,8 @@ Item {
         parent: record.parent
         z: -0.5
         unit: ring.hero
-        x: ring.hero * (0.5 + Theme.vinyl.show + Theme.vinyl.play)
+        // It stands on the same deck as the record: it goes with it, never alone in the air.
+        x: ring.hero * (0.5 + ring.reach - Math.min(1, ring.drawn) * Theme.vinyl.launch * ring.launch)
         y: ring.hero / 2
         visible: record.visible
         moves: ring.effectsAllowed
