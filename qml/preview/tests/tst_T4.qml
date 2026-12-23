@@ -79,6 +79,16 @@ TestCase {
         mouseClick(bar, p.x, p.y)
         compare(Settings.playerBarVisualizer, "bars")
     }
+    function test_bar_light_follows_the_visualizer_switch() {
+        const bar = make(barComponent)
+        const light = findChild(bar, "playerBarViz")
+        Settings.playerBarVisualizer = "wave"
+        verify(light.shown)
+        Visualizer.enabled = false          // «Mostrar el visualizador» off: not even the still
+        tryVerify(() => !light.shown)
+        Visualizer.enabled = true
+        verify(light.shown)
+    }
     function test_bar_button_and_near_miss_do_not_cycle() {
         const bar = make(barComponent)
         Player.canControl = false          // disabled buttons let the press through

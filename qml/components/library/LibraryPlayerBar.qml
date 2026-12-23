@@ -56,7 +56,7 @@ Rectangle {
         z: Theme.glass.enabled ? 1 : 0
         anchors.fill: parent
         mode: bar.vizMode
-        active: bar.visible && bar.vizAllowed
+        active: bar.visible && bar.vizAllowed && Backend.Visualizer.enabled
         radius: Theme.glass.enabled ? barGlass.radius : 0
         readonly property point rail: { void [parent.width, parent.height, seek.x, seek.y, seek.width, transport.x]; return seek.mapToItem(parent, seek.leftPadding, seek.height / 2) }
         railX: rail.x
