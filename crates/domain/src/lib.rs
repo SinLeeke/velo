@@ -610,6 +610,10 @@ pub struct AppearanceSettings {
     /// Tema Glass: superficies translúcidas con desenfoque sobre el fondo (se apaga en Modo rendimiento).
     pub glass_enabled: bool,
     pub language: String, // "system" | "es" | "en"
+    /// Hasta la 1.0.1 «English» no cambiaba nada a la vista y quedaba guardado sin querer, con el
+    /// DJ hablando en inglés. Los ajustes de entonces (sin esta marca) vuelven una vez a español.
+    #[serde(default)]
+    pub language_reviewed: bool,
     pub reduce_motion: bool,
     /// Modo rendimiento: sin animaciones, sin fundido de fondo, sin visualizador ni drift, y
     /// efectos en pausa cuando la ventana pierde el foco.
@@ -628,6 +632,7 @@ impl Default for AppearanceSettings {
             theme: "system".into(),
             glass_enabled: false,
             language: "system".into(),
+            language_reviewed: true,
             reduce_motion: false,
             performance_mode: false,
             pause_in_background: false,
@@ -723,8 +728,6 @@ pub struct PlaybackSettings {
     pub mix_auto: bool,
     /// Voz del DJ: `"auto"` (la que manda Spotify) o una de [`DJ_VOICES`].
     pub dj_voice: String,
-    /// Idioma del DJ: vacío = automático (sigue la app o el sistema), o etiqueta BCP-47.
-    pub dj_language: String,
     pub mascot_enabled: bool,
     pub color_theme: String,
 }
@@ -764,7 +767,6 @@ impl Default for PlaybackSettings {
             mix_seconds: MixConfig::DEFAULT_SECONDS,
             mix_auto: false,
             dj_voice: "auto".into(),
-            dj_language: String::new(),
             mascot_enabled: false,
             color_theme: "velo".into(),
         }
@@ -1140,7 +1142,11 @@ impl Settings {
         {
             self.playback.dj_voice = "auto".into();
         }
-        self.playback.dj_language = normalize_dj_language(&self.playback.dj_language);
+        if !std::mem::replace(&mut self.appearance.language_reviewed, true)
+            && self.appearance.language == "en"
+        {
+            self.appearance.language = "es".into();
+        }
         if !is_slug(&self.playback.color_theme) {
             self.playback.color_theme = "velo".into();
         }
@@ -1186,28 +1192,6 @@ fn finite_db(db: f32) -> f32 {
     }
 }
 
-/// Normaliza `dj_language`: vacío = automático; acepta etiquetas BCP-47 válidas.
-fn normalize_dj_language(raw: &str) -> String {
-    let trimmed = raw.trim().replace('_', "-");
-    if trimmed.is_empty()
-        || trimmed.len() > 32
-        || trimmed.eq_ignore_ascii_case("auto")
-        || trimmed.eq_ignore_ascii_case("system")
-    {
-        return String::new();
-    }
-    let mut parts = trimmed.split('-');
-    let Some(language) = parts.next() else {
-        return String::new();
-    };
-    let valid = (2..=3).contains(&language.len())
-        && language.bytes().all(|b| b.is_ascii_alphabetic())
-        && parts.all(|part| {
-            (1..=8).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_alphanumeric())
-        });
-    if valid { trimmed } else { String::new() }
-}
-
 /// Shared route generation. HTTP clients replace their connection pool on change.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ProxyRoute {
@@ -1249,12 +1233,6 @@ mod tests {
             names.dedup();
             assert_eq!(names.len(), DJ_VOICES.len(), "{language}");
         }
-        assert_eq!(normalize_dj_language(""), "");
-        assert_eq!(normalize_dj_language("auto"), "");
-        assert_eq!(normalize_dj_language("system"), "");
-        assert_eq!(normalize_dj_language("es_CL"), "es-CL");
-        assert_eq!(normalize_dj_language("en-US"), "en-US");
-        assert_eq!(normalize_dj_language("bad/tag"), "");
     }
 
     #[test]

@@ -34,6 +34,9 @@ impl HistoryReader for EmptyHistory {
     }
 }
 
+/// Algo más que lo que `velo-services` recuerda una descarga fallida (5 minutos).
+const IMAGE_RETRY: std::time::Duration = std::time::Duration::from_secs(5 * 60 + 10);
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SidebarView {
     pub rows: Vec<Value>,
@@ -387,7 +390,7 @@ impl SidebarCtl {
         let ticket = inner.generation;
         let this = self.clone();
         self.env.rt.spawn(async move {
-            let Ok(_permit) = this.permits.clone().acquire_owned().await else {
+            let Ok(permit) = this.permits.clone().acquire_owned().await else {
                 return;
             };
             if this
@@ -404,6 +407,7 @@ impl SidebarCtl {
             } else {
                 this.mosaic(&uri).await
             };
+            drop(permit);
             let mut inner = this.inner.lock().unwrap_or_else(|e| e.into_inner());
             if inner.generation != ticket {
                 return;
@@ -414,6 +418,16 @@ impl SidebarCtl {
                     row["imageUrl"] = json!(file_url(&path));
                 }
                 this.publish(&mut inner);
+                return;
+            }
+            // Un fallo de red o el límite de Spotify no deja la fila gris hasta reiniciar: se vuelve
+            // a pedir cuando la caché de portadas olvida ese fallo.
+            drop(inner);
+            tokio::time::sleep(IMAGE_RETRY).await;
+            let mut inner = this.inner.lock().unwrap_or_else(|e| e.into_inner());
+            if inner.generation == ticket {
+                inner.requested.remove(&uri);
+                this.request_in(&mut inner, uri);
             }
         });
     }

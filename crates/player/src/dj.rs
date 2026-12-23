@@ -114,57 +114,11 @@ pub fn same_language(a: &str, b: &str) -> bool {
     }
 }
 
-fn canonical_locale(raw: &str, system: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty()
-        || trimmed.eq_ignore_ascii_case("auto")
-        || trimmed.eq_ignore_ascii_case("system")
-    {
-        return None;
-    }
-    let tag = locale_tag(trimmed)?;
-    if tag.contains('-') {
-        return Some(tag);
-    }
-    if same_language(&tag, system) && system.contains('-') {
-        return Some(system.to_owned());
-    }
-    if is_spanish(&tag) {
-        Some("es-MX".into())
-    } else if is_english(&tag) {
-        Some("en-US".into())
-    } else {
-        Some(tag)
-    }
-}
-
-/// Idioma efectivo del DJ: prioridad `dj_language` (vacío = automático), luego el idioma de la
-/// app (`appearance.language`) y por último la configuración regional del sistema.
-pub fn resolve_language(dj_language: &str, app_language: &str, system_locale: &str) -> String {
-    let system = locale_tag(system_locale.trim()).unwrap_or_else(|| "es-MX".into());
-    let system = if system.contains('-') {
-        system
-    } else if is_spanish(&system) {
-        "es-MX".into()
-    } else if is_english(&system) {
-        "en-US".into()
-    } else {
-        system
-    };
-    canonical_locale(dj_language, &system)
-        .or_else(|| canonical_locale(app_language, &system))
-        .unwrap_or(system)
-}
-
-/// Idioma en que hablará el DJ: el ajuste `dj_language` si está definido; si está vacío, el
-/// del sistema.
-pub fn expected_language(dj_language: &str) -> String {
-    resolve_language(dj_language, "", &preferred_locale())
-}
-
-/// Idioma en que hablará el DJ teniendo en cuenta también el idioma de la app.
-pub fn expected_language_for(dj_language: &str, app_language: &str) -> String {
-    resolve_language(dj_language, app_language, &preferred_locale())
+/// Idioma del DJ según el idioma de la app (`appearance.language`): inglés solo si la app está en
+/// inglés. «Sistema» cuenta como español porque la interfaz se ve en español en cualquier equipo.
+/// Las regiones son las que el TTS de Spotify tiene comprobadas.
+pub fn resolve_language(app_language: &str) -> String {
+    if is_english(app_language) { "en-US" } else { "es-MX" }.into()
 }
 
 /// Idioma declarado en la apertura de una narración SSML.
@@ -712,17 +666,13 @@ pub fn set_voice_override(voice: Option<u64>) {
     CHOSEN_VOICE.send_if_modified(|current| std::mem::replace(current, voice) != voice);
 }
 
-/// Fija el idioma efectivo del DJ desde los ajustes (`dj_language` vacío = automático) y devuelve
-/// la etiqueta BCP-47 resuelta.
-pub fn set_language_override(dj_language: &str, app_language: &str) -> String {
-    let resolved = resolve_language(dj_language, app_language, &preferred_locale());
+/// El DJ sigue el idioma de la app; devuelve la etiqueta BCP-47 resuelta.
+pub fn set_app_language(app_language: &str) -> String {
+    let resolved = resolve_language(app_language);
     CHOSEN_LANGUAGE.send_if_modified(|current| {
-        if *current == resolved {
-            false
-        } else {
-            *current = resolved.clone();
-            true
-        }
+        let changed = *current != resolved;
+        current.clone_from(&resolved);
+        changed
     });
     resolved
 }
@@ -731,7 +681,7 @@ pub fn set_language_override(dj_language: &str, app_language: &str) -> String {
 pub fn active_language() -> String {
     let chosen = CHOSEN_LANGUAGE.borrow();
     if chosen.is_empty() {
-        resolve_language("", "", &preferred_locale())
+        resolve_language("")
     } else {
         chosen.clone()
     }
@@ -947,7 +897,7 @@ pub async fn fetch_phrase_voice_in(
     let resolved = if language.trim().is_empty() {
         active_language()
     } else {
-        resolve_language(language, "", &active_language())
+        resolve_language(language)
     };
     synthesize(session, &text, &resolved).await
 }
@@ -3004,28 +2954,13 @@ mod tests {
     }
 
     #[test]
-    fn dj_language_resolution_prefers_setting_then_app_then_system() {
-        // Ajuste manual `dj_language` gana sobre app y sistema.
-        assert_eq!(resolve_language("es", "en", "en-US"), "es-MX");
-        assert_eq!(resolve_language("es", "en", "es-CL"), "es-CL");
-        assert_eq!(resolve_language("es-AR", "en", "en-US"), "es-AR");
-        assert_eq!(resolve_language("en", "es", "es-CL"), "en-US");
-        assert_eq!(resolve_language("en-GB", "es", "es-CL"), "en-GB");
-        // Vacío (automático): app en español o en inglés gana sobre el sistema.
-        assert_eq!(resolve_language("", "es", "en-US"), "es-MX");
-        assert_eq!(resolve_language("", "es", "es-CL"), "es-CL");
-        assert_eq!(resolve_language("", "en", "es-CL"), "en-US");
-        assert_eq!(resolve_language("", "en", "en-GB"), "en-GB");
-        // App en «Sistema»: cuenta el idioma real del sistema (español o inglés).
-        assert_eq!(resolve_language("", "system", "es-CL"), "es-CL");
-        assert_eq!(resolve_language("", "system", "es"), "es-MX");
-        assert_eq!(resolve_language("", "system", "en-US"), "en-US");
-        assert_eq!(resolve_language("", "system", "en"), "en-US");
-        // Valores equivalentes a automático o inválidos siguen el idioma de la app.
-        assert_eq!(resolve_language("auto", "es", "en-US"), "es-MX");
-        assert_eq!(resolve_language("auto", "en", "es-CL"), "en-US");
-        assert_eq!(resolve_language("invalido/tag", "es", "en-US"), "es-MX");
-        assert_eq!(resolve_language("invalido/tag", "en", "es-CL"), "en-US");
+    fn the_dj_speaks_the_language_of_the_app() {
+        for app in ["es", "es-CL", "system", "", "invalido/tag"] {
+            assert_eq!(resolve_language(app), "es-MX", "{app}");
+        }
+        for app in ["en", "en-US", "en-GB"] {
+            assert_eq!(resolve_language(app), "en-US", "{app}");
+        }
     }
 
     fn english_narration_meta(kind: &str, line: &str) -> Value {

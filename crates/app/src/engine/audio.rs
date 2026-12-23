@@ -817,10 +817,7 @@ impl AudioCtl {
     /// reconexiones (sin depender de que QML haya instanciado `Settings`).
     fn sync_dj_preferences(&self, settings: &velo_domain::Settings) {
         velo_player::dj::set_voice_override(settings.playback.dj_voice.parse().ok());
-        let language = velo_player::dj::set_language_override(
-            &settings.playback.dj_language,
-            &settings.appearance.language,
-        );
+        let language = velo_player::dj::set_app_language(&settings.appearance.language);
         *self.dj_language.lock().unwrap_or_else(|e| e.into_inner()) = language;
     }
 
@@ -937,16 +934,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn spotify_narration_never_overwrites_dj_language_and_settings_sync_both_languages() {
+    async fn spotify_narration_never_changes_the_dj_language() {
         let dir = tempfile::tempdir().unwrap();
         let prefs = super::super::prefs::Prefs::for_test(
             tokio::runtime::Handle::current(),
             dir.path().to_path_buf(),
         );
-        prefs.update_settings(|s| {
-            s.appearance.language = "es".into();
-            s.playback.dj_language.clear();
-        });
+        prefs.update_settings(|s| s.appearance.language = "es".into());
         let audio = AudioCtl::new(
             tokio::runtime::Handle::current(),
             broadcast::channel(1).0,
@@ -954,11 +948,10 @@ mod tests {
         );
         audio.bind_settings(prefs.clone());
         assert!(velo_player::dj::is_spanish(&audio.synced_dj_language()));
-        // Una narración en inglés reportada por el motor jamás pisa `dj_language` (vacío = auto).
+        // La narración que reporta el motor nunca cambia el idioma elegido.
         let mut english = EngineState::default();
         english.dj.language = Some("en-US".into());
         assert!(audio.publish_forwarded(0, english.clone(), (0, 0, 0)));
-        assert_eq!(prefs.settings().playback.dj_language, "");
         assert!(velo_player::dj::is_spanish(&audio.synced_dj_language()));
 
         // Al cambiar la app a inglés, el idioma del DJ cambia a inglés y una narración en español
@@ -969,16 +962,7 @@ mod tests {
         let mut spanish = EngineState::default();
         spanish.dj.language = Some("es-MX".into());
         assert!(audio.publish_forwarded(0, spanish, (0, 0, 0)));
-        assert_eq!(prefs.settings().playback.dj_language, "");
         assert!(!velo_player::dj::is_spanish(&audio.synced_dj_language()));
-
-        // Con ajuste manual `dj_language`, este gana sobre el idioma de la app.
-        prefs.update_settings(|s| s.playback.dj_language = "es-CL".into());
-        audio.publish_hot_settings(&prefs.settings());
-        assert_eq!(audio.synced_dj_language(), "es-CL");
-        assert!(audio.publish_forwarded(0, english, (0, 0, 0)));
-        assert_eq!(prefs.settings().playback.dj_language, "es-CL");
-        assert_eq!(audio.synced_dj_language(), "es-CL");
     }
 
     #[tokio::test]

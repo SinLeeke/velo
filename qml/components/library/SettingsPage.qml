@@ -1271,6 +1271,7 @@ FocusScope {
                         heading: qsTr("Ventana y biblioteca")
                         SettingRow {
                             label: qsTr("Idioma")
+                            hint: qsTr("El DJ habla en este idioma. Los textos de Velo están solo en español por ahora.")
                             keywords: qsTr("language")
                             VSegmented {
                                 name: qsTr("Idioma")

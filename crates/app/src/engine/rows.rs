@@ -204,10 +204,16 @@ pub fn release_year(date: &str) -> u32 {
     date.get(..4).and_then(|y| y.parse().ok()).unwrap_or(0)
 }
 
+/// URL de la imagen que se achica para una fila (la menor que llega a `THUMB_PX`): bajar la de
+/// 640 px para cada fila llenaba la caché y expulsaba las portadas que se estaban viendo.
+pub fn image_of(images: &[ImageRef]) -> Option<String> {
+    pick_image(images, THUMB_PX).map(|i| i.url.clone())
+}
+
 /// URL de mayor resolución disponible para una portada (640 px o más cuando Spotify la ofrece).
 /// Cuando faltan las dimensiones en metadatos, infiere el tamaño desde la URL de Spotify y
 /// conserva el orden original (mayor primero) en caso de empate.
-pub fn image_of(images: &[ImageRef]) -> Option<String> {
+pub fn largest_image(images: &[ImageRef]) -> Option<String> {
     images
         .iter()
         .enumerate()
@@ -407,7 +413,7 @@ mod tests {
     }
 
     #[test]
-    fn image_of_picks_highest_resolution_and_escapes_local_urls() {
+    fn largest_image_picks_highest_resolution_and_escapes_local_urls() {
         let images: Vec<_> = [640, 64, 300]
             .into_iter()
             .map(|width| ImageRef {
@@ -416,7 +422,7 @@ mod tests {
                 height: Some(width),
             })
             .collect();
-        assert_eq!(image_of(&images).as_deref(), Some("640"));
+        assert_eq!(largest_image(&images).as_deref(), Some("640"));
         let larger = [
             ImageRef {
                 url: "640".into(),
@@ -429,8 +435,8 @@ mod tests {
                 height: Some(1200),
             },
         ];
-        assert_eq!(image_of(&larger).as_deref(), Some("1200"));
-        assert_eq!(image_of(&[]), None);
+        assert_eq!(largest_image(&larger).as_deref(), Some("1200"));
+        assert_eq!(largest_image(&[]), None);
         let p = std::env::temp_dir().join("cover #1.png");
         let u = file_url(&p);
         assert!(u.contains("cover%20%231.png"));
@@ -458,7 +464,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            image_of(&mosaic_no_dims).as_deref(),
+            largest_image(&mosaic_no_dims).as_deref(),
             Some(format!("https://mosaic.scdn.co/640/ab67616d00001e02{hash}").as_str())
         );
 
@@ -475,7 +481,7 @@ mod tests {
             },
         ];
         assert_eq!(
-            image_of(&artist_no_dims).as_deref(),
+            largest_image(&artist_no_dims).as_deref(),
             Some(format!("https://i.scdn.co/image/ab6761610000e5eb{hash}").as_str())
         );
 

@@ -263,6 +263,15 @@ impl CoverArtService for CoverArtCache {
         let lock = self.lock(&format!("thumb/{max_px}/{key}")).await;
         let _guard = lock.lock().await;
         if tokio::fs::try_exists(&path).await.map_err(error)? {
+            // La limpieza borra lo más antiguo: lo que se está usando se marca como reciente.
+            let used = path.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                std::fs::File::options()
+                    .write(true)
+                    .open(used)?
+                    .set_modified(SystemTime::now())
+            })
+            .await;
             return Ok(path);
         }
         let cover = self.process_with_blur(url, false).await?.cover;

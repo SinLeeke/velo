@@ -24,7 +24,7 @@ use velo_domain::{
 
 use super::images::{Generation, Thumbnailer};
 use super::player::PlayerCtl;
-use super::rows::{THUMB_PX, album_row, artist_row, image_of, now_ms, playlist_row, track_row_at};
+use super::rows::{THUMB_PX, album_row, artist_row, image_of, largest_image, now_ms, playlist_row, track_row_at};
 use super::tracklist::{Entry, SortKey, TrackStore, ViewSpec};
 use super::{Bus, Env};
 use crate::bridge::source::{PlayRoute, activate_device, retry_device_action};
@@ -36,7 +36,7 @@ use velo_player::playlist::PlaylistItem;
 /// Page sizes: the Web API allows 50 for lists; search is capped at 10 in Development Mode.
 const PAGE: u32 = 50;
 /// Edge of the header image of the open list.
-const HEADER_PX: u32 = 320;
+const HEADER_PX: u32 = 480;
 /// Largest `uris` batch sent to start playback of a plain track list.
 const MAX_PLAY_URIS: usize = 100;
 /// F4: a search or sort loads at most this many rows first (same bound as the queue, Q1).
@@ -891,7 +891,7 @@ impl LibraryCtl {
         };
         meta.show_spec(&spec);
         self.meta.send_replace(meta);
-        if let Some(url) = image.and_then(image_of) {
+        if let Some(url) = image.and_then(largest_image) {
             let this = self.clone();
             self.env.rt.spawn(async move {
                 if let Some(file) = this.thumbs.one(&url, HEADER_PX).await {
@@ -2497,7 +2497,7 @@ impl LibraryCtl {
                     });
                     drop(commit);
                     this.load_page();
-                    if let Some(url) = image_of(&entry.images) {
+                    if let Some(url) = largest_image(&entry.images) {
                         if let Some(file) = this.thumbs.one(&url, HEADER_PX).await {
                             if let Some(_commit) = this.commit_navigation(gen_id) {
                                 this.set_meta(|m| m.image_url = file);

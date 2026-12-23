@@ -11,9 +11,12 @@ use velo_player::LoadTarget;
 
 use super::{
     Env,
-    images::{Generation, cover_file},
-    rows::{file_url, image_of},
+    images::{Generation, sharp_cover},
+    rows::{file_url, largest_image},
 };
+
+/// La carátula del centro mide hasta unos 430 px con la ventana maximizada.
+const COVER_PX: u32 = 560;
 
 pub const HOME_ROLES: [&str; 4] = [
     "playlistId,name,description,imageUrl,owner",
@@ -189,7 +192,7 @@ fn quick_access(
         rows.push(
             json!({"kind":"playlist","objectId":p.id,"name":p.name,"imageUrl":"","uri":p.uri}),
         );
-        images.push(image_of(&p.images));
+        images.push(largest_image(&p.images));
     }
     for t in recent {
         if rows.len() == 8 {
@@ -203,7 +206,7 @@ fn quick_access(
             continue;
         }
         rows.push(json!({"kind":"album","objectId":id,"name":t.album,"imageUrl":"","uri":uri}));
-        images.push(image_of(&t.images));
+        images.push(largest_image(&t.images));
     }
     (rows, images)
 }
@@ -286,7 +289,7 @@ impl HomeCtl {
                 "description":p.description,"imageUrl":"","owner":p.owner})
                 })
                 .collect();
-            let images = inner.made.iter().map(|p| image_of(&p.images)).collect();
+            let images = inner.made.iter().map(|p| largest_image(&p.images)).collect();
             this.view.send_modify(|v| {
                 v.status = if !inner.made.is_empty() {
                     "ready"
@@ -324,7 +327,7 @@ impl HomeCtl {
             if inner.generation != ticket { return }
             inner.spotify_shortcuts = true;
             let rows = shortcuts.iter().map(|s| json!({"kind":s.kind,"objectId":s.object_id,"uri":s.uri,"name":s.name,"imageUrl":""})).collect();
-            let images = shortcuts.iter().map(|s| image_of(&s.images)).collect();
+            let images = shortcuts.iter().map(|s| largest_image(&s.images)).collect();
             this.replace_model(1, rows, images);
         });
     }
@@ -417,7 +420,7 @@ impl HomeCtl {
                 if this.images[model].current() != generation {
                     return;
                 }
-                let Some(path) = cover_file(&this.env.covers, &url).await else {
+                let Some(path) = sharp_cover(&this.env.covers, &url, COVER_PX).await else {
                     return;
                 };
                 let _inner = this.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -821,7 +824,7 @@ mod tests {
             .unwrap();
             let path = url::Url::parse(&file).unwrap().to_file_path().unwrap();
             let decoded = image::open(&path).unwrap();
-            assert_eq!(decoded.width(), 600);
+            assert_eq!(decoded.width(), COVER_PX);
             server.verify().await;
         });
     }

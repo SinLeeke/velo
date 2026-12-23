@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use tokio::sync::Semaphore;
+use velo_domain::CoverArtService;
 use velo_services::CoverArtCache;
 
 use super::rows::file_url;
@@ -28,26 +29,15 @@ impl Generation {
     }
 }
 
-/// Descarga (o lee de caché) la portada en alta resolución sin generar fondo borroso.
-/// Si la URL de Spotify corresponde a una variante chica, prueba primero su versión de 640 px
-/// y vuelve a la URL original si esa variante no está disponible.
-pub async fn cover_file(covers: &CoverArtCache, url: &str) -> Option<PathBuf> {
-    let upgraded = match super::rows::high_res_url(url) {
-        Some(better) => covers
-            .process_with_blur(&better, false)
-            .await
-            .ok()
-            .map(|assets| assets.cover),
-        None => None,
-    };
-    if upgraded.is_some() {
-        return upgraded;
+/// Portada nítida para lo que se ve grande (escenario de Inicio, cabeceras), achicada a `px`.
+/// Prueba la variante de 640 px de Spotify y vuelve a la URL original si no existe.
+pub async fn sharp_cover(covers: &CoverArtCache, url: &str, px: u32) -> Option<PathBuf> {
+    if let Some(better) = super::rows::high_res_url(url)
+        && let Ok(path) = covers.thumbnail(&better, px).await
+    {
+        return Some(path);
     }
-    covers
-        .process_with_blur(url, false)
-        .await
-        .ok()
-        .map(|assets| assets.cover)
+    covers.thumbnail(url, px).await.ok()
 }
 
 pub struct Thumbnailer {
@@ -65,15 +55,14 @@ impl Thumbnailer {
         }
     }
 
-    /// Para cada `(fila, url remota)`: entrega la portada cacheada en alta resolución y llama a
-    /// `done(row, file_url)` salvo que `generation` haya avanzado desde `mine`. QML decodifica al
-    /// tamaño real de pantalla mediante `sourceSize`.
+    /// For each `(row, remote url)`: produce the thumbnail and call `done(row, file_url)`,
+    /// unless `generation` moved on from `mine` in the meantime.
     pub fn fill<F>(
         &self,
         generation: Arc<Generation>,
         mine: u64,
         items: Vec<(usize, String)>,
-        _px: u32,
+        px: u32,
         done: F,
     ) where
         F: Fn(usize, String) + Send + Sync + 'static,
@@ -91,18 +80,20 @@ impl Thumbnailer {
                 if generation.current() != mine {
                     return;
                 }
-                match cover_file(&covers, &url).await {
-                    Some(path) if generation.current() == mine => done(row, file_url(&path)),
-                    Some(_) => {}
-                    None => tracing::debug!("cover download failed"),
+                match covers.thumbnail(&url, px).await {
+                    Ok(path) if generation.current() == mine => done(row, file_url(&path)),
+                    Ok(_) => {}
+                    Err(e) => tracing::debug!(%e, "thumbnail failed"),
                 }
             });
         }
     }
 
     /// Portada individual sin control de generación (avatares, cabeceras).
-    pub async fn one(&self, url: &str, _px: u32) -> Option<String> {
-        cover_file(&self.covers, url).await.map(|p| file_url(&p))
+    pub async fn one(&self, url: &str, px: u32) -> Option<String> {
+        sharp_cover(&self.covers, url, px)
+            .await
+            .map(|p| file_url(&p))
     }
 }
 
@@ -121,7 +112,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn cover_file_delivers_high_resolution_cover_instead_of_128px_thumb() {
+    async fn sharp_cover_keeps_the_size_it_is_asked_for() {
         use wiremock::{Mock, MockServer, ResponseTemplate, matchers::path};
 
         let server = MockServer::start().await;
@@ -138,12 +129,12 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let cache = CoverArtCache::with_cache_dir(dir.path()).unwrap();
-        let path = cover_file(&cache, &format!("{}/cover640", server.uri()))
+        let path = sharp_cover(&cache, &format!("{}/cover640", server.uri()), 480)
             .await
             .unwrap();
         let decoded = image::open(&path).unwrap();
-        assert_eq!(decoded.width(), 600);
-        assert_eq!(decoded.height(), 600);
+        assert_eq!(decoded.width(), 480);
+        assert_eq!(decoded.height(), 480);
         server.verify().await;
     }
 }

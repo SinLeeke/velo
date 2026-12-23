@@ -48,7 +48,6 @@ pub mod ffi {
         #[qproperty(i32, mix_seconds)]
         #[qproperty(bool, mix_auto)]
         #[qproperty(QString, dj_voice)]
-        #[qproperty(QString, dj_language)]
         #[qproperty(bool, mascot_enabled)]
         #[qproperty(QString, color_theme)]
         #[qproperty(QList_QString, dj_voice_ids, READ, CONSTANT)]
@@ -149,7 +148,6 @@ pub struct SettingsRust {
     mix_seconds: i32,
     mix_auto: bool,
     dj_voice: QString,
-    dj_language: QString,
     mascot_enabled: bool,
     color_theme: QString,
     dj_voice_ids: QList<QString>,
@@ -189,7 +187,7 @@ impl Default for SettingsRust {
         velo_player::dj::set_state_dir(prefs.config_dir());
         apply_dj_preferences(&s);
         let (dj_voice_names, dj_voice_descriptions) =
-            dj_voice_labels(&s.playback.dj_language, &s.appearance.language);
+            dj_voice_labels(&s.appearance.language);
         Self {
             theme: QString::from(s.appearance.theme.as_str()),
             glass_enabled: s.appearance.glass_enabled,
@@ -222,7 +220,6 @@ impl Default for SettingsRust {
             mix_seconds: s.playback.mix_seconds as i32,
             mix_auto: s.playback.mix_auto,
             dj_voice: QString::from(s.playback.dj_voice.as_str()),
-            dj_language: QString::from(s.playback.dj_language.as_str()),
             mascot_enabled: s.playback.mascot_enabled,
             color_theme: QString::from(s.playback.color_theme.as_str()),
             dj_voice_ids: std::iter::once("auto")
@@ -267,8 +264,8 @@ pub fn bytes_to_mb(bytes: u64) -> i32 {
     i32::try_from(bytes.div_ceil(1024 * 1024)).unwrap_or(i32::MAX)
 }
 
-fn dj_voice_label_rows(dj_language: &str, app_language: &str, system_locale: &str) -> (Vec<&'static str>, Vec<&'static str>) {
-    let language = velo_player::dj::resolve_language(dj_language, app_language, system_locale);
+fn dj_voice_label_rows(app_language: &str) -> (Vec<&'static str>, Vec<&'static str>) {
+    let language = velo_player::dj::resolve_language(app_language);
     let labels = || {
         velo_domain::DJ_VOICES
             .iter()
@@ -286,23 +283,18 @@ fn dj_voice_label_rows(dj_language: &str, app_language: &str, system_locale: &st
 
 /// Nombres y descripciones de las voces según quién habla en el idioma del DJ, en el orden de
 /// `djVoiceIds`.
-fn dj_voice_labels(dj_language: &str, app_language: &str) -> (QList<QString>, QList<QString>) {
-    let system = velo_player::dj::preferred_locale();
-    let (names, descriptions) = dj_voice_label_rows(dj_language, app_language, &system);
+fn dj_voice_labels(app_language: &str) -> (QList<QString>, QList<QString>) {
+    let (names, descriptions) = dj_voice_label_rows(app_language);
     (
         names.into_iter().map(QString::from).collect(),
         descriptions.into_iter().map(QString::from).collect(),
     )
 }
 
-/// «auto» (o un id desconocido) deja la voz que manda Spotify; el idioma vacío sigue la app o el
-/// sistema.
+/// «auto» (o un id desconocido) deja la voz que manda Spotify; el idioma es el de la app.
 fn apply_dj_preferences(settings: &velo_domain::Settings) {
     velo_player::dj::set_voice_override(settings.playback.dj_voice.parse().ok());
-    velo_player::dj::set_language_override(
-        &settings.playback.dj_language,
-        &settings.appearance.language,
-    );
+    velo_player::dj::set_app_language(&settings.appearance.language);
 }
 
 /// Pushes every QML-visible value to the preferences (they ignore unchanged values).
@@ -343,7 +335,6 @@ fn persist(q: &ffi::Settings) {
         ) as u32;
         s.playback.mix_auto = *q.mix_auto();
         s.playback.dj_voice = q.dj_voice().to_string();
-        s.playback.dj_language = q.dj_language().to_string();
         s.playback.mascot_enabled = *q.mascot_enabled();
         s.playback.color_theme = q.color_theme().to_string();
         s.cache.audio_enabled = *q.audio_cache_enabled();
@@ -415,9 +406,6 @@ impl cxx_qt::Initialize for ffi::Settings {
             .release();
         self.as_mut()
             .on_dj_voice_changed(persist_and_sync)
-            .release();
-        self.as_mut()
-            .on_dj_language_changed(persist_and_sync)
             .release();
         self.as_mut()
             .on_mascot_enabled_changed(persist_and_sync)
@@ -561,10 +549,8 @@ impl ffi::Settings {
         self.as_mut().set_mix_auto(s.playback.mix_auto);
         self.as_mut()
             .set_dj_voice(QString::from(s.playback.dj_voice.as_str()));
-        self.as_mut()
-            .set_dj_language(QString::from(s.playback.dj_language.as_str()));
         let (names, descriptions) =
-            dj_voice_labels(&s.playback.dj_language, &s.appearance.language);
+            dj_voice_labels(&s.appearance.language);
         set_ro!(self, dj_voice_names, dj_voice_names_changed, names);
         set_ro!(
             self,
@@ -812,15 +798,9 @@ mod tests {
     }
 
     #[test]
-    fn voice_labels_follow_app_system_and_manual_dj_language() {
-        // App en español -> Livi; app en inglés -> X.
-        assert_eq!(dj_voice_label_rows("", "es", "en-US").0[1], "Livi");
-        assert_eq!(dj_voice_label_rows("", "en", "es-CL").0[1], "X");
-        // App en «Sistema» -> según sistema.
-        assert_eq!(dj_voice_label_rows("", "system", "es-CL").0[1], "Livi");
-        assert_eq!(dj_voice_label_rows("", "system", "en-US").0[1], "X");
-        // Ajuste manual `dj_language` gana en ambos sentidos.
-        assert_eq!(dj_voice_label_rows("en-US", "es", "es-CL").0[1], "X");
-        assert_eq!(dj_voice_label_rows("es-MX", "en", "en-US").0[1], "Livi");
+    fn voice_labels_follow_the_app_language() {
+        assert_eq!(dj_voice_label_rows("es").0[1], "Livi");
+        assert_eq!(dj_voice_label_rows("system").0[1], "Livi");
+        assert_eq!(dj_voice_label_rows("en").0[1], "X");
     }
 }

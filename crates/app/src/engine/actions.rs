@@ -131,13 +131,10 @@ impl ActionsCtl {
         self.env.account.api()
     }
 
-    /// Idioma efectivo del DJ según `dj_language`, el idioma de la app y el del sistema.
+    /// Idioma del DJ: el de la app.
     fn dj_language(&self) -> String {
         let settings = self.env.prefs.settings();
-        velo_player::dj::expected_language_for(
-            &settings.playback.dj_language,
-            &settings.appearance.language,
-        )
+        velo_player::dj::resolve_language(&settings.appearance.language)
     }
 
     pub fn request_credits(self: &Arc<Self>, uri: String) {
@@ -198,10 +195,7 @@ impl ActionsCtl {
                 }
                 let engine = this.env.audio.engine().ok_or(VeloError::NoActiveDevice)?;
                 let settings = this.env.prefs.settings();
-                velo_player::dj::set_language_override(
-                    &settings.playback.dj_language,
-                    &settings.appearance.language,
-                );
+                velo_player::dj::set_app_language(&settings.appearance.language);
                 this.env.audio.set_chosen_device(None);
                 let result = engine.start_dj().await;
                 if !this.player.playback_current(generation) {
@@ -1327,43 +1321,16 @@ mod dj_request_tests {
     }
 
     #[test]
-    fn dj_language_uses_dj_setting_or_app_language_when_auto() {
+    fn the_dj_follows_the_app_language() {
         let rt = super::super::r4b_test_support::runtime();
         let (_dir, env) = super::super::test_env(&rt);
         let player = PlayerCtl::for_test(&env);
         let actions = ActionsCtl::start(&env, &player);
-        // App en español.
-        env.prefs.update_settings(|s| {
-            s.playback.dj_language.clear();
-            s.appearance.language = "es".into();
-        });
-        assert!(velo_player::dj::is_spanish(&actions.dj_language()));
-        // App en inglés.
-        env.prefs.update_settings(|s| {
-            s.playback.dj_language.clear();
-            s.appearance.language = "en".into();
-        });
-        assert!(!velo_player::dj::is_spanish(&actions.dj_language()));
-        // App en «Sistema» sigue el idioma del sistema.
-        env.prefs.update_settings(|s| {
-            s.playback.dj_language.clear();
-            s.appearance.language = "system".into();
-        });
-        assert_eq!(
-            actions.dj_language(),
-            velo_player::dj::resolve_language("", "system", &velo_player::dj::preferred_locale())
-        );
-        // Ajuste manual `dj_language` gana sobre el idioma de la app en ambos sentidos.
-        env.prefs.update_settings(|s| {
-            s.appearance.language = "es".into();
-            s.playback.dj_language = "en-US".into();
-        });
-        assert_eq!(actions.dj_language(), "en-US");
-        env.prefs.update_settings(|s| {
-            s.appearance.language = "en".into();
-            s.playback.dj_language = "es".into();
-        });
-        assert!(velo_player::dj::is_spanish(&actions.dj_language()));
+        for (app, dj) in [("es", "es-MX"), ("en", "en-US"), ("system", "es-MX")] {
+            env.prefs
+                .update_settings(|s| s.appearance.language = app.into());
+            assert_eq!(actions.dj_language(), dj);
+        }
     }
 
     #[test]
