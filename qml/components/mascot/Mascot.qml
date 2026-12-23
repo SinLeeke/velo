@@ -49,7 +49,14 @@ Item {
     readonly property bool still: Theme.performanceMode
     // Asleep for long, or unfocused for long: frozen until something wakes her.
     property bool dozed: false
-    readonly property bool live: visible && Theme.windowVisible && Theme.interactionAllowed && !still && !dozed
+    readonly property bool live: visible && Theme.windowVisible && Theme.interactionAllowed && !still && !dozed && !unseen
+    // On the stage, but the page scrolled it out of the window: frozen, with a slow look now and then.
+    property bool unseen: false
+    function look() {
+        const p = onStage && guestSpot ? guestSpot.mapToItem(root, 0, 0) : null
+        unseen = p !== null && (p.y + guestSpot.height < 0 || p.y > height)
+    }
+    Timer { interval: 600; repeat: true; running: root.unseen && root.visible && Theme.windowVisible; onTriggered: root.look() }
 
     // --- what she is doing -------------------------------------------------------------------
     // physical (grabbed | fall | fly) beats a one-shot reaction, then being stroked, the cursor
@@ -361,6 +368,8 @@ Item {
     function loopDone() {
         const was = shown
         barDone(was)
+        look()
+        if (!live) return
         if (sheet.beats > 0 && reactive && posed === "") {
             const now = Date.now()
             if (energy < 0 && level >= 0 && now - levelSince > 4000 && Math.abs(level - heard) > 0.06) heard = level
@@ -400,8 +409,8 @@ Item {
     // What the page has behind her strip over the bar, looked up now and then (never per frame).
     property var marks: []
     property real tidyAt: 0
-    readonly property real bodyInset: 5 * pixelScale      // with her wings half open
-    readonly property real bodyWidth: 38 * pixelScale
+    readonly property real bodyInset: 3 * pixelScale      // with her wings open
+    readonly property real bodyWidth: 42 * pixelScale
     function survey() {
         tidyAt = Date.now()
         marks = scene && !onStage ? Perch.survey(scene, root, { x: 0, y: barY + 4 * pixelScale, w: width, h: box - 4 * pixelScale }, [root, root.parent]) : []
@@ -442,7 +451,7 @@ Item {
     function lift() {
         if (veli.parent === root) return
         const p = veli.parent ? veli.parent.mapToItem(root, veli.x, veli.y) : Qt.point(veli.x, barY)
-        onStage = false
+        onStage = unseen = false
         veli.parent = root
         veli.x = p.x; veli.y = p.y
     }

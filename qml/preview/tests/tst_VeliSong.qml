@@ -300,6 +300,24 @@ TestCase {
         tryVerify(() => m.physical === "fly", 500)
         tryVerify(() => m.onStage && m.veli.y === stage.height - m.box, 2500)
     }
+    function test_stage_scrolled_away_costs_nothing() {
+        stage.visible = true
+        const m = makeMascot({ guestSpot: stage })
+        tryVerify(() => m.onStage, 500)
+        const y = stage.y
+        stage.y = -200
+        m.look()
+        verify(m.unseen && !m.tick.running && !m.singer.mouthing)
+        stage.y = y
+        tryVerify(() => !m.unseen && m.tick.running, 1500)
+        compare(m.veli.y, stage.height - m.box)
+        Theme.reduceMotion = true                               // no flights: she is simply there, or here
+        stage.visible = false
+        tryVerify(() => !m.onStage && m.veli.y === m.barY, 200)
+        stage.visible = true
+        tryVerify(() => m.onStage, 200)
+        verify(!m.tick.running)
+    }
     function test_stage_lost_and_absent() {
         const m = makeMascot({ guestSpot: null })
         wait(50)
