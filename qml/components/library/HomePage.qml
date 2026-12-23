@@ -542,7 +542,7 @@ Item {
                 topPadding: Theme.scenes.air
                 spacing: Theme.scenes.titleGap
                 visible: playlistList.count > 0
-                SceneLight { page: page; section: playlistSection; art: playlistList.light; level: 1.3; spot: Qt.rect(playlistList.lampSpot.x, playlistList.y + playlistList.lampSpot.y, playlistList.lampSpot.width, playlistList.lampSpot.height); floorAt: playlistList.y + playlistList.floorY - playlistList.side * 0.1 }
+                SceneLight { page: page; section: playlistSection; art: playlistList.light; level: 1.2; beam: 0.12; spot: Qt.rect(playlistList.lampSpot.x, playlistList.y + playlistList.lampSpot.y, playlistList.lampSpot.width, playlistList.lampSpot.height); floorAt: playlistList.y + playlistList.floorY - playlistList.side * 0.1 }
                 SectionHeading { text: qsTr("Tus playlists") }
                 SceneCrate {
                     id: playlistList

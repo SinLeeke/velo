@@ -1325,6 +1325,7 @@ QtObject {
 
         // «Tus playlists»: the crate.
         readonly property int crateSide: theme.px(238)
+        readonly property int crateSky: theme.px(22)             // over the highest sleeve
         readonly property real crateRise: 0.26                   // how far a sleeve comes up, in sides
         readonly property int crateDeep: 15                      // sleeves in sight
         readonly property int crateLeap: 6

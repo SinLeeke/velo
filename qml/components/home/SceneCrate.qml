@@ -27,7 +27,7 @@ FocusScope {
     signal menuRequested(Item piece, var entry, real x, real y)
 
     readonly property real side: Math.round(Theme.scenes.crateSide * unit)
-    readonly property real floorY: side * (1 + Theme.scenes.crateRise) + Theme.px(4)
+    readonly property real floorY: side * (1 + Theme.scenes.crateRise) + Theme.scenes.crateSky * unit
     height: floorY + side * 0.26
     readonly property real climb: side * Theme.scenes.crateClimb   // the floor, seen from above, rises to the back
     function floorAt(t) { return floorY - climb * (1 - size(t)) }
@@ -275,7 +275,7 @@ FocusScope {
                 readonly property bool sounds: crate.piece !== null && crate.piece.uri === Backend.Player.contextUri
                 text: !crate.piece ? "" : sounds ? qsTr("Sonando · %1").arg(crate.piece.about) : crate.piece.about
                 horizontalAlignment: tag.after ? Text.AlignLeft : Text.AlignRight
-                color: sounds ? Theme.accent : Theme.textSecondary
+                color: Theme.text                    // the lamp is near: a softer ink would not read
                 font.pixelSize: Theme.scenes.small(crate.unit)
                 font.weight: Theme.type.medium
             }
