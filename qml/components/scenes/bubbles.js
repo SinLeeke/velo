@@ -17,6 +17,7 @@ const LONG = [0.42, 0.70, 0.30, 0.55, 0.20, 0.10, 0.05]     // resting half leng
 const HUE = [0.12, 0.92, 0.55, 0.0, 1.0, 0.45, 0.30]
 const POP = [0, 0, 0, 0, 0, 1, 0]
 
+function hyp(x, y) { return Math.sqrt(x * x + y * y) }      // Math.hypot is several times slower here
 function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v }
 function smooth(lo, hi, v) { const t = clamp((v - lo) / (hi - lo), 0, 1); return t * t * (3 - 2 * t) }
 
@@ -69,7 +70,7 @@ function pick(s, x, y, slop) {
         const b = s.bodies[i]
         const l2 = Math.max(1e-6, 4 * (b.sx * b.sx + b.sy * b.sy))
         const t = clamp(((x - b.x) * 2 * b.sx + (y - b.y) * 2 * b.sy) / l2, -0.5, 0.5)
-        const d = Math.hypot(x - b.x - 2 * t * b.sx, y - b.y - 2 * t * b.sy) - b.r
+        const d = hyp(x - b.x - 2 * t * b.sx, y - b.y - 2 * t * b.sy) - b.r
         if (d < near) { near = d; best = i }
     }
     return best
@@ -116,7 +117,7 @@ function bonded(s, a, b) {
 
 function snap(s, n, force, F) {
     const a = s.bodies[n.a], b = s.bodies[n.b]
-    const dx = b.x - a.x, dy = b.y - a.y, d = Math.max(1e-4, Math.hypot(dx, dy)), nx = dx / d, ny = dy / d
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.max(1e-4, hyp(dx, dy)), nx = dx / d, ny = dy / d
     const gap = Math.max(0.10, d - reach(a, nx, ny) - reach(b, nx, ny))
     // The two ends run back into their masses...
     const kick = F.recoil * force
@@ -154,7 +155,7 @@ function step(s, dt, e, F) {
     const h = s.hand
     if (h.on && dt > 0) {
         const vx = h.seen ? (h.x - h.px) / dt : 0, vy = h.seen ? (h.y - h.py) / dt : 0
-        const k = 1 - Math.exp(-dt / 0.03), top = Math.min(1, 14 / Math.max(1e-3, Math.hypot(vx, vy)))
+        const k = 1 - Math.exp(-dt / 0.03), top = Math.min(1, 14 / Math.max(1e-3, hyp(vx, vy)))
         h.vx += (vx * top - h.vx) * k
         h.vy += (vy * top - h.vy) * k
         h.fromX = h.seen ? h.px : h.x; h.fromY = h.seen ? h.py : h.y
@@ -170,14 +171,17 @@ function step(s, dt, e, F) {
         if (ages[k] < s.ages[k] - 0.2 && e.wake > 0) {
             const a = TAU * at[k], bx = Math.sin(a), by = -Math.cos(a)
             for (const b of s.bodies) {
-                const dx = b.x - bx, dy = b.y - by, d = Math.hypot(dx, dy) + 0.2, w = F.beat * Math.exp(-1.6 * d) * e.wake
+                const dx = b.x - bx, dy = b.y - by, d = hyp(dx, dy) + 0.2, w = F.beat * Math.exp(-1.6 * d) * e.wake
                 b.vx += dx / d * w; b.vy += dy / d * w
                 b.ux += dx / d * w * 2; b.uy += dy / d * w * 2
             }
         }
         s.ages[k] = ages[k]
     }
-    const n = Math.max(1, Math.min(4, Math.ceil(dt * 110)))
+    for (let i = 0; i < BODIES; ++i)
+        home(s.bodies[i], i, e)
+    // One step up to 60 Hz; a frame that came late is walked in several.
+    const n = Math.max(1, Math.min(3, Math.ceil(dt * 59)))
     for (let k = 0; k < n; ++k)
         sub(s, dt / n, e, F)
     s.ring.age = Math.min(1, s.ring.age + dt / 0.95)
@@ -186,9 +190,9 @@ function step(s, dt, e, F) {
 
 // What the hand does once per frame: a ripple where it enters, a cut across a neck, a shake.
 function touch(s, dt, F) {
-    const h = s.hand, speed = Math.hypot(h.vx, h.vy)
+    const h = s.hand, speed = hyp(h.vx, h.vy)
     for (let i = 0; i < BODIES; ++i) {
-        const b = s.bodies[i], in0 = h.on && Math.hypot(h.x - b.x, h.y - b.y) < b.r + Math.hypot(b.sx, b.sy) * 0.6
+        const b = s.bodies[i], in0 = h.on && hyp(h.x - b.x, h.y - b.y) < b.r + hyp(b.sx, b.sy) * 0.6
         if (in0 && !b.inside && speed > 0.6 && s.held < 0)
             ring(s, h.x, h.y, Math.min(0.42, 0.12 + 0.05 * speed))
         b.inside = in0
@@ -227,11 +231,11 @@ function crosses(ax, ay, bx, by, cx, cy, dx, dy) {
 }
 
 function sub(s, dt, e, F) {
-    const h = s.hand, speed = Math.hypot(h.vx, h.vy), pushing = h.on && s.held < 0
+    const h = s.hand, speed = hyp(h.vx, h.vy), pushing = h.on && s.held < 0
     s.time += dt
     for (let i = 0; i < BODIES; ++i) {
         const b = s.bodies[i], grown = b.r0 * (1 + F.bassSwell * e.jelly)
-        const len = Math.hypot(b.sx, b.sy)
+        const len = hyp(b.sx, b.sy)
         b.r = thin(grown, len)
         b.m = b.r0 * b.r0 / 0.16
         b.im = clamp(1 / b.m, 0.4, 3)
@@ -250,8 +254,7 @@ function sub(s, dt, e, F) {
             b.tx += dx * 0.75; b.ty += dy * 0.75
         } else {
             b.free = Math.min(1, b.free + dt / F.homecoming)
-            home(b, i, e)
-            const dx = b.hx - b.x, dy = b.hy - b.y, d = Math.max(1e-4, Math.hypot(dx, dy))
+            const dx = b.hx - b.x, dy = b.hy - b.y, d = Math.max(1e-4, hyp(dx, dy))
             const pull = F.home * Math.min(1, d / 0.7) * b.free * b.free
             b.ax += dx / d * pull
             b.ay += dy / d * pull
@@ -263,7 +266,7 @@ function sub(s, dt, e, F) {
             }
             if (pushing) {
                 // The hand goes through and takes with it what it meets: the faster, the more.
-                const px = b.x - h.x, py = b.y - h.y, pd = Math.max(1e-3, Math.hypot(px, py)), t = 1 - pd / (b.r + len * 0.5 + F.fingers)
+                const px = b.x - h.x, py = b.y - h.y, pd = Math.max(1e-3, hyp(px, py)), t = 1 - pd / (b.r + len * 0.5 + F.fingers)
                 if (t > 0 && speed > 0.05) {
                     const w = t * (2 - t) * Math.min(1, speed / 1.4) * Math.min(1.7, Math.sqrt(b.im))
                     b.ax += (h.vx - b.vx) * F.stir * w + px / pd * speed * F.part * w
@@ -286,7 +289,7 @@ function sub(s, dt, e, F) {
     pairs(s, dt, F)
     for (const b of s.bodies) {
         b.vx += b.ax * dt; b.vy += b.ay * dt
-        const v = Math.hypot(b.vx, b.vy)
+        const v = hyp(b.vx, b.vy)
         if (v > 13) { b.vx *= 13 / v; b.vy *= 13 / v }
         b.x += b.vx * dt; b.y += b.vy * dt
         jelly(b, dt, F.jelly / Math.sqrt(Math.max(0.35, b.r0 / 0.5)), F.ringing)
@@ -307,7 +310,7 @@ function jelly(b, dt, w, z) {
     b.ux += (w * w * (b.tx - b.sx) - 2 * z * w * b.ux) * dt
     b.uy += (w * w * (b.ty - b.sy) - 2 * z * w * b.uy) * dt
     b.sx += b.ux * dt; b.sy += b.uy * dt
-    const l = Math.hypot(b.sx, b.sy), most = 1.5 * b.r0
+    const l = hyp(b.sx, b.sy), most = 1.5 * b.r0
     if (l > most) { b.sx *= most / l; b.sy *= most / l }
 }
 
@@ -316,7 +319,7 @@ function pairs(s, dt, F) {
         for (let j = i + 1; j < BODIES; ++j) {
             const a = s.bodies[i], b = s.bodies[j], key = i * BODIES + j
             s.apart[key] = Math.max(0, s.apart[key] - dt)
-            const dx = b.x - a.x, dy = b.y - a.y, d = Math.max(1e-3, Math.hypot(dx, dy)), nx = dx / d, ny = dy / d
+            const dx = b.x - a.x, dy = b.y - a.y, d = Math.max(1e-3, hyp(dx, dy)), nx = dx / d, ny = dy / d
             const ra = reach(a, nx, ny), rb = reach(b, nx, ny), gap = d - ra - rb
             let n = bonded(s, i, j)
             const small = Math.min(a.r0, b.r0)
@@ -369,10 +372,10 @@ function droplets(s, dt, F) {
         d.vx *= drag; d.vy *= drag
         let near = null, best = 1e9
         for (const b of s.bodies) {
-            const g = Math.hypot(b.x - d.x, b.y - d.y) - b.r
+            const g = hyp(b.x - d.x, b.y - d.y) - b.r
             if (g < best) { best = g; near = b }
         }
-        const nx = near.x - d.x, ny = near.y - d.y, l = Math.max(1e-3, Math.hypot(nx, ny))
+        const nx = near.x - d.x, ny = near.y - d.y, l = Math.max(1e-3, hyp(nx, ny))
         const want = F.recall * smooth(0.7, 2.2, d.age)
         d.vx += nx / l * want * dt; d.vy += ny / l * want * dt
         if (best < -0.02 && d.age > 0.5 && !d.gone) {
@@ -386,7 +389,7 @@ function droplets(s, dt, F) {
         d.x += d.vx * dt; d.y += d.vy * dt
         d.tx = d.vx * F.trail; d.ty = d.vy * F.trail
         jelly(d, dt, 24, 0.20)
-        d.r = thin(d.r0, Math.hypot(d.sx, d.sy)) * (1 - clamp(d.gone, 0, 1))
+        d.r = thin(d.r0, hyp(d.sx, d.sy)) * (1 - clamp(d.gone, 0, 1))
     }
 }
 
@@ -394,9 +397,9 @@ function droplets(s, dt, F) {
 function unrest(s) {
     let v = 0
     for (const b of s.bodies)
-        v = Math.max(v, Math.hypot(b.vx, b.vy), Math.hypot(b.ux, b.uy))
+        v = Math.max(v, hyp(b.vx, b.vy), hyp(b.ux, b.uy))
     for (const d of s.drops)
-        if (d.on) v = Math.max(v, Math.hypot(d.vx, d.vy))
+        if (d.on) v = Math.max(v, hyp(d.vx, d.vy))
     return v
 }
 
@@ -413,7 +416,7 @@ function pack(s, cx, cy, h) {
     for (let i = 0; i < NECKS; ++i) {
         const n = s.bonds[i]
         if (!n) { none(); continue }
-        const a = s.bodies[n.a], b = s.bodies[n.b], dx = b.x - a.x, dy = b.y - a.y, d = Math.max(1e-3, Math.hypot(dx, dy))
+        const a = s.bodies[n.a], b = s.bodies[n.b], dx = b.x - a.x, dy = b.y - a.y, d = Math.max(1e-3, hyp(dx, dy))
         const la = Math.min(0.5 * d, reach(a, dx / d, dy / d) - 0.5 * a.r) / d, lb = Math.min(0.5 * d, reach(b, dx / d, dy / d) - 0.5 * b.r) / d
         put(a.x + dx * la, a.y + dy * la, b.x - dx * lb, b.y - dy * lb, n.w, n.w, 0.5 * (HUE[n.a] + HUE[n.b]), 0.5 * (POP[n.a] + POP[n.b]))
     }

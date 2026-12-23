@@ -29,7 +29,7 @@ void main()
     Glass g = glassAt(p - fall);
     float body = 1.0 - smoothstep(-0.16 * h, 0.10 * h, g.d);
     float inner = g.d / h;
-    float focus = max(dot(normalize(g.g + 1e-5), normalize(fall)), 0.0);
+    float focus = clamp(1.12 * dot(g.g, normalize(fall)), 0.0, 1.0);     // not normalized: at its heart the slope is 0, and flips
     vec2 band = (vec2(inner) + vec2(0.10, 0.28)) / vec2(0.050, 0.13);
     band = exp(-band * band);
     float gather = 1.25 * band.x * focus * focus + 0.50 * band.y * focus;

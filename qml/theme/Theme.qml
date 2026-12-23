@@ -500,9 +500,6 @@ QtObject {
         readonly property int tiltPerspective: theme.px(700)      // px from the eye to the screen (smaller = stronger)
         readonly property real tiltLift: 1.03           // the card rises a little while hovered
         readonly property int tiltSlop: theme.space.lg  // G4: hover keeps tilting this far past the (lifted) art
-        readonly property real tiltShadowShift: theme.px(14)      // px the shadow slides away from the pointer
-        readonly property real tiltGlare: 0.2           // specular highlight alpha under the pointer
-        readonly property real tiltGlareRadius: 0.75    // fixed gradient, opacity only during hover
         readonly property real tiltSpring: 5            // SpringAnimation.spring
         readonly property real tiltDamping: 0.3         // SpringAnimation.damping (< 1: a small bounce)
         // Cover change (also the DJ's portrait ↔ album art): a crossfade, plus a slight settle.
@@ -1768,7 +1765,6 @@ QtObject {
 
         readonly property int parallaxArt: theme.px(6)
         readonly property int parallaxRing: theme.px(3)
-        readonly property int parallaxGlare: theme.px(22)
         readonly property int breathHalfMs: 2600
         readonly property real breathMinOpacity: 0.14
         readonly property real breathMaxOpacity: 0.30
@@ -2079,7 +2075,6 @@ QtObject {
         readonly property int glowBlurNp: theme.px(72)                  // Now Playing cover
         readonly property int glowBlurTile: theme.px(14)                // player bar tile
         readonly property int glowBlurPanel: theme.px(24)               // side panel cover
-        readonly property real coverBreath: 0.012                       // the art itself swells this much
         readonly property real playKick: 0.045                          // play disc grows this much on a beat
         readonly property real playRingPeak: 0.42                       // beat ring alpha
 
@@ -2346,8 +2341,8 @@ QtObject {
     // «Cristal» (scenes/GlassScene, bubbles.js): masses of liquid glass with weight. Units: half the
     // cover's side and seconds.
     readonly property QtObject bubbles: QtObject {
-        readonly property real restAfter: 0.5       // s without a reason to move before it thickens ...
-        readonly property real restIn: 1.4          // ... until it stops
+        readonly property real restAfter: 0.4       // s without a reason to move before it thickens ...
+        readonly property real restIn: 1.2          // ... until it stops
         readonly property real handTau: 0.10        // s: the pointer's lamp turns on and off
         readonly property var feel: ({
             drag: 1.45,            // 1/s: how thick what they swim in is
