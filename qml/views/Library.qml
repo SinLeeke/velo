@@ -325,6 +325,8 @@ Item {
         beams: root.scene && root.scene.beams ? root.scene.beams : 0
         aside: root.scene && root.scene.aside ? root.scene.aside : 0
         horizon: root.scene ? root.scene.horizon : -1
+        lampA: root.scene && root.scene.lampA ? root.scene.lampA : Theme.light.a
+        lampB: root.scene && root.scene.lampB ? root.scene.lampB : Theme.light.b
     }
     // The open list's own cover lights the room; leaving it gives the light back to the song.
     CoverSampler {

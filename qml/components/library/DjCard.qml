@@ -1,81 +1,95 @@
 import QtQuick
-import QtQuick.Controls.impl
 import Velo.Backend as Backend
 import "../../theme"
 import "../dj"
+import "../home"
 
-// E5b: the DJ card of Inicio ("Hecho para ti" row). Same card as the shelves (MediaCard), with
-// its own art: a tile of the two blends with Livi's glyph. Click: start DJ Livi in Velo; during a session
-// it is «Cambiar de onda». While Livi speaks the glyph breathes with its halo (DjHalo, same gates:
-// still in pause, minimized, background pause and Modo rendimiento / Reducir movimiento).
-MediaCard {
+// The DJ's door in «Hecho para ti»: the living sphere of the stage (glass/shaders/orb.frag) in the
+// song's own light. Shut, a small one; open, it fills its side, says something and takes requests.
+// Click: start the DJ or, when it is on, change its mood. Its loop runs only while music plays.
+SceneDoor {
     id: card
     objectName: "homeDjCard"
+    property bool inView: true
     readonly property bool live: Backend.Player.djActive
+    readonly property string says: live && Backend.Player.djLine !== "" ? Backend.Player.djLine : live ? qsTr("Sigo contigo. ¿Cambiamos de onda?") : qsTr("¿Qué te pongo hoy?")
+    open: true
+    record: false
+    playable: false
+    toneA: Theme.light.a
+    toneB: Theme.light.b
     title: qsTr("DJ")
-    subtitle: live ? qsTr("Cambiar de onda") : panel.voiceName
+    note: live ? qsTr("Cambiar de onda") : panel.voiceName
     Accessible.description: live ? panel.voiceName : qsTr("Escuchar al DJ")
     onClicked: live ? Backend.Actions.djNextSegment() : Backend.Actions.startDj()
     DjPanel { id: panel }
 
-    // Drawn over MediaCard's (empty) artwork slot, same inset and corner radius.
-    Rectangle {
-        id: art
-        z: 1
-        x: Theme.space.sm
-        y: Theme.space.sm
-        width: card.width - 2 * Theme.space.sm
+    ShaderEffect {
+        id: orb
+        readonly property real grown: Math.max(0, Math.min(1.04, card.bloom))
+        readonly property real ball: card.slit * 0.70 + (card.tall * 0.60 - card.slit * 0.70) * grown
+        width: ball / 0.60                        // the shader's R: the rest of the quad is its glow
         height: width
-        radius: Theme.radius.md
-        // The DJ is Velo's own voice: its tile melts the preset's two blends (never the accent,
-        // which stays for what sounds or what you press).
-        gradient: Gradient {
-            GradientStop { position: 0; color: Theme.blendA }
-            GradientStop { position: 1; color: Theme.blendB }
-        }
-        // Hover lifts the tile a little (transform only): in at `fast`, back at `fast`.
-        scale: card.hovered && card.effectsAllowed ? Theme.feel.hoverLift : 1
-        Behavior on scale {
-            ScaleAnimator { duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-        }
-        DjHalo {
-            id: halo
-            anchors.centerIn: glyph
-            width: Theme.dj.cardGlyph * Theme.dj.pulseScale
-            height: width
-            color: Theme.blendInk
-        }
-        IconImage {
-            id: glyph
-            anchors.centerIn: parent
-            source: card.live ? Qt.resolvedUrl("../../icons/record_voice_over_fill.svg") : Qt.resolvedUrl("../../icons/record_voice_over.svg")
-            sourceSize: Qt.size(Theme.dj.cardGlyph, Theme.dj.cardGlyph)
-            color: Theme.blendInk
-        }
-        // The glyph swells with each breath of the halo (same duration, same gate).
-        SequentialAnimation {
-            id: swell
-            running: halo.breathing
-            loops: Animation.Infinite
-            ScaleAnimator { target: glyph; from: 1; to: Theme.dj.glyphBreath; duration: Theme.dj.pulse; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
-            ScaleAnimator { target: glyph; from: Theme.dj.glyphBreath; to: 1; duration: Theme.dj.pulse; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
-            onRunningChanged: if (!running) Qt.callLater(card.settleGlyph)
-        }
-        LibraryButton {
-            id: ask
-            objectName: "homeDjRequest"
-            anchors.left: parent.left
-            anchors.bottom: parent.bottom
-            anchors.margins: Theme.space.sm
-            height: Theme.djPanel.askHeight
-            leftPadding: Theme.space.md
-            rightPadding: Theme.space.md
-            restFill: Theme.surface1
-            glassLensEnabled: true
-            text: qsTr("Pedir")
-            Accessible.name: qsTr("Pedirle algo al DJ")
-            onClicked: panel.toggleFrom(ask, false)
+        x: card.width / 2 + (card.width / 2 - card.tall * 0.42) * grown - width / 2
+        y: card.slit * 0.62 + (card.tall * 0.40 - card.slit * 0.62) * grown - height / 2
+        property real phase: 0.7
+        property real awake: card.live ? 1 : 0.35
+        property real voice: Backend.Player.djSpeaking && card.effectsAllowed ? 1 : 0
+        property real hot: card.warm
+        property real dark: 1
+        property real side: width * Screen.devicePixelRatio
+        property color lightA: Theme.light.a
+        property color lightB: Theme.light.b
+        property color pop: Theme.accentFill
+        fragmentShader: Qt.resolvedUrl("../glass/shaders/orb.frag.qsb")
+        component Ease: Behavior { enabled: card.effectsAllowed; NumberAnimation { duration: Theme.motion.base; easing.type: Easing.OutCubic } }
+        Ease on awake {}
+        Ease on voice {}
+        FrameAnimation {
+            running: card.visible && card.inView && card.effectsAllowed && Theme.v6.live
+            onTriggered: orb.phase = (orb.phase + 2 * Math.PI * frameTime * 1000 / Theme.stage.orbTurn) % (2 * Math.PI)
         }
     }
-    function settleGlyph() { if (!swell.running) glyph.scale = 1 }
+    Column {
+        id: talk
+        visible: opacity > 0
+        enabled: card.open
+        opacity: Math.max(0, Math.min(1, (card.bloom - 0.55) / 0.4))
+        x: Theme.px(24)
+        y: card.tall - height - Theme.px(24)
+        width: card.wide - 2 * x
+        spacing: Theme.px(16)
+        transform: Translate { y: Theme.px(14) * (1 - talk.opacity) }
+        Text {
+            readonly property real size: Math.round(Theme.scenes.doorName * 0.86 * card.unit)
+            width: Math.max(Theme.px(150), card.wide - card.tall * 0.72 - Theme.px(30))
+            text: card.says
+            textFormat: Text.PlainText
+            color: Theme.scenes.ink
+            font.family: Theme.family
+            font.pixelSize: size
+            font.weight: Font.Black
+            font.letterSpacing: Theme.stage.tight * size
+            lineHeight: 0.96
+            wrapMode: Text.WordWrap
+            maximumLineCount: 4
+            elide: Text.ElideRight
+        }
+        Row {
+            spacing: Theme.px(8)
+            LibraryButton {
+                variant: "primary"
+                text: card.live ? qsTr("Cambiar de onda") : qsTr("Escuchar al DJ")
+                onClicked: card.clicked()
+            }
+            LibraryButton {
+                id: ask
+                objectName: "homeDjRequest"
+                variant: "secondary"
+                text: qsTr("Pedir")
+                Accessible.name: qsTr("Pedirle algo al DJ")
+                onClicked: panel.toggleFrom(ask, false)
+            }
+        }
+    }
 }

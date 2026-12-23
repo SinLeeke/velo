@@ -45,6 +45,7 @@ ShaderEffect {
     property real floorAmt: horizon >= 0 ? 1 : 0
     property real _line: 0                           // stays while the floor fades
     onHorizonChanged: if (horizon >= 0) _line = horizon
+    Behavior on _line { enabled: lamp.settled && lamp.floorAmt > 0.02 && Theme.stage.lampMove > 0; NumberAnimation { duration: Theme.stage.lampMove; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut } }
     readonly property real floorY: (_line + shift) / Math.max(1, height)
     Glide on cx {}
     Glide on cy {}

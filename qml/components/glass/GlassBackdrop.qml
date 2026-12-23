@@ -29,6 +29,8 @@ Item {
     property real beams: 0
     property real aside: 0
     property real horizon: -1
+    property color lampA: Theme.light.a           // the lamp's two colours: the song's, or what the page is showing
+    property color lampB: Theme.light.b
     property bool lavaEnabled: true          // NowPlaying's room under its cover: no second lava
 
     readonly property bool lavaOn: lavaEnabled && Theme.glass.enabled && !Theme.glass.effectiveHighContrast
@@ -87,6 +89,8 @@ Item {
                 beams: root.beams
                 aside: root.aside
                 horizon: root.horizon
+                c0: root.lampA
+                c1: root.lampB
                 onC1Changed: if (!moving) Qt.callLater(root.requestRefresh)
                 onSpotChanged: if (!moving) Qt.callLater(root.requestRefresh)
                 onAmountChanged: if (!moving) Qt.callLater(root.requestRefresh)

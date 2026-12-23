@@ -7,3 +7,9 @@ StageDj 1.0 StageDj.qml
 StageFan 1.0 StageFan.qml
 StageLyric 1.0 StageLyric.qml
 StageSet 1.0 StageSet.qml
+SceneCrate 1.0 SceneCrate.qml
+SceneDial 1.0 SceneDial.qml
+SceneDoor 1.0 SceneDoor.qml
+SceneDoors 1.0 SceneDoors.qml
+SceneLight 1.0 SceneLight.qml
+SceneTitle 1.0 SceneTitle.qml

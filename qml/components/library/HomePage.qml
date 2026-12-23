@@ -9,6 +9,7 @@ import "../../theme"
 import "../home"
 import "../skeleton"
 import "../glass"
+import "../home/scene.js" as Scene
 import ".."
 
 Item {
@@ -28,15 +29,47 @@ Item {
     readonly property bool onStage: stageSet.count > 0
     readonly property real scrolled: Math.max(0, viewport.contentY - viewport.originY)
     readonly property real heroSide: stageSet.hero
-    readonly property rect lampRect: onStage
+    readonly property rect lampRect: lamp
+        ? Qt.rect(content.x + lamp.spot.x, content.y + lamp.section.y + lamp.spot.y, lamp.spot.width, lamp.spot.height)
+        : onStage
         ? Qt.rect(stageSet.middle - heroSide * 1.45, stageSet.floorY - heroSide * 1.12, heroSide * 2.9, heroSide * 1.25)
         : Qt.rect(width * 0.2, -height * 0.2, width * 0.6, height * 0.5)
-    readonly property real lampLevel: 1 - Theme.stage.readingDim * Math.min(1, scrolled / Math.max(1, stageSet.floorY))
+    readonly property real lampLevel: {
+        if (!lamp) return 1 - Theme.stage.readingDim * Math.min(1, scrolled / Math.max(1, stageSet.floorY))
+        const middle = lampRect.y + lampRect.height / 2 - scrolled
+        return Theme.scenes.glow * lamp.level * (1 - Theme.stage.readingDim * Math.min(1, Math.abs(middle - height * 0.46) / Math.max(1, height * 0.62)))
+    }
     readonly property real lampShift: -scrolled
-    readonly property real horizon: onStage ? stageSet.floorY : -1
-    readonly property real beams: onStage ? 1 - Math.min(1, scrolled / Math.max(1, stageSet.floorY)) : 0
+    readonly property real horizon: lamp ? (lamp.floorAt >= 0 ? content.y + lamp.section.y + lamp.floorAt : -1) : onStage ? stageSet.floorY : -1
+    readonly property real beams: lamp ? lamp.beam : onStage ? 1 - Math.min(1, scrolled / Math.max(1, stageSet.floorY)) : 0
+    // The light goes on under the stage: the scene that stands where one looks has the lamp behind it,
+    // in the colours of the cover it holds up. Nothing here runs unless the page moves.
+    property var lamps: []                           // home/SceneLight, one per scene
+    readonly property SceneLight lamp: {
+        const eye = scrolled + height * Theme.scenes.gaze - content.y
+        let best = null
+        for (const l of lamps)
+            if (l.section.visible && l.section.height > 0 && l.section.y <= eye && (!best || l.section.y > best.section.y)) best = l
+        return best
+    }
+    CoverSampler { id: lampSampler; source: page.visible && Theme.tintUi && page.lamp ? page.lamp.art : "" }
+    readonly property var lampTrio: lampSampler.palette ? Scene.lights(lampSampler.palette, Theme.dark) : null
+    property real tinted: lampTrio ? 1 : 0
+    property color tintA: Theme.light.a
+    property color tintB: Theme.light.b
+    onLampTrioChanged: if (lampTrio) { tintA = lampTrio.a; tintB = lampTrio.b }
+    Behavior on tinted { enabled: page.effectsAllowed && Theme.scenes.tint > 0; NumberAnimation { duration: Theme.scenes.tint; easing.type: Easing.InOutSine } }
+    Behavior on tintA { enabled: page.effectsAllowed && Theme.scenes.tint > 0; ColorAnimation { duration: Theme.scenes.tint; easing.type: Easing.InOutSine } }
+    Behavior on tintB { enabled: page.effectsAllowed && Theme.scenes.tint > 0; ColorAnimation { duration: Theme.scenes.tint; easing.type: Easing.InOutSine } }
+    function mixed(from, to, t) { return t <= 0 ? from : t >= 1 ? to : Qt.rgba(from.r + (to.r - from.r) * t, from.g + (to.g - from.g) * t, from.b + (to.b - from.b) * t, 1) }
+    readonly property color lampA: mixed(Theme.light.a, tintA, tinted)
+    readonly property color lampB: mixed(Theme.light.b, tintB, tinted)
+    readonly property real unit: Theme.scenes.unit(width, height)
+    // How far down the page has been brought above the island: what stands higher has been seen.
+    readonly property real reach: scrolled + height - Theme.stage.reserve * 0.8 - content.y
+    function sees(section) { return section.visible && section.y < scrolled + height - content.y && section.y + section.height > scrolled - content.y }
     readonly property real aside: stageSet.sway
-    readonly property bool stirring: onStage && scrolled < height && stageSet.stirring
+    readonly property bool stirring: (onStage && scrolled < height && stageSet.stirring) || madeList.moving || mixList.moving || playlistList.moving || tinted !== (lampTrio ? 1 : 0)
     readonly property alias arc: stageSet
     readonly property alias stageGuest: stageSet.stageGuest
     Keys.onShortcutOverride: event => {
@@ -50,22 +83,20 @@ Item {
         && (!window || (window.visible && window.visibility !== Window.Minimized
             && (window.active || !Theme.pauseEffectsInBackground)))
     readonly property bool effectsAllowed: interactionAllowed && Theme.motion.scale > 0
+    readonly property bool steady: !viewport.moving && !viewportWheel.gliding
+    // The scenes' menu, built the first time one is asked for.
+    function openMenu(piece, of, x, y) {
+        sceneMenu.active = true
+        sceneMenu.item.openItem(piece, x, y, { kind: of.kind, uri: of.uri, mediaTitle: of.name, owned: of.owned })
+    }
+    Loader { id: sceneMenu; active: false; sourceComponent: TrackMenu { objectName: "homeSceneMenu" } }
     readonly property int shelfBleed: Theme.library.cardBleed + Theme.space.xs
 
     property bool entrancePlayed: false
     function openOnce() {
         if (entrancePlayed) return
         entrancePlayed = true
-        let order = 0
         stageSet.enter()
-        const shelves = [madeEntrance, mixEntrance,
-                         playlistEntrance, artistEntrance, topEntrance, recEntrance]
-        for (let i = 0; i < shelves.length; ++i) {
-            if (shelves[i].item && shelves[i].item.visible) {
-                shelves[i].begin(order)
-                ++order
-            }
-        }
     }
     Component.onCompleted: if (visible) openOnce()
     onVisibleChanged: if (visible) openOnce()
@@ -90,29 +121,25 @@ Item {
     }
 
     // Section titles match ArtistPage / ProfilePage / SearchPage typography and Narrator headings.
-    component SectionHeading: LibraryLabel {
-        font.pixelSize: Theme.stage.shelf
-        font.letterSpacing: Theme.stage.shelf * -0.03
-        font.weight: Font.ExtraBold
-        Accessible.role: Accessible.Heading
-        Accessible.name: text
+    // As loud as the stage's, and they come up the same way when their scene comes into view.
+    component SectionHeading: SceneTitle {
+        size: Math.round(Theme.scenes.title * page.unit)
+        moves: page.effectsAllowed
+        seen: page.entrancePlayed && parent !== null && parent.visible && parent.y + y < page.reach
     }
 
-    // One-shot container entrance per shelf (no nested delegate stagger, never replays on scroll).
+    // One-shot entrance of a section, when it first comes into view (never replays on scroll); until
+    // then it waits unseen. `seen` is for the scenes that make their own entrance.
     // Under reduceMotion: zero displacement (shift.y stays 0), optional short opacity fade only.
     component ShelfEntrance: QtObject {
         id: shelfAnim
         property Item item: null
         property Translate shift: null
         property bool done: false
-
-        property Connections visibilityWatch: Connections {
-            target: shelfAnim.item
-            function onVisibleChanged() {
-                if (page.entrancePlayed && !shelfAnim.done && shelfAnim.item && shelfAnim.item.visible)
-                    shelfAnim.begin(0)
-            }
-        }
+        readonly property bool seen: page.entrancePlayed && item !== null && item.visible && item.y < page.reach
+        readonly property bool waits: !done && page.interactionAllowed && !Theme.reduceMotion && shift !== null
+        property Binding hush: Binding { target: shelfAnim.item; property: "opacity"; value: 0; when: shelfAnim.waits; restoreMode: Binding.RestoreBindingOrValue }
+        onSeenChanged: if (seen) begin(0)
         property Connections stateWatch: Connections {
             target: page
             function onInteractionAllowedChanged() { if (!page.interactionAllowed) shelfAnim.settle() }
@@ -136,6 +163,7 @@ Item {
             if (!page.effectsAllowed || Theme.h1.shelfEnter <= 0 || !shift) return
             const delay = Theme.h1.shelfStart + Math.min(order, Theme.h1.shelfMaxOrder) * Theme.h1.shelfStep
             holdFade.duration = Math.max(1, delay)
+            item.opacity = 0
             shift.y = Theme.h1.shelfRise
             fullRun.restart()
         }
@@ -447,180 +475,85 @@ Item {
                 NumberAnimation { id: shelfScroll; target: viewport; property: "contentY"; to: viewport.originY + stageSet.height - Theme.stage.strip; duration: Math.max(1, Theme.stage.travel); easing.type: Easing.InOutCubic }
             }
 
-            // "Hecho para ti": led by DjCard (untouched inside) when DJ is available.
+            // «Hecho para ti»: doors; the one that opens is the scene, and its cover lights the room.
             Column {
                 id: madeSection
                 width: parent.width
-                spacing: Theme.space.md
+                topPadding: Theme.scenes.air
+                spacing: Theme.scenes.titleGap
                 visible: madeList.count > 0 || Backend.Player.djAvailable
-                transform: Translate { id: madeShift }
-                ShelfEntrance { id: madeEntrance; item: madeSection; shift: madeShift }
-                HoverHandler { id: madeHover }
+                SceneLight { page: page; section: madeSection; art: madeList.light; spot: Qt.rect(madeList.lampSpot.x, madeList.y + madeList.lampSpot.y, madeList.lampSpot.width, madeList.lampSpot.height); floorAt: madeList.y + madeList.tall }
                 SectionHeading { text: qsTr("Hecho para ti") }
-                ListView {
+                SceneDoors {
                     id: madeList
                     objectName: "home_madeList"
-                    x: -content.x
-                    width: page.width
-                    height: Theme.stage.card + Theme.size.trackRow + Theme.space.md
-                    leftMargin: content.x - Theme.space.sm
-                    rightMargin: Theme.stage.right
-                    orientation: ListView.Horizontal
-                    spacing: Theme.space.md
-                    reuseItems: true
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
+                    width: parent.width
+                    unit: page.unit
                     model: Backend.Library.madeForYou
-                    header: Item {
-                        width: Backend.Player.djAvailable ? Theme.stage.card + madeList.spacing : 0
-                        height: madeList.height
-                        DjCard {
-                            id: djCard
-                            visible: Backend.Player.djAvailable
-                            y: 0                // its art stands on the same line as the cards beside it
-                            width: Theme.stage.card
-                            onActiveFocusChanged: {
-                                if (activeFocus) {
-                                    madeList.positionViewAtBeginning()
-                                    viewport.revealItem(djCard)
-                                }
-                            }
-                            Keys.onPressed: event => {
-                                if (event.key === Qt.Key_Tab && !(event.modifiers & Qt.ShiftModifier) && madeList.count > 0) {
-                                    madeList.currentIndex = 0
-                                    madeList.positionViewAtIndex(0, ListView.Contain)
-                                    madeList.forceLayout()
-                                    const first = madeList.itemAtIndex(0)
-                                    if (first) {
-                                        first.forceActiveFocus(Qt.TabFocusReason)
-                                        event.accepted = true
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    delegate: HomeShelfCard {
-                        id: madeCard
-                        required property int index
-                        required property string playlistId
-                        required property string name
-                        required property string description
-                        required property string imageUrl
-                        y: Theme.space.xs
-                        width: Theme.stage.card
-                        artSource: imageUrl
-                        title: name
-                        subtitle: description.replace(/<[^>]*>/g, "")
-                        uri: "spotify:playlist:" + playlistId
-                        onActiveFocusChanged: { if (activeFocus) { madeList.currentIndex = index; viewport.revealCard(madeList, index) } }
-                        Keys.onPressed: event => {
-                            const backwards = event.key === Qt.Key_Backtab || (event.key === Qt.Key_Tab && (event.modifiers & Qt.ShiftModifier))
-                            if (backwards && index === 0 && Backend.Player.djAvailable && madeList.headerItem) {
-                                const dj = madeList.headerItem.children[0]
-                                if (dj && dj.visible) {
-                                    madeList.positionViewAtBeginning()
-                                    dj.forceActiveFocus(Qt.BacktabFocusReason)
-                                    event.accepted = true
-                                    return
-                                }
-                            }
-                            viewport.tabCard(madeList, event, index)
-                        }
-                        onClicked: page.coverOpened(madeCard.art, "playlist", playlistId, "Spotify")
-                    }
+                    dj: Backend.Player.djAvailable
+                    effectsAllowed: page.effectsAllowed
+                    steady: page.steady
+                    inView: page.sees(madeSection)
+                    seen: page.entrancePlayed && madeSection.y + y + tall * 0.25 < page.reach
+                    onActiveFocusChanged: if (activeFocus) viewport.revealItem(madeSection)
+                    onOpened: (piece, playlistId) => page.coverOpened(piece, "playlist", playlistId, "Spotify")
+                    onMenuRequested: (piece, entry, x, y) => page.openMenu(piece, entry, x, y)
                 }
-                ShelfArrows { pageViewport: viewport; list: madeList; hovered: madeHover.hovered }
             }
 
+            // «Radios para ti»: the dial, from edge to edge.
             Column {
                 id: mixSection
                 width: parent.width
-                spacing: Theme.space.md
+                topPadding: Theme.scenes.air
+                spacing: Theme.scenes.titleGap
                 visible: Backend.Library.forYouAvailable && mixList.count > 0
-                transform: Translate { id: mixShift }
-                ShelfEntrance { id: mixEntrance; item: mixSection; shift: mixShift }
-                HoverHandler { id: mixHover }
+                SceneLight { page: page; section: mixSection; art: mixList.light; level: 1.3; spot: Qt.rect(mixList.lampSpot.x, mixList.y + mixList.lampSpot.y, mixList.lampSpot.width, mixList.lampSpot.height) }
                 SectionHeading { text: qsTr("Radios para ti") }
-                ListView {
+                SceneDial {
                     id: mixList
                     objectName: "home_mixList"
                     x: -content.x
                     width: page.width
-                    height: Theme.stage.card + Theme.size.trackRow + Theme.space.md
-                    leftMargin: content.x - Theme.space.sm
-                    rightMargin: Theme.stage.right
-                    orientation: ListView.Horizontal
-                    spacing: Theme.space.md
-                    reuseItems: true
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
+                    from: content.x
+                    room: page.contentWidth
+                    unit: page.unit
                     model: Backend.Library.forYou
-                    delegate: HomeShelfCard {
-                        id: mixCard
-                        required property int index
-                        required property string mixId
-                        required property string name
-                        required property string imageUrl
-                        required property var model
-                        y: Theme.space.xs
-                        width: Theme.stage.card
-                        title: name === "" ? qsTr("Radio para ti") : name
-                        subtitle: model.subtitle === "" ? qsTr("Inspirada en lo que escuchas") : qsTr("Radio · %1").arg(model.subtitle)
-                        artSource: imageUrl
-                        playable: true
-                        onPlayRequested: Backend.Library.playMix(mixId)
-                        onActiveFocusChanged: { if (activeFocus) { mixList.currentIndex = index; viewport.revealCard(mixList, index) } }
-                        Keys.onPressed: event => viewport.tabCard(mixList, event, index)
-                        onClicked: Backend.Library.playMix(mixId)
-                    }
+                    lightA: page.lampA
+                    lightB: page.lampB
+                    effectsAllowed: page.effectsAllowed
+                    steady: page.steady
+                    inView: page.sees(mixSection)
+                    seen: page.entrancePlayed && mixSection.y + y + height * 0.3 < page.reach
+                    onActiveFocusChanged: if (activeFocus) viewport.revealItem(mixSection)
                 }
-                ShelfArrows { pageViewport: viewport; list: mixList; hovered: mixHover.hovered }
             }
 
+            // «Tus playlists»: the crate.
             Column {
                 id: playlistSection
                 width: parent.width
-                spacing: Theme.space.md
+                topPadding: Theme.scenes.air
+                spacing: Theme.scenes.titleGap
                 visible: playlistList.count > 0
-                transform: Translate { id: playlistShift }
-                ShelfEntrance { id: playlistEntrance; item: playlistSection; shift: playlistShift }
-                HoverHandler { id: playlistHover }
+                SceneLight { page: page; section: playlistSection; art: playlistList.light; level: 1.3; spot: Qt.rect(playlistList.lampSpot.x, playlistList.y + playlistList.lampSpot.y, playlistList.lampSpot.width, playlistList.lampSpot.height); floorAt: playlistList.y + playlistList.floorY - playlistList.side * 0.1 }
                 SectionHeading { text: qsTr("Tus playlists") }
-                ListView {
+                SceneCrate {
                     id: playlistList
                     objectName: "home_playlistList"
-                    x: -content.x
-                    width: page.width
-                    height: Theme.stage.card + Theme.size.trackRow + Theme.space.md
-                    leftMargin: content.x - Theme.space.sm
-                    rightMargin: Theme.stage.right
-                    orientation: ListView.Horizontal
-                    spacing: Theme.space.md
-                    reuseItems: true
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
+                    width: parent.width
+                    unit: page.unit
                     model: Backend.Library.playlists
-                    delegate: HomeShelfCard {
-                        id: playlistCard
-                        required property int index
-                        required property string playlistId
-                        required property string name
-                        required property string owner
-                        required property string imageUrl
-                        objectName: index === 0 ? "homeFirstPlaylistCard" : ""
-                        y: Theme.space.xs
-                        width: Theme.stage.card
-                        artSource: imageUrl
-                        title: name
-                        subtitle: owner
-                        uri: "spotify:playlist:" + playlistId
-                        owned: owner !== "" && owner === Backend.Account.displayName
-                        onActiveFocusChanged: { if (activeFocus) { playlistList.currentIndex = index; viewport.revealCard(playlistList, index) } }
-                        Keys.onPressed: event => viewport.tabCard(playlistList, event, index)
-                        onClicked: page.coverOpened(playlistCard.art, "playlist", playlistId, owner)
-                    }
+                    lightA: page.lampA
+                    lightB: page.lampB
+                    effectsAllowed: page.effectsAllowed
+                    steady: page.steady
+                    inView: page.sees(playlistSection)
+                    seen: page.entrancePlayed && playlistSection.y + y + side * 0.6 < page.reach
+                    onActiveFocusChanged: if (activeFocus) viewport.revealItem(playlistSection)
+                    onOpened: (piece, playlistId, owner) => page.coverOpened(piece, "playlist", playlistId, owner)
+                    onMenuRequested: (piece, entry, x, y) => page.openMenu(piece, entry, x, y)
                 }
-                ShelfArrows { pageViewport: viewport; list: playlistList; hovered: playlistHover.hovered }
             }
 
             Column {
