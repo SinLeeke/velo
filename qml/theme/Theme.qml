@@ -251,7 +251,7 @@ QtObject {
     on_TrioNowChanged: {
         const same = _trioWasDark === dark
         _trioWasDark = dark
-        trio.take(_trioNow, same && motion.songFade > 0)
+        trio.take(_trioNow, same && !flipping && motion.songFade > 0)
     }
     readonly property QtObject trio: QtObject {
         id: npTrio
