@@ -74,10 +74,8 @@ TestCase {
             compare(lava.height, h)
             compare(lava.layer.textureSize, Qt.size(Math.ceil(w / Theme.g5.lavaScale), Math.ceil(h / Theme.g5.lavaScale)))
         }
-        // The chrome over it draws its tint on the live lava: no stale capture to resize.
-        const bar = findChild(lib, "playerBarGlassSurface")
-        verify(bar.overLava)
-        compare(bar.blurLoader.active, false)
+        // The island is liquid glass over it: it samples the same room, resized with it.
+        verify(findChild(lib, "playerBarGlassSurface").clear)
     }
 
     function test_lava_moves_only_while_it_should() {

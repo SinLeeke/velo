@@ -166,8 +166,8 @@ TestCase {
         setGlass(true)
         const lib = makeLibrary()
         wait(600)
-        lib.navigate("liked", "", "")        // G5a-4: Inicio pins nothing
-        tryCompare(lib, "pageKind", "liked")
+        lib.navigate("albums", "", "")        // the pages on stage carry their own title
+        tryCompare(lib, "pageKind", "albums")
         wait(600)
         lib.syncActiveScroller()
         const scroller = lib.activeScroller
@@ -216,6 +216,8 @@ TestCase {
         const tile = findChild(lib, "homeQuickTile0")
         verify(tile)
         tryVerify(() => tile.visible && tile.width > 0)
+        Backend.Player.contextUri = ""
+        tryVerify(() => findChild(tile, "homeQuickPlay") !== null)
         const disc = findChild(tile, "homeQuickPlay")
         mouseMove(tile, tile.width / 4, tile.height / 2)
         tryCompare(disc, "opacity", 1)

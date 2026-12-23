@@ -144,6 +144,17 @@ TestCase {
         compare(guest.visible, d.all)
         if (d.all) { const g = box(guest, lib); for (const o of parts) if (!o.cover) verify(!overlap(g, o.r), "invitado sobre " + o.n) }
     }
+    function test_stagePlays() {
+        lib.width = 1100; lib.height = 680
+        wait(120)
+        const set = lib.currentPageItem.arc, piece = findChild(set, "homeQuickTile0")
+        Backend.Player.contextUri = ""
+        Backend.Library.lastPlayedContext = ""
+        let disc = null
+        tryVerify(() => (disc = findChild(piece, "homeQuickPlay")) !== null && disc.enabled && disc.opacity === 1)
+        mouseClick(disc)
+        compare(Backend.Library.lastPlayedContext, piece.entry.uri)
+    }
     function test_stageCastAndTurn() {
         lib.width = 1100; lib.height = 680
         wait(120)

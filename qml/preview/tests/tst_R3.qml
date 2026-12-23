@@ -15,7 +15,7 @@ TestCase {
     property int shortcutHits: 0
     property var savedModels: []
     property var models: [Backend.Library.quickAccess, Backend.Library.madeForYou, Backend.Library.forYou,
-        Backend.Library.recent, Backend.Library.playlists, Backend.Library.topArtists,
+        Backend.Library.recent, Backend.Library.savedAlbums, Backend.Library.playlists, Backend.Library.topArtists,
         Backend.Library.topTracks, Backend.Library.recommendedTracks, Backend.Library.sidebarItems]
     Shortcut { sequence: "Space"; onActivated: ++test.shortcutHits }
 

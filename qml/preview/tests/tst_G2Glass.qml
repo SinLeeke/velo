@@ -302,8 +302,8 @@ TestCase {
         Backend.Settings.glassEnabled = true
         const host = createTemporaryObject(libraryHostComponent, test)
         verify(host)
-        host.library.navigate("liked", "", "")
-        tryCompare(host.library, "pageKind", "liked")
+        host.library.navigate("albums", "", "")
+        tryCompare(host.library, "pageKind", "albums")
         tryCompare(Backend.Library, "loading", false, 2000)
         wait(80)
         host.library.syncActiveScroller()
@@ -321,7 +321,7 @@ TestCase {
         scroller.contentY = scroller.originY + Theme.glass.scrollHeaderThreshold + 40
         tryVerify(() => scrollHeader.visible && scrollHeader.opacity > 0.99, 1500)
         verify(headerGlass.blurActive)
-        compare(findChild(scrollHeader, "pageScrollHeaderTitle").text, "Tus me gusta")
+        compare(findChild(scrollHeader, "pageScrollHeaderTitle").text, Backend.Library.currentTitle)
 
         scroller.contentY = scroller.originY
         scroller.contentHeight = oldContentHeight

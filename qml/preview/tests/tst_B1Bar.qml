@@ -33,7 +33,7 @@ TestCase {
         Theme.reduceMotion = false
     }
     function make(w) {
-        const bar = createTemporaryObject(barComponent, test, {width: w})
+        const bar = createTemporaryObject(barComponent, test, {width: w, maxWidth: w})
         verify(bar !== null)
         wait(0)
         return bar
@@ -74,7 +74,7 @@ TestCase {
     }
 
     function test_narrow_bar_overflows_into_more_without_overlap_data() {
-        return [{ tag: "860", w: 860 }, { tag: "1000", w: 1000 }, { tag: "1440", w: 1440 }]
+        return [{ tag: "760", w: 760 }, { tag: "1000", w: 1000 }, { tag: "1440", w: 1440 }]
     }
     function test_narrow_bar_overflows_into_more_without_overlap(data) {
         Backend.Library.mixPlaying = true
@@ -91,7 +91,7 @@ TestCase {
         for (const pair of [["playerBarLyrics", "playerBarLyricsItem"], ["playerBarQueue", "playerBarQueueItem"],
                             ["playerBarDevices", "playerBarDevicesItem"], ["playerBarMix", "playerBarMixItem"]])
             verify(findChild(bar, pair[0]).visible !== findChild(bar, pair[1]).shown, pair[0])
-        if (data.w === 860)
+        if (data.w === 760)
             verify(findChild(bar, "playerBarMixItem").shown && !findChild(bar, "playerBarLyricsItem").shown, "Mezclar is the first to fall into «Más», Letra the last")
     }
 
