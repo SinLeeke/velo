@@ -34,10 +34,10 @@ def hit(b, sharp=1.3):
 
 # --- what she holds -------------------------------------------------------------------------------
 INK = {"k": "ink", "P": "pop", "D": "popd", "L": "popl", "t": "tip", "c": "cush", "w": "white", "g": "leg", "b": "wing"}
-MIC_L = [" kkk ", "kLPPk", "kPPPk", "kPPDk", "kckk ", "ctk  ", "tk   "]          # the handle goes down to the near wing
-MIC_H = ["      kkk ", " kkkkkLPPk", "kctctkPPPk", " kkkkkPPDk", "      kkk "]      # held flat, as rappers do
-MIC_V = [" kkk ", "kLPPk", "kPPPk", "kPPDk", " kkk ", " kck ", " ktk ", " ktk ", "  k  "]
-MIC_T = ["  k  ", " ktk ", " ktk ", " kck ", " kkk ", "kPPDk", "kPPPk", "kLPPk", " kkk "]
+MIC_L = ["   kkk ", "  kLPPk", "  kPPPk", "  kPPDk", " kckkk ", "kwck   ", "kck    ", " k     "]     # the handle goes down to the near wing
+MIC_H = ["      kkk ", " kkkkkLPPk", "kcccwkPPPk", " kkkkkPPDk", "      kkk "]      # held flat, as rappers do
+MIC_V = [" kkk ", "kLPPk", "kPPPk", "kPPDk", " kkk ", " kwk ", " kck ", " kck ", "  k  "]
+MIC_T = ["  k  ", " kck ", " kck ", " kwk ", " kkk ", "kPPDk", "kPPPk", "kLPPk", " kkk "]
 HEART = [" kkk kkk ", "kPPPkPPPk", "kPLPPPPPk", "kPPPPPPDk", " kPPPPDk ", "  kPPDk  ", "   kDk   ", "    k    "]
 HEART_S = [" kk kk ", "kPPkPPk", "kPLPPDk", " kPPDk ", "  kDk  ", "   k   "]
 
@@ -53,14 +53,15 @@ def grip(f, near, x, y):
     best = None
     lo, hi = (-230, -20) if near else (-240, 60)
     for deg in range(lo, hi, 5):
-        for ln in (0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.15):
+        for ln in (0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.15):
             f[a], f[l] = deg, ln
             tx, ty = tip_px(f, near)
-            d = (tx - x)**2 + (ty - y)**2 + 0.4*abs(ln - 0.75)
+            d = (tx - x)**2 + (ty - y)**2 + 0.4*abs(ln - 0.7)
             if best is None or d < best[0]:
                 best = (d, deg, ln)
     f[a], f[l] = best[1], best[2]
     f["wx"] = 0 if near else f["wx"]
+    f["wn" if near else "rn"] = 0.7
     side = "l" if near else "r"
     if side not in f["front"]:
         f["front"] += side
@@ -75,20 +76,23 @@ def fingers(img, x, y):
     put(img, x + 2, y, "ink"); put(img, x, y + 2, "ink"); put(img, x + 1, y + 2, "ink"); put(img, x + 2, y + 2, "ink")
 
 
-def hold_mic(img, f, dx=0, dy=0, shake=0):
-    """Mic from the near wing up to just under the mouth."""
+def hold_mic(img, f, shake=0):
+    """Mic beside the mouth, its handle down in the near wing: the face stays in sight."""
     mx, my = f["mic"]
-    stamp(img, MIC_L, mx + dx + shake, my + dy)
-    fingers(img, mx - 1 + dx + shake, my + 5 + dy)
+    stamp(img, MIC_L, mx + shake, my)
+    fingers(img, mx - 1 + shake, my + 5)
 
 
-def with_mic(f, low=6, side=-3, shake=0):
-    """Puts the mic under her mouth (`low` pixels under its top edge) and the near wing on it."""
+MIC_FLOOR = 51          # with her head down the mic stops here, level with the mouth, instead of digging the floor
+
+
+def with_mic(f, drop=0, shake=0):
+    """Puts the mic next to her mouth (`drop` pixels lower on its way in or out) and the near wing on it."""
     x, y = mouth_px(f)
-    f["mic"] = (round(x) + side, round(y) + low)
+    f["mic"] = (round(x) - 10, min(round(y) + 2, MIC_FLOOR) + drop)
     f["wx"] = 0
     grip(f, True, f["mic"][0], f["mic"][1] + 6)
-    f["prop"] = (hold_mic, 0, 0, shake)
+    f["prop"] = (hold_mic, shake)
     return f
 
 
@@ -103,24 +107,30 @@ def line(img, x0, y0, x1, y1, col):
     return [(round(x0 + (x1 - x0)*k/n), round(y0 + (y1 - y0)*k/n)) for k in range(n + 1)]
 
 
-def stand(img, f, base, top, hands=True):
-    """Mic stand: a heavy foot on the floor, a pole that leans with her, the mic at its end."""
-    (bx, by), (tx, ty) = base, top
-    pole = line(img, bx, by, tx, ty + 3, None)
+def stand(img, f, base, mic):
+    """Mic stand: it stands beside her, so its silhouette reads, and tips over with her."""
+    (bx, by), (mx, my) = base, mic
+    pole = line(img, bx, by - 1, mx + 1, my + 3, None)
     for x, y in pole:
-        for ox in (-1, 1):
-            put(img, x + ox, y, "ink")
-    for x, y in pole:
-        put(img, x, y, "leg")
+        put(img, x - 1, y, "ink"); put(img, x + 1, y, "ink")
+    for k, (x, y) in enumerate(pole):
+        put(img, x, y, "white" if k == len(pole) - 3 else "cush")
     for x in range(-4, 5):
         put(img, bx + x, by, "ink")
-        if abs(x) < 4:
-            put(img, bx + x, by - 1, "popd" if x > 1 else "pop")
-    for x in (-4, 4):
-        put(img, bx + x, by - 1, "ink")
-    stamp(img, [" kkk ", "kLPPk", "kPPPk", "kPPDk", " kkk "], tx - 2, ty - 1)
-    if hands:
-        fingers(img, tx - 3, ty + 5); fingers(img, tx, ty + 6)
+        put(img, bx + x, by - 1, "ink" if abs(x) == 4 else "popd" if x > 1 else "pop")
+    stamp(img, [" kkk ", "kLPPk", "kPPPk", "kPPDk", " kkk "], mx - 2, my - 2)
+    if f.get("hand"):
+        fingers(img, f["hand"][0] - 1, f["hand"][1] - 1)
+
+
+def with_stand(f):
+    """The mic goes to her mouth as far as the stand allows; the far wing holds the pole."""
+    x, y = mouth_px(f)
+    mic = (max(33, min(46, round(x) + 6)), max(42, min(50, round(y) + 2)))
+    f["hand"] = (round(BASE[0] + (mic[0] + 1 - BASE[0])*0.55), round(BASE[1] + (mic[1] + 3 - BASE[1])*0.55))
+    grip(f, False, *f["hand"])
+    f["prop"] = (stand, BASE, mic)
+    return f
 
 
 def lantern(img, f, x, y, flame=0, lit=True, swing=0):
@@ -142,9 +152,9 @@ def lantern(img, f, x, y, flame=0, lit=True, swing=0):
 
 
 def tear(fr, i, f, stage, k):
-    """One tear from the near eye: it fills, rolls down the cheek, lets go and breaks on the floor."""
-    x, y = to_px(*body_xf(f)([(121 + f["tx"]*1.35, 139 + f["ty"]*1.35)])[0])
-    x, y = round(x) - 1, round(y) + 2
+    """One tear from the far eye, the cheek the mic leaves free: it fills, rolls down the cheek, lets go and breaks on the floor."""
+    x, y = to_px(*body_xf(f)([(163 + f["tx"]*1.35, 135 + f["ty"]*1.35)])[0])
+    x, y = round(x) + 1, round(y) + 2
     fr[i].setdefault("tears", []).append((stage, k, x, y))
 
 
@@ -181,10 +191,13 @@ def st_sway():
         lag = -math.cos(TAU*(t - 0.08))
         far = bump(4*t, 2.1, 2.7, 3.3, 3.9)              # once a bar she looks up at the memory
         fr.append(pose(rot=7*s, bend=14*lag, dx=7*s, sy=0.95 + 0.03*abs(s) + 0.03*far, sx=1.02 - 0.015*far, tx=3*lag + 3 + 7*far, ty=5 - 12*far, crest=20 - 8*lag - 8*far,
-                       wl=-160, wr=-104 + 7*lag, ll=0.62, lr=0.82, front="l", l=(0, -4*max(0, s), 10*max(0, s)), r=(0, -4*max(0, -s), -10*max(0, -s)),
+                       wr=-104 + 7*lag, lr=0.82, l=(0, -4*max(0, s), 10*max(0, s)), r=(0, -4*max(0, -s), -10*max(0, -s)),
                        eyes="half" if 0.52 < t < 0.98 else "closed", look=(1, -1) if far > 0.4 else (0, 0), mouth="soft"))
-    leaf(fr, 4, 26, 41, 4)
-    return follow(fr, True, phones=0.4, wings=0)
+    follow(fr, True, phones=0.4, wings=0)
+    for f in fr:
+        x, y = mouth_px(f)
+        grip(f, True, round(x) - 5, min(54, round(y) + 7))
+    return leaf(fr, 4, 27, 40, 1)
 
 
 def leaf(fr, start, life, x, y, col="pop"):
@@ -192,24 +205,44 @@ def leaf(fr, start, life, x, y, col="pop"):
     n = len(fr)
     for k in range(life):
         t = k/(life - 1)
-        fr[(start + k) % n]["fx"].append((("petal1", "petal2")[k//3 % 2], x + 4.5*math.sin(TAU*t*1.6), y + 38*t, col, True))
+        fr[(start + k) % n]["fx"].append((("leaf1", "leaf3", "leaf2", "leaf3")[k//3 % 4], x + 4*math.sin(TAU*t*1.6), y + 41*t, col, True))
     return fr
 
 
 def st_mope():
-    """Sad: sits on the edge with her feet hanging, looks at them, and lets out one long sigh a bar."""
+    """Sad: sits on the edge with a withered flower, looks at it, and lets out one long sigh a bar; a petal lets go."""
     n, fr = 40, []
     for i in range(n):
         t = i/n
         sigh = bump(4*t, 1.8, 2.5, 2.7, 3.6)
         out = bump(4*t, 2.6, 2.9, 3.3, 3.9)
-        fr.append(pose(dy=-32, air=True, l=(0, 20, 13*math.sin(TAU*t)), r=(0, 20, 13*math.sin(TAU*t + 2.2)), sy=0.84 + 0.10*sigh - 0.04*out, sx=1.07 - 0.05*sigh + 0.02*out,
-                       rot=4 + 2*math.sin(TAU*t) - 3*sigh, bend=15 - 12*sigh, tx=4, ty=13 - 9*sigh + 2*out, crest=60 - 22*sigh, hy=3, fold=-20 + 10*sigh,
-                       eyes="blink" if i in (4, 5) else "closed" if 0.5 < t < 0.82 else "sad", mouth="breath" if 0.66 < t < 0.8 else "frown", look=(0, 1)))
-    follow(fr, True, phones=0.4)
+        f = pose(dy=-32, air=True, l=(0, 20, 13*math.sin(TAU*t)), r=(0, 20, 13*math.sin(TAU*t + 2.2)), sy=0.86 + 0.09*sigh - 0.04*out, sx=1.06 - 0.05*sigh + 0.02*out,
+                 rot=-2 + 2*math.sin(TAU*t) - 2*sigh, bend=2 - 8*sigh, tx=-5 + 5*sigh, ty=9 - 9*sigh + 2*out, crest=56 - 22*sigh, hy=2, wl=-66 + 3*math.sin(TAU*t) + 7*sigh, ll=0.74, wn=0.75, wr=-108, lr=0.7,
+                 eyes="blink" if i in (4, 5) else "hurt" if 0.5 < t < 0.84 else "sad", mouth="breath" if 0.66 < t < 0.8 else "frown", look=(0, 0) if 0.45 < t < 0.9 else (-1, 1))
+        f["prop"] = (flower, max(0, i - 29) if i >= 29 else None, round(1.4*sigh))
+        fr.append(f)
+    follow(fr, True, phones=0.4, wings=0)
     for k in range(4):
         fr[int(0.7*n) + k]["fx"].append((("puff1", "puff2", "puff", "puff2")[k], 38 + 2*k, 33 + k//2, "glow"))
     return fr
+
+
+def flower(img, f, petal, lift):
+    """A tulip that gave up: the stem in her wing, the head hanging, one petal on its way down."""
+    x, y = tip_px(f)
+    x, y = round(x), round(y)
+    stem = [(0, 2), (0, 1), (0, 0), (0, -1), (0, -2), (0, -3), (0, -4), (-1, -5), (-1, -6), (-2, -7), (-3, -7), (-4, -7), (-5, -6)]
+    for xx, yy in stem:
+        for ox, oy in ((1, 0), (-1, 0), (0, -1), (0, 1)):
+            put(img, x + xx + ox, y + yy + oy - (lift if yy < -4 else 0), "ink")
+    stamp(img, [" kkkk ", "kkPPkk", "kPLPPk", "kPPPDk", "kPPDDk", "kPkDkk", " k k  "], x - 8, y - 6 - lift)
+    for xx, yy in stem:
+        put(img, x + xx, y + yy - (lift if yy < -4 else 0), "leg")
+    fingers(img, x - 1, y)
+    if petal is not None:
+        px, py = x - 7 + round(1.6*math.sin(petal*0.9)), y + 1 + round(petal*1.4)
+        for xx, yy in ((0, 0), (1, 0), (1, 1)):
+            put(img, px + xx, min(61, py) + yy, "pop")
 
 
 def st_cuddle():
@@ -219,12 +252,12 @@ def st_cuddle():
         t = i/n
         s, lag = math.sin(TAU*t), math.sin(TAU*(t - 0.07))
         hug = bump(4*t, 1.6, 2.1, 2.7, 3.4)
-        f = pose(rot=7*s - 2*hug, bend=9*lag, dx=5*s, sy=0.97 + 0.02*math.cos(2*TAU*t) - 0.04*hug, sx=1.02 + 0.03*hug, tx=4*lag, ty=2 + 3*hug, crest=16 - 7*lag, blush=True,
-                 l=(0, -4*max(0, s), 8*max(0, s)), r=(0, -4*max(0, -s), -8*max(0, -s)), eyes="closed" if 0.3 < t < 0.86 else "half", mouth="closed")
+        f = pose(rot=7*s - 2*hug, bend=9*lag, dx=5*s, sy=0.98 + 0.02*math.cos(2*TAU*t) - 0.04*hug, sx=1.02 + 0.03*hug, tx=3*lag, ty=-9 + 3*hug, crest=16 - 7*lag, blush=True,
+                 l=(0, -4*max(0, s), 8*max(0, s)), r=(0, -4*max(0, -s), -8*max(0, -s)), eyes="happy" if 0.36 < t < 0.86 else "half", mouth="closed")
         x, y = mouth_px(f)
         beat = hit(4*t) > 0.75 or hug > 0.6
-        cx, cy = round(x) - 1, round(y) + (6 if hug < 0.5 else 5)
-        grip(f, True, cx - 4, cy + 5); grip(f, False, cx + 5, cy + 5)
+        cx, cy = round(x) - 1, round(y) + 4
+        grip(f, True, cx - 5, cy + 5); grip(f, False, cx + 5, cy + 5)
         f["prop"] = (heart, cx, cy, beat)
         fr.append(f)
     rise(fr, 14, 15, ["heart1", "heart", "heart", "heart1"], 40, 15, 3, -13, 2, "pop")
@@ -234,7 +267,7 @@ def st_cuddle():
 def heart(img, f, cx, cy, big):
     rows = HEART if big else HEART_S
     stamp(img, rows, cx - len(rows[0])//2, cy + (0 if big else 1))
-    fingers(img, cx - 6, cy + 3); fingers(img, cx + 4, cy + 3)
+    fingers(img, cx - 6, cy + 4); fingers(img, cx + 4, cy + 4)
 
 
 def st_prowl():
@@ -308,7 +341,7 @@ def sad_song(cry):
         t = i/n
         s, lag = math.sin(TAU*t), math.sin(TAU*(t - 0.09))
         up = bump(4*t, 1.4, 2.2, 3.0, 3.8)
-        f = pose(rot=5*s + 3 - 7*up, bend=8*lag + 9 - 17*up, dx=5*s, sy=0.89 + 0.02*math.sin(2*TAU*t) + 0.10*up, sx=1.05 - 0.06*up, tx=4 + 2*lag - 2*up, ty=10 - 13*up,
+        f = pose(rot=5*s + 3 - 7*up, bend=8*lag + 9 - 17*up, dx=5*s, sy=0.91 + 0.02*math.sin(2*TAU*t) + 0.08*up, sx=1.04 - 0.05*up, tx=4 + 2*lag - 2*up, ty=6 - 9*up,
                  crest=50 - 30*up, hy=2, wr=-106 + 5*lag + 26*up, lr=0.82, eyes="hurt", mouth="hurt.m")
         fr.append(f)
     follow(fr, True, phones=0.4, wings=0)
@@ -362,11 +395,16 @@ def st_sing_tender():
         s, lag = -math.cos(TAU*t), -math.cos(TAU*(t - 0.07))
         give = bump(4*t, 1.7, 2.6, 3.0, 3.9)
         f = pose(rot=6*s + 2*give, bend=10*lag - 3*give, dx=6*s, sy=0.97 + 0.02*math.cos(2*TAU*t) + 0.05*give, sx=1.01 - 0.03*give, tx=3*lag + 3*give, ty=2 - 7*give, crest=14 - 14*give, blush=True,
-                 wr=-198 + 178*give, lr=0.66 + 0.54*give, front="r" if give < 0.42 else "", l=(0, -4*max(0, s), 8*max(0, s)), r=(0, -4*max(0, -s), -8*max(0, -s)),
+                 wr=-20, lr=1.2, front="r" if give < 0.42 else "", l=(0, -4*max(0, s), 8*max(0, s)), r=(0, -4*max(0, -s), -8*max(0, -s)),
                  eyes="half" if give < 0.3 else "closed", mouth="soft")
         fr.append(f)
     follow(fr, True, phones=0.4, wings=0)
-    for f in fr:
+    for i, f in enumerate(fr):
+        give = bump(i/8, 1.7, 2.6, 3.0, 3.9)
+        if give < 0.95:                  # folded, the tip rests on her chest, under the mouth
+            x, y = mouth_px(f)
+            g = grip(dict(f), False, round(x) + 3, min(56, round(y) + 8))
+            f["wr"], f["lr"], f["rn"] = g["wr"] + (f["wr"] - g["wr"])*give, g["lr"] + (f["lr"] - g["lr"])*give, g["rn"] + (1 - g["rn"])*give
         with_mic(f)
     rise(fr, 19, 14, ["heart1", "heart", "heart2", "heart2", "heart", "heart1"], 43, 20, 3, -17, 2, "pop")
     return fr
@@ -393,7 +431,7 @@ def st_sing():
 
 def st_sing_point():
     """Happy, second half: finds you in the crowd, points at you on the accent and winks."""
-    you = dict(sy=0.98, sx=1.01, rot=9, bend=13, dx=7, tx=12, ty=1, wr=-22, lr=1.42, eyes=("open", "happy"), look=(1, 0), mouth="said.m", l=(-8, 0, 8), r=(6, 0, 0))
+    you = dict(sy=0.98, sx=1.01, rot=9, bend=13, dx=3, tx=12, ty=0, wr=-22, lr=1.25, eyes=("open", "happy"), look=(1, 0), mouth="said.m", l=(-8, 0, 8), r=(6, 0, 0))
     ks = [(0, HAPPY0), (3, dict(sy=1.06, sx=0.97, rot=-7, bend=-8, wr=24, eyes="happy", mouth="said.m")), (6, {**you, "e": "back"}), (9, {**you, "sy": 1.02}), (12, {**you, "sy": 0.93, "sx": 1.04, "rot": 11}), (15, {**you, "sy": 1.03, "rot": 7}),
           (18, dict(sy=0.88, sx=1.07, wr=-70, eyes="happy", mouth="said.m")), (21, dict(sy=1.12, sx=0.94, dy=-20, air=True, rot=-5, wr=40, lr=1.3, eyes="happy", mouth="said.m", l=(0, -5, -14), r=(0, -5, 14), e="out"))]
     fr = follow(act(24, ks, True), True)
@@ -439,7 +477,7 @@ def st_sing_euphoric():
     fr = follow(act(48, ks, True), True, crest=1.1)
     for i, f in enumerate(fr):
         shake = i % 2 if 29 <= i <= 40 else 0
-        with_mic(f, low=7, side=-4, shake=shake)
+        with_mic(f, shake=shake)
         for a, start in ((5, 0.5), (17, 0.0), (28, 0.25)):
             k = i - a
             if 0 <= k < 7:
@@ -493,38 +531,33 @@ def st_sing_rap_flex():
     return fr
 
 
-BASE = (41, PIVOT[1] - 1)
-ROCK0 = dict(sy=0.84, sx=1.07, rot=12, bend=24, tx=7, ty=15, eyes="rage", mouth="flat", l=(-14, 0, 0), r=(11, 0, 0), e="in")
+BASE = (53, PIVOT[1] - 1)
+ROCK0 = dict(sy=0.84, sx=1.07, rot=9, bend=18, tx=5, ty=8, wl=-70, ll=0.9, eyes="rage", mouth="flat", l=(-14, 0, 0), r=(9, 0, 0), e="in")
 
 
 def rock(ks, shake=()):
     fr = follow(act(24, ks, True), True, crest=1.4, phones=1.1)
     for i, f in enumerate(fr):
-        j = (i % 2)*2 - 1 if i in shake else 0
-        f["dx"] += 2.5*j
-        x, y = mouth_px(f)
-        top = (round(x) + 1, round(y) + 7)
-        f["wx"] = 0
-        grip(f, True, top[0] - 2, top[1] + 6); grip(f, False, top[0] + 2, top[1] + 7)
-        f["prop"] = (stand, BASE, top)
+        f["dx"] += 2.5*((i % 2)*2 - 1) if i in shake else 0
+        with_stand(f)
     return fr
 
 
 def st_sing_rock():
-    """Feet nailed down, both wings on the stand: the head goes down with the snare and comes up shouting."""
-    up = dict(sy=1.07, sx=0.96, rot=-6, bend=-12, tx=1, ty=-8, eyes="rage", mouth="flat", l=(-14, 0, 0), r=(11, 0, 0), e="out")
-    ks = [(0, ROCK0), (3, up), (6, {**ROCK0, "rot": 5, "bend": 12, "ty": 9, "tx": 9}), (9, {**up, "rot": -9, "bend": -16}), (12, ROCK0), (15, up), (18, {**ROCK0, "rot": -4, "bend": -6, "tx": -4, "ty": 9, "eyes": "angry"}), (21, {**up, "rot": 2, "bend": 2, "eyes": "angry"})]
+    """Feet nailed down, one wing on the stand, the other beating the air: the head goes down with the snare and comes up shouting."""
+    up = dict(sy=1.07, sx=0.96, rot=-5, bend=-10, tx=2, ty=-7, wl=30, ll=1.1, eyes="rage", mouth="flat", l=(-14, 0, 0), r=(9, 0, 0), e="out")
+    ks = [(0, ROCK0), (3, up), (6, {**ROCK0, "rot": 5, "bend": 12, "ty": 8, "tx": 8, "wl": -30}), (9, {**up, "rot": -8, "bend": -14, "wl": 44}), (12, ROCK0), (15, up), (18, {**ROCK0, "rot": -3, "bend": -4, "tx": -3, "ty": 8, "wl": -40, "eyes": "angry"}), (21, {**up, "rot": 2, "bend": 2, "wl": 40, "eyes": "angry"})]
     fr = rock(ks)
-    for f0 in (0, 12):
+    for f0 in (3, 15):
         for k in range(3):
-            fr[f0 + k]["fx"].append((("spark", "spark5", "crumb")[k], 45 - (k == 1), 12 - 3*k, "pop"))
+            fr[f0 + k]["fx"].append((("spark", "spark5", "crumb")[k], 4 - (k == 1), 14 - 2*k, "pop"))
     return fr
 
 
 def st_sing_rock_scream():
     """The long shout: drags the stand back with her, shakes with it, and comes down like a door."""
-    back = dict(sy=1.13, sx=0.94, rot=-17, bend=-27, tx=-6, ty=-15, eyes="squeeze", mouth="loud.m", l=(-16, 0, 0), r=(8, 0, -6), e="out")
-    ks = [(0, ROCK0), (4, back), (8, {**back, "rot": -19}), (13, {**back, "rot": -20, "sy": 1.15}), (17, {**back, "rot": -18}), (20, {**back, "rot": -4, "bend": -4, "sy": 1.05, "e": "in"})]
+    back = dict(sy=1.13, sx=0.94, rot=-15, bend=-24, tx=-4, ty=-14, wl=-22, ll=1.1, eyes="squeeze", mouth="loud.m", l=(-12, 0, 0), r=(8, 0, -6), e="out")
+    ks = [(0, ROCK0), (4, back), (8, {**back, "rot": -17}), (13, {**back, "rot": -18, "sy": 1.15}), (17, {**back, "rot": -16}), (20, {**back, "rot": -4, "bend": -4, "sy": 1.05, "wl": 40, "e": "in"})]
     fr = rock(ks, range(5, 18))
     for i, f in enumerate(fr):
         for a in (4, 10):
@@ -542,14 +575,14 @@ def st_sing_whisper():
         t = i/n
         s, lag = math.sin(TAU*t), math.sin(TAU*(t - 0.08))
         close = bump(4*t, 1.9, 2.5, 3.0, 3.7)
-        f = pose(dy=-32, air=True, l=(0, 20, 15*math.sin(TAU*t)), r=(0, 20, 15*math.sin(TAU*t + 2.4)), rot=5*s, bend=8*lag, tx=3*lag, ty=3 + 3*close, sy=0.93 + 0.02*math.cos(2*TAU*t) - 0.02*close,
+        f = pose(dy=-32, air=True, l=(0, 20, 15*math.sin(TAU*t)), r=(0, 20, 15*math.sin(TAU*t + 2.4)), rot=5*s, bend=8*lag, tx=3*lag, ty=-6 + 3*close, sy=0.93 + 0.02*math.cos(2*TAU*t) - 0.02*close,
                  sx=1.03 + 0.01*close, crest=16 - 6*lag, eyes="closed" if t < 0.6 or t > 0.84 else "half", mouth="soft.m", blush=0.55 < t < 0.9)
         fr.append(f)
     follow(fr, True, phones=0.4, wings=0)
     for f in fr:
         x, y = mouth_px(f)
-        m = (round(x) - 2, round(y) + 5)
-        grip(f, True, m[0] - 1, m[1] + 5); grip(f, False, m[0] + 5, m[1] + 5)
+        m = (round(x) - 2, round(y) + 4)
+        grip(f, True, m[0], m[1] + 6); grip(f, False, m[0] + 4, m[1] + 6)
         f["prop"] = (cupped, *m)
     notes(fr, 5, 18, 41, 20, 3, -14, 2, "cush", False)
     return fr
@@ -557,7 +590,7 @@ def st_sing_whisper():
 
 def cupped(img, f, x, y):
     stamp(img, MIC_V[:7], x, y)
-    fingers(img, x - 1, y + 4); fingers(img, x + 3, y + 4)
+    fingers(img, x - 1, y + 5); fingers(img, x + 3, y + 5)
 
 
 def st_sing_mystery():
@@ -599,7 +632,7 @@ def take_softly(first, n=8):
         f["wl"], f["wr"], f["front"] = (None if first["wl"] is None or k < 0.2 else first["wl"]), None if first["wr"] is None or k < 0.3 else -75 + (first["wr"] + 75)*s01(k), ""
         drop = round(12*(1 - s01((k - 0.15)/0.6)))
         if first.get("mic"):
-            with_mic(f, low=6 + drop)
+            with_mic(f, drop=drop)
             if drop > 9:
                 f["prop"], f["wl"], f["front"] = None, -60 - 40*k, ""
         out.append(f)
@@ -620,7 +653,7 @@ def toss(first, n=9):
         if 3 <= i <= 6:
             f["prop"] = (flying_mic, i, (30, 9, 2, 8)[i - 3] if i > 3 else 26)
         elif i == 7:
-            with_mic(f, low=1)
+            with_mic(f, drop=-5)
         elif i == 8:
             with_mic(f)
     return out
@@ -639,20 +672,14 @@ def drop_stand(first, n=9):
     for i, f in enumerate(out):
         if i < 1:
             continue
-        x, y = mouth_px(f)
-        rest = (43, 34)
-        if i < 3:
-            off = (-30, -12)[i - 1]
-            f["prop"] = (stand, (BASE[0], BASE[1] + off), (rest[0], rest[1] + off), False)
-        elif i < 6:
-            f["prop"] = (stand, BASE, (rest[0] + (0, 2, -1)[i - 3], rest[1]), False)
+        rest = (48, 43)
+        if i < 6:
+            off = (0, -34, -14, 0, 0, 0)[i]
+            f["prop"] = (stand, (BASE[0], BASE[1] + off), (rest[0] + (0, 0, 0, -2, 2, -1)[i], rest[1] + off))
         else:
-            k = (i - 5)/3
-            top = (round(rest[0] + (x + 1 - rest[0])*k), round(rest[1] + (y + 7 - rest[1])*k))
-            grip(f, True, top[0] - 2, top[1] + 6); grip(f, False, top[0] + 2, top[1] + 7)
-            f["prop"] = (stand, BASE, top)
+            with_stand(f)
         if 3 <= i < 7:
-            f["fx"] += [(("puff", "puff2", "puff2", "puff1")[i - 3], 26 - (i - 3)*2, 44, "glow"), (("puff", "puff2", "puff2", "puff1")[i - 3], 37 + (i - 3)*2, 44, "glow")]
+            f["fx"] += [(("puff", "puff2", "puff2", "puff1")[i - 3], 38 - (i - 3)*2, 44, "glow"), (("puff", "puff2", "puff2", "puff1")[i - 3], 48 + (i - 3), 44, "glow")]
     return out
 
 
@@ -688,7 +715,7 @@ def light_up(first, n=9):
             continue
         inner = None
         if first.get("mic") and i >= 5:
-            with_mic(f, low=(14, 11, 8, 6)[i - 5])
+            with_mic(f, drop=(8, 5, 2, 0)[i - 5])
             inner = f["prop"]
         elif i < 5:
             f["wl"] = None
@@ -724,11 +751,12 @@ def put_away(first, n=6):
                 grip(f, True, f["mic"][0] + 1, f["mic"][1] + 2)
                 f["prop"] = (flat_mic,)
             else:
-                with_mic(f, low=6 + round(12*k))
+                with_mic(f, drop=round(12*k))
         elif first["prop"] and first["prop"][0] is stand:
             lean = round(5*k)
-            f["wl"], f["wr"] = -60 - 20*k, -60 - 20*k
-            f["prop"] = (stand, (BASE[0], BASE[1] + round(30*max(0, k - 0.4))), (43 + lean, 36 + round(34*k)), False) if k < 0.9 else None
+            f["wl"], f["wr"], f["hand"] = -60 - 20*k, -60 - 20*k, None
+            down = round(40*max(0, k - 0.3))
+            f["prop"] = (stand, (BASE[0], BASE[1] + down), (48 + lean//2, 43 + down)) if k < 0.7 else None
         else:
             f["prop"] = None
             f["wl"] = None
@@ -754,7 +782,7 @@ def song(fn, fpb, still, family=None, intro=None, outro=None, pivot=(24, 46), be
 SIT = (24, 40)
 SONGS = {
     "listen": song(st_listen, 8, 0), "sway": song(st_sway, 8, 21),
-    "mope": song(st_mope, 10, 4, pivot=SIT), "cuddle": song(st_cuddle, 8, 18), "prowl": song(st_prowl, 8, 26, intro=light_up, outro=put_away),
+    "mope": song(st_mope, 10, 12, pivot=SIT), "cuddle": song(st_cuddle, 8, 18), "prowl": song(st_prowl, 8, 26, intro=light_up, outro=put_away),
     "bounce": song(st_bounce, 6, 16, intro=of(cap_on, mic=False), outro=put_away),
     "sing": song(st_sing, 6, 3, "sing", toss, put_away), "sing_point": song(st_sing_point, 6, 7, "sing", toss, put_away),
     "sing_sad": song(st_sing_sad, 8, 1, "sing_sad", take_softly, put_away), "sing_sad_tear": song(st_sing_sad_tear, 8, 13, "sing_sad", take_softly, put_away),

@@ -8,6 +8,7 @@ A pose is a dict; anything missing comes from REST. Lengths are svg units (5 = 1
   crest, hx, hy     feather angle and headphones offset (follow() adds the lag to all three)
   wl wr             near / far wing: None = folded, 0 = up and out, 45 = straight up, -45 = level, -100 = down
   ll lr, wx         wing length and curl of the tip
+  wn rn             how narrow the open near / far wing is: under 1 it reads as an arm, not a blanket
   fold              angle of the folded near wing
   l r               feet as (dx, dy, angle)
 Discrete: eyes, mouth, look (px), glow, back, mirror, front (wings over the body), hat, prop, air, fx.
@@ -103,7 +104,7 @@ SH = {k: flatten(v) for k, v in P.items()}
 
 # --- poses ------------------------------------------------------------------------------------
 NUM = dict(sx=1.0, sy=1.0, rot=0.0, dx=0.0, dy=0.0, bend=0.0, tx=0.0, ty=0.0, crest=0.0, hx=0.0, hy=0.0,
-           ll=1.0, lr=1.0, wx=0.0, fold=0.0)
+           ll=1.0, lr=1.0, wx=0.0, wn=1.0, rn=1.0, fold=0.0)
 DISCRETE = dict(eyes="open", mouth="closed", look=(0, 0), glow=False, back=False, mirror=False, front="", prop=None,
                 air=False, blush=False, hat=False)
 REST = {**NUM, **DISCRETE, "wl": None, "wr": None, "l": (0, 0, 0), "r": (0, 0, 0), "fx": []}
@@ -202,6 +203,19 @@ def curl(pts, deg, c, extra=0.0, reach=70.0, length=1.0):
     return out
 
 
+def slim(pts, k, root, tip):
+    """Narrows a feather about its own axis."""
+    if k == 1:
+        return pts
+    ax, ay = tip[0] - root[0], tip[1] - root[1]
+    n = math.hypot(ax, ay); ax, ay = ax/n, ay/n
+    out = []
+    for x, y in pts:
+        u, v = (x - root[0])*ax + (y - root[1])*ay, ((y - root[1])*ax - (x - root[0])*ay)*k
+        out.append((root[0] + u*ax - v*ay, root[1] + u*ay + v*ax))
+    return out
+
+
 def move(pts, dx, dy):
     return [(x+dx, y+dy) for x, y in pts]
 
@@ -255,11 +269,11 @@ def draw_frame(f):
             fill(xf(rot(SH["wing_tip"], f["fold"], (84, 150))), "tip")
         else:
             for part, col in (("wing_ol", "wing"), ("wing_otip", "tip")):
-                fill(xf(curl(SH[part], f["wl"], SHOULDER_L, f["wx"], 78, f["ll"])), col)
+                fill(xf(curl(slim(SH[part], f["wn"], SHOULDER_L, (30, 106)), f["wl"], SHOULDER_L, f["wx"], 78, f["ll"])), col)
 
     def wing_r():
         if f["wr"] is not None:
-            fill(xf(curl(SH["wing_or"], -f["wr"], SHOULDER_R, -f["wx"], 62, f["lr"])), "wing")
+            fill(xf(curl(slim(SH["wing_or"], f["rn"], SHOULDER_R, (222, 112)), -f["wr"], SHOULDER_R, -f["wx"], 62, f["lr"])), "wing")
 
     fill(xf(curl(SH["crest"], f["crest"], CREST_ROOT, 0, 46)), "body")
     fill(xf(SH["body"]), "body")
@@ -468,7 +482,7 @@ GLYPHS = {
     "bang": ["##", "##", "##", "..", "##"], "ask": ["###", "..#", ".#.", "...", ".#."], "dot": ["##", "##"], "tear": [".#.", "###", "###"],
     "drop": ["#", "#"], "spark": [".#.", "###", ".#."], "spark5": ["..#..", "..#..", "##.##", "..#..", "..#.."],
     "heart1": ["#.#", ".#."], "heart": ["#.#", "###", ".#."], "heart2": [".#.#.", "#####", "#####", ".###.", "..#.."],
-    "petal1": ["##", ".#"], "petal2": [".##", "##."], "ray": ["#", "#", "#"], "dash": ["###"], "drip": [".#.", "###"], "splash": ["#.#"],
+    "petal1": ["##", ".#"], "petal2": [".##", "##."], "leaf1": ["..##", ".###", "###."], "leaf2": [".#..", "###.", ".###"], "leaf3": ["####", ".##."], "ray": ["#", "#", "#"], "dash": ["###"], "drip": [".#.", "###"], "splash": ["#.#"],
     "puff1": ["#"], "puff": [".##.", "####"], "puff2": ["#..#"], "arc": ["#..", ".#.", ".#.", "#.."], "crumb": ["#"],
 }
 
