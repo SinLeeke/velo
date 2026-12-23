@@ -75,12 +75,13 @@ TestCase {
         m.oneShot = ""
         veli.x = m.maxX
         lib.queueInset = 340
-        tryVerify(() => m.physical === "" && veli.x + veli.width <= lib.width - 340, 3000)
+        const edge = () => m.mapToItem(lib, veli.x + veli.width, 0).x
+        tryVerify(() => m.physical === "" && edge() <= lib.width - 340, 3000)
         lib.queueInset = 0
         Theme.reduceMotion = true
         veli.x = m.maxX
         lib.queueInset = 340
-        verify(veli.x + veli.width <= lib.width - 340)      // Reducir movimiento: at once
+        verify(edge() <= lib.width - 340)      // Reducir movimiento: at once
         lib.queueInset = 0
     }
 

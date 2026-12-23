@@ -1031,7 +1031,7 @@ QtObject {
         property real side: dock                                 // its width now (Library writes it: dock … drawer)
         readonly property int searchRest: theme.px(230)
         readonly property int searchOpen: theme.px(440)
-        readonly property int drawer: theme.px(292)              // the bar open: names, filters, order
+        readonly property int drawer: theme.px(300)              // the bar open: names, filters, order
         readonly property int pageMin: theme.px(560)             // with less than this left, it opens over the page
         readonly property int gap: theme.px(28)                  // from the dock to the page's text
         readonly property real left: edge + side + gap           // where the page's text begins

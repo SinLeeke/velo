@@ -314,14 +314,13 @@ TestCase {
         Backend.Library.currentKind = "playlist"
         verify(djBtn.visible)
 
-        // Immersive playlist header collapses into compact bar on scroll.
+        // The big title joins the strip on scroll, and comes back.
         const list = page.listView
-        const bar = findChild(page, "mixCompactHeader")
         tryVerify(() => list.contentHeight > list.height)
         list.positionViewAtEnd()
-        tryCompare(bar, "pinned", true)
+        tryVerify(() => page.folded > 0.99)
         list.positionViewAtBeginning()
-        tryCompare(bar, "pinned", false)
+        tryVerify(() => page.folded < 0.01)
 
         // Contrast check across all 6 presets dark/light for new secondary/tertiary labels.
         for (const mode of ["dark", "light"]) {

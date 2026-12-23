@@ -705,9 +705,9 @@ Item {
     readonly property alias songFlight: songFlight
     // V2: Veli, the optional mascot (Ajustes · mascotEnabled), above everything; nothing runs while off.
     Loader {
-        // She lives on the island: its top is her floor.
-        x: root.stageAxis - width / 2
-        width: Math.min(root.width, Theme.stage.islandRest)
+        // She lives on the island: its top is her floor, as far as it is flat, and no further.
+        x: player.x + Theme.stage.islandRadius
+        width: Math.max(0, player.width - 2 * Theme.stage.islandRadius)
         height: parent.height
         z: 50
         active: Backend.Settings.mascotEnabled === true

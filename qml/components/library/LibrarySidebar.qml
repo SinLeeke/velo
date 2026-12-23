@@ -512,7 +512,7 @@ Item {
                         objectName: "sidebarChip_" + modelData.kind
                         // Podcasts only when the library could read them (showsStatus).
                         visible: modelData.kind !== "show" || Backend.Library.showsStatus !== "unavailable"
-                        leftPadding: Theme.px(9)        // the three main kinds fit the default sidebar whole
+                        leftPadding: Theme.px(8)        // the four kinds fit the open bar whole
                         rightPadding: leftPadding
                         text: modelData.label
                         selected: Backend.Library.sidebarFilter === modelData.kind
