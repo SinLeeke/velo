@@ -612,6 +612,7 @@ Item {
     // E6: "Ver créditos" from the song menus of this view (Nav.showCredits).
     CreditsDialog { id: creditsDialog }
     readonly property alias creditsDialog: creditsDialog
+    readonly property alias themeButton: themeButton   // light/dark is born here (Main → ThemeReveal)
     Shortcut { sequence: "Alt+Left"; enabled: root.visible; onActivated: root.goBack() }
     Shortcut { sequence: "Alt+Right"; enabled: root.visible; onActivated: root.goForward() }
     Component.onCompleted: { noticeOn = noticeWanted; navigate("home", "", "") }

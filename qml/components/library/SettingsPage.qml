@@ -1179,6 +1179,7 @@ FocusScope {
                             label: qsTr("Tema")
                             keywords: qsTr("claro oscuro modo")
                             VSegmented {
+                                id: themeChoice
                                 name: qsTr("Tema")
                                 model: [
                                     { value: "system", label: qsTr("Sistema") },
@@ -1186,7 +1187,7 @@ FocusScope {
                                     { value: "dark", label: qsTr("Oscuro") }
                                 ]
                                 current: Backend.Settings.theme
-                                onActivated: value => Backend.Settings.theme = value
+                                onActivated: value => { Theme.revealFrom = themeChoice; Backend.Settings.theme = value }
                                 // P5a: the mode under the cursor shows in the colour preview below.
                                 HoverHandler {
                                     id: modeHover

@@ -183,6 +183,7 @@ FocusScope {
     readonly property real queueBottomReserve: bandReserve
     // T8: the title strip's sleep timer stays left of the tool pill (Main → TitleBar).
     readonly property real titleTrailingReserve: width - toolPill.x + Theme.space.md
+    readonly property Item themeButton: toolPill.themeButton   // light/dark is born here (Main → ThemeReveal)
 
     // ------------------------------------------------------------ S1-NP choreography
     property real presence: 1

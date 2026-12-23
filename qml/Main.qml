@@ -96,7 +96,8 @@ Window {
 
     // Settings → Appearance drives light/dark ("system" follows Windows). Every change, from any
     // view (Library and Now Playing buttons, Settings, Windows itself), goes through applyTheme:
-    // A1 photographs the window first, flips the theme under the photo and fades the photo away.
+    // ThemeReveal photographs the window, flips the theme under the photo and lets the new one flood
+    // out of the button that asked (Theme.revealFrom, or the theme button on screen).
     function applyTheme() {
         const mode = Backend.Settings.theme
         const systemDark = Qt.styleHints.colorScheme === Qt.ColorScheme.Dark
@@ -105,11 +106,25 @@ Window {
             Theme.mode = Backend.Settings.theme
             Theme.systemDark = Qt.styleHints.colorScheme === Qt.ColorScheme.Dark
         }
-        if (nextDark === Theme.dark) {
-            set()                            // same colours ("dark" ↔ "system" while dark): nothing to fade
-            return
-        }
-        snapshotFade.run(set, Theme.motion.themeFade, Theme.motion.easeInOut, null)
+        const from = Theme.revealFrom || themeButton
+        Theme.revealFrom = null
+        if (nextDark === Theme.dark && !themeReveal.running)
+            set()                            // same colours ("dark" ↔ "system" while dark): nothing to show
+        else if (themeReveal.ready && snapshotFade.windowShown())
+            themeReveal.run(set, nextDark, from)
+        else
+            snapshotFade.run(set, Theme.motion.themeFade, Theme.motion.easeInOut, null)
+    }
+    // The theme button on screen. It asks for the opposite of what it sees; while the live theme is not
+    // yet the one asked for (going back, or about to flip) that changes nothing: the press means «no, this one».
+    readonly property var themeView: shownView === "nowplaying" ? npLoader.item : viewLoader.item
+    readonly property Item themeButton: themeView && "themeButton" in themeView ? themeView.themeButton : null
+    Connections {
+        target: root.themeButton
+        ignoreUnknownSignals: true
+        property bool pending: false
+        function onPressed() { pending = themeReveal.pending }
+        function onClicked() { if (pending && themeReveal.pending) Backend.Settings.theme = Theme.dark ? "dark" : "light" }
     }
     Connections {
         target: Backend.Settings
@@ -232,6 +247,7 @@ Window {
     onScreenChanged: reportDisplayRate()
     Component.onCompleted: {
         Theme.mode = Backend.Settings.theme   // before the first frame: no theme flash
+        Theme.systemDark = Qt.styleHints.colorScheme === Qt.ColorScheme.Dark   // from here on only applyTheme moves it
         Theme.palette = Backend.Settings.colorTheme || "velo"
         Theme.glass.managedByWindow = true
         Theme.glass.settingEnabled = Backend.Settings.glassEnabled === true
@@ -453,6 +469,15 @@ Window {
         anchors.fill: parent
         z: 10
         source: root.contentItem
+    }
+
+    // Light ↔ dark. Above the popups' overlay too, so an open menu changes with the rest.
+    ThemeReveal {
+        id: themeReveal
+        anchors.fill: parent
+        z: 1000002
+        source: root.contentItem
+        crossfade: snapshotFade
     }
 
     // M1: menus anywhere ask for a page through Nav, or through Actions for the playing song.
