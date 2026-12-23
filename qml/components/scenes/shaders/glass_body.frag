@@ -50,7 +50,7 @@ void main()
             pic = mix(pic, artAt(cuv, 0.5), own);
             seen = light * 0.42 + mix(vec3(lumOf(pic)), pic, 1.25) * (0.38 + 1.4 * lumOf(light));
             // Where there is text the picture is seen by the room's light: no white, no grey plates.
-            vec3 lamp = vivid(light / max(lumOf(light), 0.004), dark > 0.5 ? 1.15 : 1.35);
+            vec3 lamp = vivid(light / max(lumOf(light), 0.004), dark > 0.5 ? 1.15 : 1.7);
             seen = mix(max(seen, 0.0), lumOf(max(seen, 0.0)) * lamp, 0.75 * q);
         }
         // Thick glass holds a little of the colour it stands in.

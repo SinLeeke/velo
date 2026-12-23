@@ -13,7 +13,7 @@ Scene {
     readonly property real eyeHeight: 0.30         // the camera over that line
     readonly property real cameraFar: 3.4
     readonly property real lampFar: 1.35           // behind the art; nearer = wider beam
-    readonly property int airWidth: 576            // widest the air is drawn, px
+    readonly property int airWidth: 512            // widest the air is drawn, px
     readonly property int slideSize: 256
     readonly property int noiseSize: 256
     readonly property int wakeMs: 700

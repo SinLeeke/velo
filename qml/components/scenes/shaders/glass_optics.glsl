@@ -50,10 +50,11 @@ vec3 finish(vec2 p, vec3 col, vec3 shine, float solid, float q)
     col = min(col / (1.0 + max(col - 0.8, 0.0)), 1.0);
     float limit = inkLum(col, quietLum, dark);
     if (dark < 0.5) {
-        // By day shadows under the text are lifted, not cut: their drawing stays.
-        float L = lumOf(col), x = L / limit;
+        // By day shadows under the text are lifted, not cut, and by more light and not by white:
+        // their drawing and their colour stay.
+        float L = max(lumOf(col), 1e-3), x = L / limit;
         if (x < 1.3333)
-            col += q * (limit * (1.0 + 0.1055 * x * x * x * x) - L) / max(1.0 - L, 1e-3) * (vec3(1.0) - col);
+            col = mix(col, min(col * limit * (1.0 + 0.1055 * x * x * x * x) / L, 1.0), q);
     }
     col = settle(col, q, limit, dark);
     col = settle(col, quiet(p, quietD, 24.0), mix(0.34, 0.20, dark), dark);   // the icon there needs 3:1

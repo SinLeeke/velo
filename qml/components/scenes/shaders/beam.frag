@@ -32,9 +32,10 @@ vec3 smoothLod(vec2 uv, float lod) {
 vec3 dust(vec2 px, float cell, float z, float radius, float seed, vec2 wind) {
     vec2 p = px / cell + wind + seed * 17.3;
     vec2 id = floor(p);
-    float r1 = hash(id + seed), r2 = hash(id + seed + 41.7), r3 = hash(id + seed + 83.1);
+    float r3 = hash(id + seed + 83.1);
     if (r3 < 0.35)
         return vec3(0.0);
+    float r1 = hash(id + seed), r2 = hash(id + seed + 41.7);
     vec2 home = 0.5 + 0.28 * vec2(sin(6.2831853 * (r1 + flow * (0.5 + r2))), cos(6.2831853 * (r2 + flow * (0.4 + r1))));
     vec2 d = (p - id - home) * cell;
     float size = radius * (0.5 + r3), dist = length(d);
@@ -102,11 +103,13 @@ void main() {
     // Anamorphic glints: where each beat strikes the rim, as thin as a hair.
     vec3 glints = vec3(0.0);
     for (int k = 0; k < 3; ++k) {
+        float life = (1.0 - waves[k]) * (1.0 - waves[k]) * (0.25 + 0.75 * tones.z) * wake;
+        if (life < 0.004)
+            continue;
         float a = 6.2831853 * spots[k];
         vec2 dir = vec2(sin(a), -cos(a));
         float r = room.w > 0.48 * u ? 0.5 * u : 0.5 * u / max(abs(dir.x), abs(dir.y));
         vec2 d = px - mid - dir * min(r, 0.66 * u);
-        float life = (1.0 - waves[k]) * (1.0 - waves[k]) * (0.25 + 0.75 * tones.z) * wake;
         float run = max(0.0, 1.0 - abs(d.x) / (0.9 * u));
         glints += toLinear(pop.rgb) * life * (1.3 * exp(-abs(d.y) / 0.9) * run * run * run + exp(-dot(d, d) / 24.0));
     }
@@ -123,7 +126,7 @@ void main() {
         float rolled = top * (1.0 + top / 20.0) / (0.85 + top);
         lin = mix(lin * min(rolled, 1.0) / top, vec3(min(rolled, 1.0)), 0.18 * smoothstep(0.75, 1.0, rolled) * (1.0 - q));
         float L = lumOf(lin);
-        vec3 calm = max(mix(vec3(L), lin, 1.3), 0.0);          // less light, so a little more colour
+        vec3 calm = max(mix(vec3(L), lin, 1.5), 0.0);          // less light, so a little more colour
         lin = mix(lin, calm * quietLum * 1.25 / (L + 1.4 * quietLum), q);
     } else {
         vec3 paper = mix(vec3(1.0), toLinear(ground.rgb), 0.08) * 0.83;
@@ -136,9 +139,10 @@ void main() {
         vec3 tint = mix(light / top, vec3(1.0), 0.16 + 0.62 * smoothstep(0.8, 5.0, top));
         lin = mix(min(paper, 1.0), tint, (1.0 - exp(-1.5 * top)) * mix(0.95, 0.7, q));
     }
-    // The dim ink lets some of the background through, and a pure colour costs it more than a grey.
+    // The dim ink lets some of the background through, and a pure colour costs it more than a
+    // grey; by day the limit is the controls' own colour (3:1), darker than the words.
     float purest = max(lin.r, max(lin.g, lin.b)), least = min(lin.r, min(lin.g, lin.b));
-    lin = settle(lin, q, quietLum * (dark > 0.5 ? mix(0.92, 0.74, (purest - least) / max(purest, 1e-4)) : 1.0), dark);
+    lin = settle(lin, q, quietLum * (dark > 0.5 ? mix(0.92, 0.74, (purest - least) / max(purest, 1e-4)) : 2.1), dark);
 
     vec3 srgb = toSrgb(lin);
     float grain = hash(floor(px * pulse.w) + floor(flow * 240.0) * 7.0) - 0.5;
