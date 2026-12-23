@@ -1629,12 +1629,14 @@ QtObject {
         // Luminance the light may reach under texts, and under the buttons' white glyphs. By day
         // it is the least it must leave.
         readonly property real inkBound: theme.dark ? 0.045 : 0.66
-        readonly property real buttonBound: theme.dark ? 0.12 : 0.40
+        readonly property real buttonBound: theme.dark ? 0.15 : 0.40
         readonly property real vividA: theme.dark ? 3.4 : 2.2    // how far each colour goes to its pure hue
         readonly property real vividB: theme.dark ? 2.1 : 1.7
         readonly property real vividPop: theme.dark ? 1.4 : 1.0
         readonly property int tileHeight: theme.px(64)           // a sample in Ajustes
-        readonly property int tileMin: theme.px(136)
+        readonly property int tileMin: theme.px(150)
+        readonly property int tileMax: theme.px(260)
+        readonly property real tileDetail: 0.62
     }
 
     // G5a

@@ -6,7 +6,7 @@
 // Compile with scripts/build_shaders.ps1.
 #include "bar.glsl"
 
-const float ROOM = 52.0;
+const float ROOM = 62.0;
 
 void main() {
     Spot s = spot();
@@ -34,19 +34,20 @@ void main() {
     float d = length(vec2(x - cx, h - clamp(h, 0.0, tall))) - 2.0;
     float cover = clamp(0.5 - d / fine, 0.0, 1.0) * inside, up = clamp(h / max(tall, 1.0), 0.0, 1.0);
     float shine = lit(cx), tip = exp(-max(tall - h, 0.0) / 7.0) * smoothstep(0.02, 0.12, l.x);
-    float body = 0.30 + 0.62 * up * up + 0.42 * exp(-h / 6.0) + 0.75 * tip;
+    float body = 0.16 + 0.70 * up * up * up + 0.50 * exp(-h / 7.0) + 1.1 * tip;
     float hue = clamp(blend * 0.7 + 0.42 * side + 0.35 * up - 0.12, 0.0, 1.0);
-    float facet = 0.62 + 0.5 * side * side;                     // hollow: its walls carry the light
+    float facet = 0.70 + 0.45 * side * side;                    // hollow: its walls carry the light
     m.xy += cover * body * facet * shine * vec2(1.0 - hue, hue) * 1.35;
     m.w += cover * (0.20 * smoothstep(-0.2, -0.9, side) * (0.35 + up) + 0.22 * tip) * shine;
 
     // The thrown tip and the thread of light it leaves.
-    float heat = water(cx).w, crest = 6.0 + ROOM * min(l.z * own, 1.12);
+    float heat = water(cx).w, crest = 5.0 + max(ROOM * min(l.z * own, 1.04), tall);
     float cd = roundBox(vec2(x - cx, h - crest), vec2(2.0, 1.15), 1.0);
     float cap = clamp(0.5 - cd / fine, 0.0, 1.0) * inside * smoothstep(0.015, 0.06, l.z);
-    m += cap * shine * vec4((1.0 - hue) * 0.7 * (1.0 - heat), hue * 0.7 * (1.0 - heat), 1.7 * heat, 0.22 + 0.25 * heat);
-    m.z += 0.55 * heat * exp(-max(cd, 0.0) / 2.6) * inside * shine;
-    m.z += 0.5 * heat * step(tall, h) * step(h, crest) * (1.0 - smoothstep(0.4, 1.3, abs(x - cx))) * inside * shine;
+    float hot = smoothstep(0.15, 0.75, heat);
+    m += cap * shine * vec4((1.0 - hue) * 0.9 * (1.0 - hot), hue * 0.9 * (1.0 - hot), 1.9 * hot, 0.10 + 0.25 * hot);
+    m.z += 0.50 * hot * exp(-max(cd, 0.0) / 2.8) * inside * shine;
+    m.z += cover * hot * tip * 0.9 * shine;
 
     pour(m * mirror * (1.0 - 0.45 * still), s);
 }

@@ -54,7 +54,7 @@ Spot spot() {
     vec2 e = vec2(1.0, 0.0);
     s.n = normalize(vec2(roundBox(p + e.xy, half_, r) - roundBox(p - e.xy, half_, r), roundBox(p + e.yx, half_, r) - roundBox(p - e.yx, half_, r)) + 1e-5);
     s.edge = 1.0 - smoothstep(0.0, 11.0, -d);
-    s.seen = s.at - s.n * 15.0 * s.edge * s.edge;
+    s.seen = s.at - s.n * 7.0 * s.edge * s.edge;
     s.h = rail.z - s.seen.y;
     return s;
 }
@@ -70,18 +70,21 @@ vec4 pour(vec4 m, Spot s) {
     float h = rail.z - s.at.y;
     m *= 1.0 - smoothstep(58.0, 74.0, h) * step(90.0, pane.y);
     // Over the line of the rail there is ink: texts to the left, tools to the right, buttons between.
-    float over = smoothstep(9.0, 19.0, h);
+    float over = smoothstep(3.0, 20.0, h);
     float side = max(smoothstep(12.0, -12.0, s.at.x - ink.x), smoothstep(-12.0, 12.0, s.at.x - ink.y));
-    float times = max(smoothstep(4.0, -4.0, s.at.x - rail.x), smoothstep(-4.0, 4.0, s.at.x - rail.y));
-    float bound = mix(mix(1.0, mix(ink.w, ink.z, side), over), ink.z, times);
+    float times = max(smoothstep(34.0, -3.0, s.at.x - rail.x), smoothstep(-34.0, 3.0, s.at.x - rail.y));
+    float open_ = mix(0.10, 1.0, dark);        // nothing to read there: by day as deep as it likes
+    float bound = exp(mix(mix(log(open_), log(mix(ink.w, ink.z, side)), over), log(ink.z), times));
     vec3 c;
     float a;
     if (dark > 0.5) {
         c = colorA.rgb * m.x + colorB.rgb * m.y + colorPop.rgb * m.z + m.w;
-        c = 1.0 - exp(-1.7 * c);
-        float Y = max(luma(c), 1e-5), held = bound * (1.0 - exp(-Y / bound));
-        c *= sqrt(held / Y);
-        a = 0.94 * (1.0 - exp(-1.2 * held / bound));
+        // Where it must stay low it is turned down before it burns towards white: deep, never grey.
+        float Y = max(luma(1.0 - exp(-1.7 * c)), 1e-5), held = bound * (1.0 - exp(-Y / bound));
+        c = 1.0 - exp(-1.7 * c * sqrt(held / Y));
+        Y = max(luma(c), 1e-5);
+        c *= min(1.0, sqrt(held / Y));
+        a = 0.92 * (1.0 - exp(-1.2 * held / bound));
         fragColor = vec4(c, a) * (s.cover * qt_Opacity);
     } else {
         // Pigment: more of it is deeper, never lighter; glints stay white.

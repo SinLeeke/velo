@@ -6,6 +6,7 @@ import Velo.Backend as Backend
 import "../../theme"
 import "../controls"
 import "../settings"
+import "barviz"
 import ".."
 
 // S9/N2: Ajustes as a page of the library (route Nav.show("settings", "<section>")), like
@@ -1320,14 +1321,11 @@ FocusScope {
                         SettingRow {
                             label: qsTr("Visualizador en la barra de reproducción")
                             hint: qsTr("Detrás de los controles de la biblioteca, mientras suena una canción.")
-                            keywords: qsTr("espectro onda barras")
-                            VSegmented {
+                            keywords: qsTr("espectro onda líquido aurora cometa barras reactivo música")
+                            stacked: true
+                            BarModePicker {
+                                width: parent.width
                                 name: qsTr("Visualizador en la barra de reproducción")
-                                model: [
-                                    { value: "off", label: qsTr("Desactivado") },
-                                    { value: "bars", label: qsTr("Espectro") },
-                                    { value: "wave", label: qsTr("Forma de onda") }
-                                ]
                                 current: Backend.Settings.playerBarVisualizer
                                 onActivated: value => Backend.Settings.playerBarVisualizer = value
                             }

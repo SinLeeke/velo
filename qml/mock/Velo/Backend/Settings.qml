@@ -35,7 +35,7 @@ QtObject {
     function openConfigFolder() {}
 
     // ---- S9/N1: visualizer of the library player bar ----
-    property string playerBarVisualizer: "off"   // "off" | "bars" | "wave"
+    property string playerBarVisualizer: "off"   // "off" or a name of components/library/barviz/barmodes.js
 
     // ---- S9/N3: library order ----
     property string librarySort: "recent_played"  // recent_played | recent_added | alphabetical | creator

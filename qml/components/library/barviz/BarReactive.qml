@@ -28,13 +28,15 @@ Item {
     // A sample that plays its own music (Ajustes) instead of the song.
     property bool sample: false
     property bool sampleMoves: false
+    property real detail: 1                     // size of what is drawn (a sample draws smaller)
 
     readonly property bool ready: active && visible && width > 0 && height > 0
     readonly property string wanted: ready ? BarModes.known(mode) : "off"
     readonly property bool shown: front.item !== null || back.item !== null
     readonly property bool sounding: sample ? sampleMoves && Theme.effectsAllowed && Theme.motion.scale > 0 : Theme.v6.live
     readonly property bool live: shown && sounding && hush < Theme.barViz.hush
-    readonly property bool stirring: live || (shown && still < 1 && Theme.motion.scale > 0)
+    readonly property bool stirring: live || (shown && !sample && still < 1 && Theme.motion.scale > 0)
+    readonly property real unit: 1 / (Theme.zoomFactor * detail)      // px to the shaders' px
 
     Accessible.ignored: true
 
@@ -50,15 +52,25 @@ Item {
         backMode = Theme.barViz.swap > 0 && ready ? frontMode : "off"
         const wasDark = frontMode === "off" && backMode === "off"
         frontMode = wanted
-        if (wasDark) {          // nothing was being remembered
-            fresh = 1
-            still = 1
-            memoryLayer.scheduleUpdate()
-        }
+        if (wasDark && wanted !== "off")
+            start()
         if (Theme.barViz.swap > 0 && ready)
             swapping.restart()
         else
             mix = 1
+    }
+    // Nothing was being remembered: from rest, or, for a sample, from the middle of its music.
+    function start() {
+        fresh = 1
+        still = sample ? 0 : 1
+        thumb = progress
+        gain = 0
+        if (sample) {
+            const m = hearSample(0.25)
+            dt = 0.25
+            hear(m)
+        }
+        memoryLayer.scheduleUpdate()
     }
     NumberAnimation {
         id: swapping
@@ -104,10 +116,7 @@ Item {
         dt = seconds
         fresh = 0
         if (playing) {
-            const m = sample ? hearSample(seconds) : Theme.v6
-            tones = m.tones
-            pulse = Qt.vector4d(m.swell, m.kick, m.bass, 0)
-            waves = m.waves
+            hear(sample ? hearSample(seconds) : Theme.v6)
             hush = tones.w > 0.01 ? 0 : hush + seconds
             still = Math.max(0, still - seconds / v.wake)
         } else {
@@ -127,16 +136,19 @@ Item {
         const hit = Math.max(0, pulse.y - lastKick)
         lastKick = pulse.y
         push = Qt.vector4d(playing ? Math.min(1, hit * 2.2) : 0, tug, tones.x, tones.z)
-        if (playing) {
-            const b = sample ? sampleBands : Backend.Visualizer.bands
-            gain = sample ? 1 : Theme.v6.bandGain * Theme.v6.heard
-            low = pack(b, 0)
-            mid = pack(b, 16)
-            high = pack(b, 32)
-        } else {
+        if (!playing)
             gain = 0
-        }
         memoryLayer.scheduleUpdate()
+    }
+    function hear(m) {
+        const b = sample ? sampleBands : Backend.Visualizer.bands
+        tones = m.tones
+        pulse = Qt.vector4d(m.swell, m.kick, m.bass, 0)
+        waves = m.waves
+        gain = sample ? 1 : Theme.v6.bandGain * Theme.v6.heard
+        low = pack(b, 0)
+        mid = pack(b, 16)
+        high = pack(b, 32)
     }
     property vector4d push: Qt.vector4d(0, 0, 0, 0)
     property real gain: 0
@@ -167,7 +179,7 @@ Item {
             property real fresh: root.fresh
             property real gain: root.gain
             property vector4d rail: Qt.vector4d(root.railX / Math.max(1, root.width), (root.railX + root.railWidth) / Math.max(1, root.width),
-                                                (root.railX + root.railWidth * root.thumb) / Math.max(1, root.width), root.width / Theme.zoomFactor)
+                                                (root.railX + root.railWidth * root.thumb) / Math.max(1, root.width), root.width * root.unit)
             property vector4d push: root.push
             property matrix4x4 low: root.low
             property matrix4x4 mid: root.mid
@@ -186,9 +198,9 @@ Item {
         property string mode
         // Only the strip the light reaches, at the foot of the pane.
         width: root.width
-        height: Math.min(root.height, root.height - root.railY + Theme.barViz.reach)
+        height: Math.min(root.height, root.height - root.railY + Theme.barViz.reach * root.detail)
         y: root.height - height
-        readonly property real k: 1 / Theme.zoomFactor           // to design px
+        readonly property real k: root.unit
         property var memory: memoryLayer
         property real dark: Theme.dark ? 1 : 0
         property real still: root.still

@@ -10,7 +10,7 @@ layout(std140, binding = 0) uniform buf {
     mat4 qt_Matrix;
     float qt_Opacity;
     float dt;
-    float fresh;       // 1: forget everything
+    float fresh;       // 1: start over from what sounds now
     float gain;
     vec4 rail;         // x0, x1, thumb, all 0..1 of the width; w: width in design px
     vec4 push;         // hit, speed of the thumb (widths/s), bass, treble
@@ -30,7 +30,8 @@ float heard(float s) {
     int i = int(floor(f));
     float a = band(i - 1), b = band(i), c = band(i + 1), d = band(i + 2);
     float v = b + 0.5 * k * (c - a + k * (2.0 * a - 5.0 * b + 4.0 * c - d + k * (3.0 * (b - c) + d - a)));
-    v = 1.0 - exp(-1.9 * max(v, 0.0) * gain);
+    v = max(v, 0.0) * gain;
+    v = 1.0 - exp(-1.9 * v * (0.35 + v));            // quiet stays low, loud does not pile up at the top
     // It dies out just past the ends of the rail.
     float out_ = max(max(-s, s - 1.0), 0.0);
     return v * exp(-out_ * 26.0);
@@ -40,9 +41,9 @@ float bump(float x, float w) { return exp(-x * x / (w * w)); }
 
 void main() {
     float u = qt_TexCoord0.x, wide = max(rail.w, 1.0);
-    if (fresh > 0.5) { fragColor = vec4(0.0); return; }
     float s = (u - rail.x) / max(rail.y - rail.x, 1e-4);
-    vec4 was = texture(memory, vec2(u, 0.25));
+    float kept = 1.0 - fresh;
+    vec4 was = kept * texture(memory, vec2(u, 0.25));
     float to = heard(s), now = settle(was.x, to, to > was.x ? 0.022 : 0.13);
     float rise = max(now - was.x, 0.0);
     if (qt_TexCoord0.y < 0.5) {
@@ -58,6 +59,7 @@ void main() {
         fragColor = vec4(now, slow, crest, speed);
         return;
     }
+    if (fresh > 0.5) { fragColor = vec4(0.0); return; }
     vec4 past = texture(memory, vec2(u, 0.75));
     float step_ = 330.0 * dt / wide;
     // The walls of the glass send each wave back as the other one.
@@ -65,8 +67,8 @@ void main() {
     vec2 wa = texture(memory, vec2(abs(a), 0.75)).xy, wb = texture(memory, vec2(1.0 - abs(1.0 - b), 0.75)).xy;
     float right = a < 0.0 ? wa.y : wa.x, left = b > 1.0 ? wb.x : wb.y;
     float from = (u - rail.z) * wide;
-    float src = (now - was.x) * 0.30
-              + push.x * dt * 5.0 * bump(from, 26.0)
+    float src = (now - was.x) * 0.34
+              + push.x * 0.42 * bump(from, 24.0)
               - push.y * dt * 16.0 * (from / 22.0) * bump(from, 26.0);
     float keep = exp(-dt / 0.85);
     right = clamp(right * keep + src, -1.6, 1.6);

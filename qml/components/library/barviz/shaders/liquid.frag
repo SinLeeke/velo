@@ -10,8 +10,8 @@ float swell(float x, float back) {
     vec4 w = water(clamp(x, 1.0, pane.x - 1.0)), l = level(clamp(x, 1.0, pane.x - 1.0));
     float t = flow.x, rest = 3.0 + back * 3.6 + 4.0 * tones.w + 5.0 * pulse.x;
     float chop = 1.1 * sin(x * 0.043 + t * 1.5 + back * 2.0) + 0.8 * sin(x * 0.071 - t * 1.9 + back) + 1.8 * sin(x * 0.014 - t * 0.7 - back * 1.3);
-    float fizz = 1.5 * tones.z * sin(x * 0.42 + flow.w * 8.0) * sin(x * 0.17 - flow.w * 5.0);
-    float y = rest + chop * mix(1.0, 0.45, still) + fizz * l.x + 15.0 * (w.x + w.y) * (1.0 - 0.25 * back) + 17.0 * l.y * (1.0 - 0.3 * back);
+    float fizz = 1.3 * tones.z * sin(x * 0.24 + flow.w * 8.0) * sin(x * 0.11 - flow.w * 5.0);
+    float y = rest + chop * mix(1.0, 0.45, still) + fizz * l.x + 26.0 * (w.x + w.y) * (1.0 - 0.3 * back) + 20.0 * l.y * (1.0 - 0.35 * back);
     // It climbs the glass a little at both walls.
     y += 4.5 * (exp(-x / 7.0) + exp(-(pane.x - x) / 7.0));
     return y > 40.0 ? 40.0 + 14.0 * (1.0 - exp(-(y - 40.0) / 14.0)) : max(y, -11.0);
@@ -48,14 +48,20 @@ void main() {
     q += 0.9 * vec2(noise(q * 1.7 + vec2(t * 0.09, -flow.y * 0.10)), noise(q * 1.9 + vec2(5.2 - flow.y * 0.12, t * 0.07)));
     float mixd = smoothstep(0.30, 0.70, noise(q * 2.1 + vec2(flow.y * 0.12, 3.0)));
     // Light nets under the surface.
-    vec2 c = vec2(x * 0.060 + 2.0 * q.x, h * 0.13 - deep * 0.05);
-    float net = noise(c + vec2(t * 0.55, flow.z * 0.5)) - noise(c * 1.13 + vec2(-t * 0.45, 7.0 + t * 0.2));
-    net = pow(max(1.0 - 3.2 * abs(net), 0.0), 3.0);
+    vec2 c = vec2(x * 0.058 + 0.8 * q.y - 250.0, h * 0.080 - 250.0), e = c;
+    float net = 1.0, tc = t * 0.45 + flow.z * 0.45;
+    for (int i = 0; i < 4; ++i) {
+        float ti = tc * (1.0 - 3.5 / float(i + 1));
+        e = c + vec2(cos(ti - e.x) + sin(ti + e.y), sin(ti - e.y) + cos(ti + e.x));
+        net += 1.0 / length(vec2(c.x * 0.005 / sin(e.x + ti), c.y * 0.005 / cos(e.y + ti)));
+    }
+    net = clamp(pow(abs(1.17 - pow(net / 5.0, 1.4)), 8.0), 0.0, 1.4);
 
     vec4 m = vec4(0.0);
-    float fill = 0.30 + 0.62 * exp(-deep / 11.0) + 0.25 * tones.x * exp(-deep / 26.0);
+    float fill = 0.34 + 0.58 * exp(-deep / 9.0) + 0.25 * tones.x * exp(-deep / 26.0);
     m.xy += wet * fill * body * 1.15 * vec2(1.0 - mixd, mixd);
-    m.xy += wet * net * (0.30 + 0.5 * tones.y) * exp(-deep / 18.0) * body * vec2(mixd, 1.0 - mixd);
+    m.xy += wet * net * (0.45 + 0.6 * tones.y) * exp(-deep / 24.0) * body * vec2(mixd, 1.0 - mixd);
+    m.w += 0.10 * wet * net * exp(-deep / 12.0) * body;
     // The far side of the surface: a paler sheet between the two lines gives it a depth.
     float yb = swell(x + 9.0, 1.0);
     float sheet = smoothstep(yb + 0.8, yb - 0.8, h) * (1.0 - wet);
@@ -65,17 +71,20 @@ void main() {
     float skin = 1.0 - smoothstep(0.35, 1.5, abs(d + 0.8));
     float face = pow(clamp((0.55 * slope + 1.0) / sqrt(1.0 + slope * slope), 0.0, 1.4), 6.0) * 0.6;
     m.xy += skin * 0.75 * mix(0.55, 1.0, dye) * vec2(0.5, 0.6);
-    m.w += skin * (0.18 + 0.32 * face) * mix(0.6, 1.0, dye);
+    m.w += skin * (0.24 + 0.40 * face) * mix(0.6, 1.0, dye);
     // Foam where a hit lifts it.
     float heat = clamp(water(x).z * 1.1 + 0.9 * pulse.y * exp(-sq((x - rail.w) / 34.0)), 0.0, 1.0) * (1.0 - still);
     m.z += heat * (0.95 * skin + 0.42 * wet * exp(-deep / 4.5));
     m.z += 0.9 * glint * wet * step(y + 1.0, h);
     m.w += 0.5 * glint * step(y, h);
     // Bubbles: the highs, rising through the dye.
-    vec2 cell = vec2(15.0, 13.0), g = vec2(x, h - flow.w * 7.0 - t * 4.0), id = floor(g / cell);
-    float r = hash2(id), size = 0.8 + 1.5 * hash2(id + 9.0);
-    vec2 o = (fract(g / cell) - 0.5) * cell - vec2(sin(t * 1.7 + r * 20.0) * 2.5, 0.0) - (vec2(hash2(id + 3.0), 0.5) - 0.5) * 7.0;
-    float bub = length(o) - size, seen = step(1.0 - 0.55 * level(x).x - 0.25 * tones.z, r) * smoothstep(1.0, 5.0, deep) * wet * (1.0 - still);
-    m.w += seen * body * (0.42 * (1.0 - smoothstep(0.2, 0.9, abs(bub))) + 0.6 * (1.0 - smoothstep(0.2, 0.9, length(o - vec2(-0.4, 0.4) * size))));
+    for (int k = 0; k < 2; ++k) {
+        float K = float(k), col = floor(x / 17.0 + 0.5 * K), r0 = hash(col + 61.0 * K);
+        vec2 cell = vec2(17.0, 46.0), g = vec2(x + 8.5 * K, h - flow.w * (6.0 + 6.0 * r0) - t * (3.0 + 5.0 * r0) + 46.0 * r0), id = floor(g / cell);
+        float r = hash2(id + 23.0 * K), size = 0.6 + 1.5 * r * r;
+        vec2 o = (fract(g / cell) - 0.5) * cell - vec2((hash2(id + 3.0) - 0.5) * 11.0 + sin(t * 1.7 + r * 20.0) * 1.6, (hash2(id + 7.0) - 0.5) * 34.0);
+        float bub = length(o) - size, seen = smoothstep(0.10, 0.45, level(x).x * (0.6 + 0.8 * r) + 0.25 * tones.z) * smoothstep(1.0, 5.0, deep) * wet * (1.0 - still);
+        m.w += seen * body * (0.26 * (1.0 - smoothstep(0.2, 0.9, abs(bub))) + 0.55 * (1.0 - smoothstep(0.2, 0.8, length(o - vec2(-0.35, 0.35) * size))));
+    }
     pour(m * (1.0 - 0.30 * still), s);
 }

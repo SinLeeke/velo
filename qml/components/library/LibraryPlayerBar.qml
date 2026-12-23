@@ -8,6 +8,8 @@ import ".."
 import "../glass"
 import "../nowplaying"
 import "../motion"
+import "barviz"
+import "barviz/barmodes.js" as BarModes
 
 Rectangle {
     id: bar
@@ -47,21 +49,35 @@ Rectangle {
         backdrop: bar.backdrop
     }
 
-    // ---- S9/N1: visualizer behind the controls (Settings.playerBarVisualizer: off/bars/wave).
+    // The music as light inside the bar's glass, behind every control (barviz/BarReactive.qml).
+    BarReactive {
+        objectName: "playerBarViz"
+        parent: Theme.glass.enabled ? barGlass : bar
+        z: Theme.glass.enabled ? 1 : 0
+        anchors.fill: parent
+        mode: bar.vizMode
+        active: bar.visible && bar.vizAllowed
+        radius: Theme.glass.enabled ? barGlass.radius : 0
+        readonly property point rail: { void [parent.width, parent.height, seek.x, seek.y, seek.width, transport.x]; return seek.mapToItem(parent, seek.leftPadding, seek.height / 2) }
+        railX: rail.x
+        railY: rail.y
+        railWidth: seek.availableWidth
+        progress: seek.visualPosition
+    }
+
+    // ---- S9/N1: visualizer behind the controls (Settings.playerBarVisualizer: barviz/barmodes.js).
     // R3: chosen from the bar's context menu (right click anywhere on the bar) or in Ajustes.
-    // T4 (user's request): a plain click on free space cycles it again (off → bars → wave → off),
+    // T4 (user's request): a plain click on free space goes to the next one (barmodes.js),
     // but only clear of every control by Theme.nowPlayingClicks.barMargin, so a click that just
     // misses a button (the reason R3 had removed it) does nothing. The free-space TapHandler sits
     // under the controls: a press a control takes never reaches it.
-    // The band only exists while it can be seen (Loader) and only repaints when
-    // Visualizer.bands changes (at the screen's rate, only while Visualizer.running;
-    // VisualizerBand glides between slower updates), so with the music paused or the window
-    // minimized nothing runs here. Modo rendimiento removes it unless
+    // It only repaints while music sounds; paused it settles and stays as a still, and with the
+    // window minimized nothing runs here. Modo rendimiento removes it unless
     // Ajustes › Modo rendimiento › «Mantener el visualizador» is on.
     readonly property string vizMode: Backend.Settings.playerBarVisualizer
     function setVisualizer(mode) { Backend.Settings.playerBarVisualizer = mode }
     function cycleVisualizer() {
-        setVisualizer(vizMode === "off" ? "bars" : vizMode === "bars" ? "wave" : "off")
+        setVisualizer(BarModes.next(vizMode))
     }
     // Contract S9/N1: Visualizer.setSurfaces(nowPlayingVisible, libraryBarVisible). The bar
     // reports its own visibility; Main binds `nowPlayingVisible` (through Library) to the real Now
@@ -78,7 +94,7 @@ Rectangle {
     }
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Barra de reproducción")
-    Accessible.description: vizAllowed ? qsTr("Haz clic en una zona libre de la barra para cambiar el visualizador: espectro, forma de onda o desactivado") : ""
+    Accessible.description: vizAllowed ? qsTr("Haz clic en una zona libre de la barra para cambiar el visualizador. Ahora: %1").arg(BarModes.label(vizMode)) : ""
     // T4: free space = not within barMargin of the song button, the transport buttons, the
     // progress slider or the action buttons (their rows include the gaps between buttons).
     function freeAt(x, y) {
@@ -130,33 +146,17 @@ Rectangle {
             neutralShadowColor: Theme.library.popoverShadow
         }
         SortMenu.SectionLabel { text: qsTr("Visualizador de la barra") }
-        SortMenu.Choice { objectName: "playerBarVizOff"; text: qsTr("Desactivado"); selected: bar.vizMode === "off"; onTriggered: bar.setVisualizer("off") }
-        SortMenu.Choice { objectName: "playerBarVizBars"; text: qsTr("Espectro"); selected: bar.vizMode === "bars"; onTriggered: bar.setVisualizer("bars") }
-        SortMenu.Choice { objectName: "playerBarVizWave"; text: qsTr("Forma de onda"); selected: bar.vizMode === "wave"; onTriggered: bar.setVisualizer("wave") }
-    }
-    Loader {
-        id: vizLoader
-        objectName: "playerBarViz"
-        // The spectrum rises from the seek rail, inside the transport's own gutter.
-        parent: seek
-        z: -2
-        x: seek.leftPadding + Theme.space.xxs
-        width: Math.max(0, seek.availableWidth - 2 * Theme.space.xxs)
-        height: Theme.space.md
-        y: (seek.height - Theme.stroke.progress) / 2 - height
-        active: bar.visible && bar.vizMode !== "off" && bar.vizAllowed && Backend.Visualizer.running
-        Accessible.ignored: true
-        sourceComponent: VisualizerBand {
-            shape: bar.vizMode === "wave" ? "wave" : "bars"
-            running: Theme.v7.live
-            bands: Theme.v7.bands
-            color: Theme.accent
-            barCount: Math.max(1, Math.floor(width / (barWidth + Theme.space.xs)))
-            crestAlpha: Theme.v7.spectrumCrest
-            baseAlpha: Theme.v7.spectrumBase
+        Repeater {
+            model: BarModes.modes
+            SortMenu.Choice {
+                required property string modelData
+                objectName: "playerBarViz" + BarModes.tag(modelData)
+                text: BarModes.label(modelData)
+                selected: BarModes.known(bar.vizMode) === modelData
+                onTriggered: bar.setVisualizer(modelData)
+            }
         }
     }
-
     // ---- C8: crossfade on song change (see the track button below).
     // Only with motion on and the window on screen; otherwise the change is instant.
     function formatTime(ms) {
@@ -1096,9 +1096,17 @@ Rectangle {
             }
         }
         SortMenu.SectionLabel { text: qsTr("Visualizador de la barra") }
-        MoreItem { objectName: "playerBarMoreVizOff"; radio: true; text: qsTr("Desactivado"); active: bar.vizMode === "off"; onTriggered: bar.setVisualizer("off") }
-        MoreItem { objectName: "playerBarMoreVizBars"; radio: true; text: qsTr("Espectro"); active: bar.vizMode === "bars"; onTriggered: bar.setVisualizer("bars") }
-        MoreItem { objectName: "playerBarMoreVizWave"; radio: true; text: qsTr("Forma de onda"); active: bar.vizMode === "wave"; onTriggered: bar.setVisualizer("wave") }
+        Repeater {
+            model: BarModes.modes
+            MoreItem {
+                required property string modelData
+                objectName: "playerBarMoreViz" + BarModes.tag(modelData)
+                radio: true
+                text: BarModes.label(modelData)
+                active: BarModes.known(bar.vizMode) === modelData
+                onTriggered: bar.setVisualizer(modelData)
+            }
+        }
     }
 
     // V5: small accent particle burst over the heart on like (few particles, transform + opacity only).

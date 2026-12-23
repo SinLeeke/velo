@@ -56,11 +56,9 @@ TestCase {
         if (data.bar) {
             const bar = findChild(view, "libraryPlayerBar")
             const signal = findChild(bar, "playerBarViz")
-            tryVerify(() => signal.item !== null)
-            const p = signal.mapToItem(bar.glassSurface, 0, 0)
-            verify(p.y > 0 && p.y + signal.height < bar.glassSurface.height)
-            verify(p.x >= bar.glassSurface.radius)
-            verify(p.x + signal.width <= bar.glassSurface.width - bar.glassSurface.radius)
+            tryVerify(() => signal.shown)
+            verify(signal.railX > 0 && signal.railX + signal.railWidth < signal.width)
+            verify(signal.railY > 0 && signal.railY < signal.height)
         } else {
             tryVerify(() => view.coverArt.hasArt)
             verify(findChild(view, "npRightStage").visible)

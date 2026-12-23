@@ -15,7 +15,9 @@ float thread(float x, float k, float i, vec4 l) {
     float b = sin(u * (15.5 - 3.0 * k) + flow.z * 1.2 + twist * 1.35 + k * 4.0);
     float c = sin(u * 74.0 - flow.w * 3.0 + i * 5.0 + k) * (0.4 + 5.0 * tones.z * l.x) * calm;
     float lift = 13.0 + 10.0 * pulse.x + 12.0 * l.y;
-    return tied * (lift + big * (0.62 * a + 0.40 * b * (0.35 + tones.y)) + c) * mix(1.0, 0.72, still);
+    float y = lift + big * (0.62 * a + 0.40 * b * (0.35 + tones.y)) + c;
+    y = y > 38.0 ? 38.0 + 17.0 * (1.0 - exp((38.0 - y) / 17.0)) : y;         // never through the roof
+    return tied * y * mix(1.0, 0.72, still);
 }
 
 void main() {
