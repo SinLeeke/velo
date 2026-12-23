@@ -27,9 +27,14 @@ import "../motion/morph.js" as Morph
 //    clears retainEmpty when the session ends; no timer can discard a texture during a slow load.
 //  - Card tilt: a HoverHandler over the art (hover only: it takes no clicks and does not block
 //    window dragging) aims two spring-smoothed values (-1..1). They drive one projective
-//    Matrix4x4 (perspective tilt, transform only), a specular glare (a radial gradient Shape over
-//    the art, opacity only) and a shadow Translate. Springs stop once settled: nothing runs while
-//    the pointer is still or away. Flat when `tiltEnabled` is false or Theme.motion.scale is 0.
+//    Matrix4x4 (perspective tilt, transform only), the sides of the block that show and the light
+//    on its varnish. Springs stop once settled: nothing runs while the pointer is still or away.
+//    Flat when `tiltEnabled` is false or Theme.motion.scale is 0.
+//  - It is a thing and not a picture: the print lies under a block of polished acrylic. Its sides
+//    (shaders/cover_edge.frag, under the faces) and its varnish (cover_face.frag, over them) mirror
+//    the scene behind, `room`, drawn again a few px wide. At rest the lower side and the bevel show;
+//    under the pointer the light grazes the ink's relief. With the music only the light lives: beats
+//    run round the rim where they struck, the art never grows. Nothing covers the art but its bevel.
 Item {
     id: root
 
@@ -38,8 +43,11 @@ Item {
     property bool tiltEnabled: true      // NowPlaying turns it off while the cover is flying
     property bool playing: Player.isPlaying
     property bool retainEmpty: true
-    // The sleeve and its rim share the bass envelope. Both rest during the flight.
+    // The varnish and its rim share the bass envelope. Both rest during the flight.
     property bool reactive: true
+    // What it mirrors: the scene behind (SceneStage) and where the art rests in it. null: the song's colours.
+    property Item room: null
+    property rect roomRect: Qt.rect(0, 0, 0, 0)
     readonly property real beat: reactive && Theme.v6.live ? Theme.v6.bass : 0
     // A face shows a decoded image (false while the first image loads, or with no image).
     readonly property bool hasArt: front.status === Image.Ready
@@ -63,6 +71,7 @@ Item {
     property real aimX: 0                // pointer, -1 (left) .. 1 (right), spring-smoothed
     property real aimY: 0                // pointer, -1 (top) .. 1 (bottom), spring-smoothed
     property real lift: 1                // 1 → Theme.motion.tiltLift while hovered
+    property point spark: Qt.point(0, 0) // the pointer from the art's centre, px: where the varnish shines
     readonly property real hoverAmount: Theme.motion.tiltLift > 1
                                         ? Morph.clamp01((lift - 1) / (Theme.motion.tiltLift - 1)) : 0
     // Perspective tilt of the art (the point under the pointer sinks back), computed once per
@@ -80,7 +89,9 @@ Item {
         const cx = hoverZone.width / 2, cy = hoverZone.height / 2
         aimX = on ? Math.max(-1, Math.min(1, (hover.point.position.x - cx) / half)) : 0
         aimY = on ? Math.max(-1, Math.min(1, (hover.point.position.y - cy) / half)) : 0
-        lift = on ? Theme.motion.tiltLift : 1
+        lift = on ? (artButton.pressed ? Theme.bubbles.coverPress : Theme.motion.tiltLift) : 1
+        if (on)
+            spark = Qt.point((hover.point.position.x - cx) / Theme.motion.tiltLift, (hover.point.position.y - cy) / Theme.motion.tiltLift)
     }
     onTiltOnChanged: aim()
     Behavior on aimX {
@@ -96,20 +107,81 @@ Item {
         SpringAnimation { id: springLift; spring: Theme.motion.tiltSpring; damping: Theme.motion.tiltDamping; epsilon: 0.0005 }
     }
 
-    RectangularShadow {
-        readonly property var e: Theme.elevation.cover
+    // ------------------------------------------------------------ the block
+    // Where its back shows from its front: a little below at rest, and past the side that rises.
+    readonly property vector2d back: Qt.vector2d(-aimX * artSize * Theme.bubbles.coverSwing,
+                                                 artSize * Theme.bubbles.coverDepth - aimY * artSize * Theme.bubbles.coverSwing)
+    readonly property bool mirrors: room !== null && room.visible && room.covering === true && roomRect.width > 0
+    ShaderEffectSource {
+        id: roomPrint
+        visible: false
+        sourceItem: root.mirrors ? root.room : null
+        textureSize: Theme.bubbles.coverMirror
+        smooth: true
+    }
+    component Slab: ShaderEffect {
+        property real pad: 0
+        readonly property real unit: Screen.devicePixelRatio
+        readonly property real side: art.width
+        readonly property real corner: art.cornerRadius
+        readonly property real bevel: Math.max(Theme.px(4), art.width * Theme.bubbles.coverBevel)
+        readonly property real dark: Theme.dark ? 1 : 0
+        readonly property real turn: root.faceTurn
+        readonly property real hasRoom: root.mirrors ? 1 : 0
+        readonly property real hover: root.hoverAmount
+        readonly property real bass: root.beat
+        readonly property real flow: root.reactive ? Theme.v6.flow : 0
+        readonly property vector2d back: root.back
+        readonly property vector2d aim: Qt.vector2d(root.aimX, root.aimY)
+        readonly property vector2d spark: Qt.vector2d(root.spark.x, root.spark.y)
+        readonly property vector4d roomAt: root.mirrors
+            ? Qt.vector4d((root.roomRect.x + root.roomRect.width / 2) / root.room.width, (root.roomRect.y + root.roomRect.height / 2) / root.room.height,
+                          1 / root.room.width, 1 / root.room.height) : Qt.vector4d(0.5, 0.5, 0, 0)
+        readonly property vector4d waves: root.reactive ? Theme.v6.waves : Qt.vector4d(1, 1, 1, 1)
+        readonly property vector4d spots: Theme.v6.spots
+        readonly property color colorA: Theme.trio.a
+        readonly property color colorB: Theme.trio.b
+        readonly property color pop: Theme.trio.pop
+        readonly property Item artNow: root.front.image
+        readonly property Item artBefore: (root.front === faceA ? faceB : faceA).image
+        readonly property Item room: roomPrint
+        visible: root.hasArt
+        Accessible.ignored: true
+    }
+    // It crosses with the faces: they fade on the render thread, which tells nobody how far it is.
+    property real faceTurn: 1
+    NumberAnimation {
+        id: faceCross
+        target: root
+        property: "faceTurn"
+        from: 0
+        to: 1
+        duration: fade.duration
+        easing.type: Easing.Bezier
+        easing.bezierCurve: Theme.motion.easeInOut
+    }
+
+    // Two shadows: the wide one of the room's light, and the dark one where the block nearly touches the
+    // wall. Both slide away from the side that sinks; lifted, it lets go of the second.
+    component Shade: RectangularShadow {
         anchors.fill: art
         radius: root.circular ? width / 2 : Theme.radius.xl
-        // Light from the viewer: the shadow slides away from the side that sinks.
-        offset.y: e.offsetY
-        transform: Translate {
-            x: -root.aimX * Theme.motion.tiltShadowShift
-            y: -root.aimY * Theme.motion.tiltShadowShift
-        }
         scale: root.lift
-        blur: e.blur
+    }
+    Shade {
+        readonly property var e: Theme.elevation.cover
+        offset.x: root.back.x * 1.6
+        offset.y: e.offsetY + (root.back.y - root.artSize * Theme.bubbles.coverDepth) * 1.6
+        blur: e.blur * (1 + 0.25 * root.hoverAmount)
         spread: e.spread
         color: Qt.rgba(0, 0, 0, e.alpha)
+    }
+    Shade {
+        readonly property var e: Theme.bubbles.coverContact
+        offset.x: root.back.x * 1.15
+        offset.y: root.back.y * 1.15 + Theme.px(2)
+        blur: e.blur * (1 + 0.9 * root.hoverAmount)
+        color: Qt.rgba(0, 0, 0, e.alpha * (1 - 0.35 * root.hoverAmount))
     }
 
     // ------------------------------------------------------------ faces (A/B crossfade)
@@ -143,6 +215,7 @@ Item {
             fade.target = front
             fade.duration = Theme.motion.artFade
             fade.start()
+            faceCross.restart()
             if (Theme.motion.scale > 0) {
                 front.scale = Theme.motion.artFadeZoom
                 settle.target = front
@@ -150,6 +223,8 @@ Item {
                 settle.start()
             }
         } else {
+            faceCross.stop()
+            faceTurn = 1
             front.opacity = 1
             front.scale = 1
             old.source = ""
@@ -169,6 +244,7 @@ Item {
         // Animators retain their render-thread value until stopped/completed.
         if (settle.running) settle.complete()
         if (fade.running) fade.complete()
+        if (faceCross.running) faceCross.complete()
         springX.stop()
         springY.stop()
         springLift.stop()
@@ -241,7 +317,7 @@ Item {
         anchors.centerIn: parent
         width: root.artSize
         height: root.artSize
-        scale: root.lift * (1 + Theme.v6.coverBreath * root.beat)
+        scale: root.lift
         // Perspective tilt + subtle pointer parallax: transform only, no offscreen layer.
         transform: [
             Matrix4x4 { matrix: root.tiltMatrix },
@@ -266,30 +342,20 @@ Item {
             }
         }
 
+        Slab {
+            anchors.fill: parent
+            anchors.margins: -pad
+            z: -1
+            pad: Math.ceil(root.artSize * (Theme.bubbles.coverDepth + Theme.bubbles.coverSwing) * 1.1) + 2
+            fragmentShader: Qt.resolvedUrl("shaders/cover_edge.frag.qsb")
+        }
         Face { id: faceA }
         Face { id: faceB; opacity: 0 }
 
-        // Specular glare shifts opposite the tilt so light glides across the sleeve on hover.
-        Shape {
+        Slab {
             anchors.fill: parent
-            preferredRendererType: Shape.CurveRenderer
-            visible: opacity > 0
-            opacity: root.hoverAmount
             z: 3
-            ShapePath {
-                strokeColor: Qt.rgba(1, 1, 1, Theme.dark ? 0.16 : 0.28)
-                strokeWidth: Theme.stroke.hairline
-                fillGradient: RadialGradient {
-                    centerX: art.width / 2 - root.aimX * Theme.v5.parallaxGlare
-                    centerY: art.height / 2 - root.aimY * Theme.v5.parallaxGlare
-                    centerRadius: art.width * Theme.motion.tiltGlareRadius
-                    focalX: centerX
-                    focalY: centerY
-                    GradientStop { position: 0; color: Qt.rgba(1, 1, 1, Theme.motion.tiltGlare) }
-                    GradientStop { position: 1; color: Qt.rgba(1, 1, 1, 0) }
-                }
-                PathRectangle { width: art.width; height: art.height; radius: art.cornerRadius }
-            }
+            fragmentShader: Qt.resolvedUrl("shaders/cover_face.frag.qsb")
         }
     }
 
@@ -348,6 +414,7 @@ Item {
             // presses it, never blocked.
             property bool armed: true
             onPressed: armed = !root.pressBlocked
+            onPressedChanged: root.aim()      // it gives under the finger
             onClicked: if (armed) root.artClicked()
             containmentMask: QtObject {
                 function contains(point: point): bool {

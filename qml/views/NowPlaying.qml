@@ -340,7 +340,7 @@ FocusScope {
             onPressedChanged: if (pressed) backgroundTap.armed = !root.pressClosesPopup
             onTapped: point => {
                 const p = backgroundTap.mapToItem(root, point.position.x, point.position.y)
-                if (!backgroundTap.armed || !root.freeAt(p.x, p.y))
+                if (!backgroundTap.armed || stage.grabbed || !root.freeAt(p.x, p.y))
                     return
                 root.nextScene()
             }
@@ -576,6 +576,8 @@ FocusScope {
                 circular: root.circular
                 tiltEnabled: !root.morphing
                 reactive: !root.morphing && !root.idle
+                room: stage
+                roomRect: stage.coverRect
                 // v0.9.2: a click on the art toggles circle ↔ square.
                 artName: root.circular ? qsTr("Carátula: cambiar a cuadrada")
                                        : qsTr("Carátula: cambiar a circular")
