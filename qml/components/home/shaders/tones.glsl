@@ -1,25 +1,29 @@
-// The two lights of one picture, taken from its own smallest mips: vivid spots weigh more, so a dull
-// background does not decide; a grey picture gives white light. `x` splits it: left tones, right tones.
+// The two lights of one picture, taken from its own smallest mips. The liveliest spots win outright
+// instead of being averaged: red and blue must give red or blue, never a mauve the picture has not.
+// A grey picture gives white light. `x` splits it: left tones, right tones; `lum`: how bright it is.
 vec3 toneOf(vec3 c) {
     float top = max(c.r, max(c.g, c.b));
     vec3 hue = c / max(top, 0.02);
     return pow(hue, vec3(1.55));
 }
-void tonesOf(sampler2D pic, float lod, out vec3 a, out vec3 b) {
+void tonesOf(sampler2D pic, float lod, out vec3 a, out vec3 b, out float lum) {
     vec3 left = vec3(0.0), right = vec3(0.0);
     float wl = 0.0, wr = 0.0;
+    lum = 0.0;
     for (int i = 0; i < 3; ++i)
         for (int j = 0; j < 3; ++j) {
             vec2 at = (vec2(float(i), float(j)) + 0.5) / 3.0;
-            vec3 c = textureLod(pic, at, lod).rgb;
+            vec3 c = textureLod(pic, at, lod + 0.7).rgb;
             float top = max(c.r, max(c.g, c.b)), low = min(c.r, min(c.g, c.b));
-            float w = 0.02 + (top - low) * (top - low) * 6.0 + 0.05 * top;
-            float side = smoothstep(0.1, 0.9, at.x);
+            float w = 0.10 * top + (top - low);
+            w *= w; w *= w;
+            float side = 0.12 + 0.76 * at.x;
             left += c * w * (1.0 - side); wl += w * (1.0 - side);
             right += c * w * side; wr += w * side;
+            lum += dot(c, vec3(0.299, 0.587, 0.114)) / 9.0;
         }
-    a = toneOf(left / max(wl, 1e-4));
-    b = toneOf(right / max(wr, 1e-4));
+    a = toneOf(left / max(wl, 1e-7));
+    b = toneOf(right / max(wr, 1e-7));
 }
 float grainAt(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))) - 0.5; }
 float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }

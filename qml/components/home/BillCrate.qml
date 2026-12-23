@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls.impl
+import QtQuick.Templates as T
 import Velo.Backend as Backend
 import "../../theme"
 import "../../nav"
@@ -10,7 +11,8 @@ import ".."
 
 // «Recomendado para ti» as a crate of records to dig through: the sleeves stand one behind another, the
 // first one shows whole and of the rest their top edge. Passing one tips it over towards you, turning
-// as it falls, and the next is there; going back lifts it again. All of it reads one number
+// as it falls, the next is there, and the one that fell goes to the back: the crate has no end. Going
+// back lifts it again. All of it reads one number
 // (`position`), so a drag, the arrows, the ruler or a click on any edge move the same thing and any of
 // them can cut in. At the right, what the first one is and three things to do with it.
 Item {
@@ -24,15 +26,14 @@ Item {
 
     readonly property bool near: place < tall + Theme.bill.near && place + height > -Theme.bill.near
     readonly property bool seen: place < tall && place + height > 0
-    property int front: 0
+    property int front: 0                  // unbounded: one more than the last is the first
     property real position: front
-    readonly property int frontIndex: Math.max(0, Math.min(count - 1, front))
-    onCountChanged: if (front >= count) front = Math.max(0, count - 1)
+    function wrap(v) { return count > 0 ? ((v % count) + count) % count : 0 }
+    readonly property int frontIndex: wrap(front)
     readonly property bool turning: Math.abs(position - front) > 0.004
     readonly property bool stirring: seen && (turning || entry.running)
-    function turn(by) { go(front + by) }
-    // Past the last one the whole crate riffles back to the first.
-    function go(to) { front = count < 1 ? 0 : to >= count ? 0 : to < 0 ? count - 1 : to }
+    function turn(by) { if (count > 1) front += by }
+    function go(index) { front += index - frontIndex }
     Behavior on position {
         enabled: crate.effectsAllowed && !drag.active && !ruler.pressed
         SpringAnimation { spring: Theme.bill.flipSpring.spring; damping: Theme.bill.flipSpring.damping; epsilon: 0.002 }
@@ -72,9 +73,9 @@ Item {
         const lx = x - middle + sleeve / 2, up = floorY - sleeve - y
         if (lx < -Theme.px(6) || lx > sleeve + Theme.px(14)) return -1
         if (up <= 0) return y <= floorY + Theme.px(4) ? frontIndex : -1
-        for (let d = 1; d < Math.min(count - frontIndex, Theme.bill.crateDepth); ++d)
-            if (up <= rise(d)) return frontIndex + d
-        return up <= rise(Theme.bill.crateDepth) + Theme.px(8) ? Math.min(count - 1, frontIndex + Theme.bill.crateDepth - 1) : -1
+        for (let d = 1; d < Math.min(count, Theme.bill.crateDepth); ++d)
+            if (up <= rise(d)) return wrap(frontIndex + d)
+        return -1
     }
     function play() { if (current) current.play() }
     function openMenu(index, piece, x, y) {
@@ -93,12 +94,12 @@ Item {
         height: parent.height + Theme.px(120)
         visible: crate.near && crate.loaded
         opacity: crate.part(0.1, 0.6)
-        readonly property int low: Math.max(0, Math.min(crate.count - 1, Math.floor(crate.position)))
-        readonly property int high: Math.min(crate.count - 1, low + 1)
+        readonly property int low: crate.wrap(Math.floor(crate.position))
+        readonly property int high: crate.wrap(low + 1)
         function art(i) { const one = sleeves.count > i ? sleeves.itemAt(i) : null; return crate.loaded && one ? one.imageUrl : "" }
         source: art(low)
         other: art(high)
-        turn: Math.max(0, Math.min(1, crate.position - low))
+        turn: crate.position - Math.floor(crate.position)
         floorAt: (crate.floorY - y) / Math.max(1, height)
         center: Qt.point((crate.middle + crate.sleeve * 0.16 - x) / Math.max(1, width), (crate.floorY - crate.sleeve * 0.72 - y) / Math.max(1, height))
         reach: Qt.size(crate.sleeve * 1.30, crate.sleeve * 0.98)
@@ -106,18 +107,16 @@ Item {
     }
 
     // ---- the crate
-    Item {
+    T.Control {
         id: box
         objectName: "billCrate"
         width: crate.wide ? crate.middle + crate.sleeve * 0.86 : crate.middle + crate.sleeve * 0.62
         height: parent.height
-        activeFocusOnTab: true
+        focusPolicy: Qt.TabFocus
         Accessible.role: Accessible.Button
         Accessible.name: crate.currentSong ? qsTr("%1, %2, recomendada %3 de %4").arg(crate.currentSong.title).arg(crate.currentSong.artist).arg(crate.frontIndex + 1).arg(crate.count) : ""
         Accessible.description: qsTr("Intro reproduce; las flechas pasan las fundas")
-        property bool ring: false
-        onActiveFocusChanged: { ring = activeFocus && (focusReason === Qt.TabFocusReason || focusReason === Qt.BacktabFocusReason); if (ring) crate.focused(crate) }
-        property int focusReason: Qt.OtherFocusReason
+        onVisualFocusChanged: if (visualFocus) crate.focused(crate)
         Keys.onLeftPressed: crate.turn(-1)
         Keys.onRightPressed: crate.turn(1)
         Keys.onReturnPressed: crate.play()
@@ -161,10 +160,13 @@ Item {
                 }
 
                 // How far behind the first (negative: tipping over, -1 = gone).
-                readonly property real off: index - crate.position
+                // The last stretch of the fall is spent coming back in at the far end.
+                readonly property real turnOf: crate.count > 1 ? crate.wrap(index - crate.position) : index
+                readonly property real off: crate.count > 1 && turnOf > crate.count - 0.8 ? turnOf - crate.count : turnOf
+                readonly property real back: crate.count > 1 && off >= 0 ? Math.max(0, Math.min(1, (crate.count - 0.8 - turnOf) / 0.2)) : 1
                 readonly property real behind: Math.max(0, off)
-                readonly property real fall: Math.max(0, Math.min(1, -off))
-                readonly property real walk: crate.part(0.06 + 0.035 * Math.min(12, Math.max(0, index - crate.frontIndex)), 0.5)
+                readonly property real fall: Math.max(0, Math.min(1, -off / 0.8))
+                readonly property real walk: crate.part(0.06 + 0.035 * Math.min(12, crate.wrap(index - crate.frontIndex)), 0.5)
                 readonly property bool here: off > -1 && off < Theme.bill.crateDepth + 1
                 property real pulled: crate.pointed === index && index !== crate.frontIndex && !crate.turning ? 1 : 0
                 Behavior on pulled { enabled: crate.effectsAllowed; SpringAnimation { spring: Theme.button.spring; damping: Theme.button.damping; epsilon: 0.004 } }
@@ -176,16 +178,16 @@ Item {
                 height: crate.sleeve
                 x: crate.middle - width / 2 + nudge + behind * crate.sleeve * 0.0035 - fall * crate.sleeve * 0.16
                 y: crate.floorY - height - crate.rise(behind) - Theme.bill.pull * pulled + (1 - walk) * crate.sleeve * 0.5 + fall * fall * crate.sleeve * 0.12
-                z: 1000 - index
+                z: off < 0 ? 1100 : 1000 - Math.round(off * 2)
                 scale: Math.max(0.55, 1 - 0.013 * behind)
                 rotation: lean * (1 - pulled) - 13 * fall * fall
                 transformOrigin: Item.Bottom
-                opacity: walk * Math.max(0, Math.min(1, (Theme.bill.crateDepth + 1 - off) * 0.6)) * (1 - Math.max(0, Math.min(1, (fall - 0.62) / 0.36)))
+                opacity: walk * Math.max(0, Math.min(1, (Theme.bill.crateDepth + 1 - off) * 0.6)) * (1 - Math.max(0, Math.min(1, (fall - 0.72) / 0.28))) * back
                 transform: Rotation {
                     origin.x: one.width / 2
                     origin.y: one.height
                     axis { x: 1; y: 0; z: 0 }
-                    angle: -96 * one.fall * (0.35 + 0.65 * one.fall)
+                    angle: -102 * one.fall * (0.32 + 0.68 * one.fall)
                 }
                 Loader {
                     // The record of the one in front looks out at its side and goes back in before it moves.
@@ -234,39 +236,32 @@ Item {
                     property color colorB: Theme.surface2
                 }
                 // Whole, with its shadow and its reflection, for the one in front and the next.
-                Loader {
-                    anchors.fill: parent
-                    active: one.here && one.off < 1.02
-                    sourceComponent: Item {
-                        Face {
-                            readonly property real side: Math.round(one.width * 0.34)
-                            x: -side; y: -side
-                            width: one.width + 2 * side
-                            height: one.height + side + Math.round(one.height * 0.50)
-                            property real mirror: 0.36 * (1 - Math.min(1, one.behind * 1.2)) * (1 - one.fall)
-                            property real glow: 0
-                            property real lift: 0
-                            property color light: Theme.light.a
-                            fragmentShader: Qt.resolvedUrl("../glass/shaders/record.frag.qsb")
-                        }
-                        IconImage {
-                            anchors.centerIn: parent
-                            visible: cover.status !== Image.Ready
-                            source: Qt.resolvedUrl("../../icons/music_note.svg")
-                            sourceSize: Qt.size(Math.round(one.width * 0.36), Math.round(one.width * 0.36))
-                            color: Theme.textSecondary
-                        }
-                    }
+                Face {
+                    readonly property real side: Math.round(one.width * 0.34)
+                    x: -side; y: -side
+                    width: one.width + 2 * side
+                    height: one.height + side + Math.round(one.height * 0.50)
+                    visible: one.off < 1.02
+                    property real mirror: 0.36 * (1 - Math.min(1, one.behind * 1.2)) * (1 - one.fall)
+                    property real glow: 0
+                    property real lift: 0
+                    property color light: Theme.light.a
+                    fragmentShader: Qt.resolvedUrl("../glass/shaders/record.frag.qsb")
                 }
                 // The rest, only as far down as they can be seen.
-                Loader {
-                    active: one.here && one.off >= 1.02
-                    sourceComponent: Face {
-                        x: -Math.round(one.width * 0.13); y: x
-                        width: one.width - 2 * x
-                        height: Math.round(one.height * 0.46) - y
-                        fragmentShader: Qt.resolvedUrl("shaders/sleeve.frag.qsb")
-                    }
+                Face {
+                    x: -Math.round(one.width * 0.13); y: x
+                    width: one.width - 2 * x
+                    height: Math.round(one.height * 0.46) - y
+                    visible: one.off >= 1.02
+                    fragmentShader: Qt.resolvedUrl("shaders/sleeve.frag.qsb")
+                }
+                IconImage {
+                    anchors.centerIn: parent
+                    visible: one.off < 1.02 && cover.status !== Image.Ready
+                    source: visible ? Qt.resolvedUrl("../../icons/music_note.svg") : ""
+                    sourceSize: Qt.size(Math.round(one.width * 0.36), Math.round(one.width * 0.36))
+                    color: Theme.textSecondary
                 }
             }
         }
@@ -276,7 +271,7 @@ Item {
             width: crate.sleeve + Theme.px(10)
             height: width
             z: 2000
-            visible: box.ring
+            visible: box.visualFocus
             radius: Theme.px(18)
             color: Theme.library.clearPaint
             border.width: Theme.stroke.focus
@@ -309,13 +304,13 @@ Item {
                 if (active) { from = crate.position; crate.pointed = -1; return }
                 const speed = centroid.velocity.x * -0.7 + centroid.velocity.y * 0.7
                 const to = Math.round(crate.position + Math.max(-0.45, Math.min(0.45, speed / 900)))
-                crate.front = Math.max(0, Math.min(crate.count - 1, to))
+                crate.front = to
                 crate.position = Qt.binding(() => crate.front)
             }
             onActiveTranslationChanged: {
                 if (!active) return
                 const by = (activeTranslation.y - activeTranslation.x) / (crate.sleeve * 0.75)
-                crate.position = Math.max(-0.12, Math.min(crate.count - 0.80, from + by))
+                if (crate.count > 1) crate.position = from + by
             }
         }
         WheelHandler {
@@ -334,13 +329,15 @@ Item {
             id: tag
             readonly property Item of: crate.pointed >= 0 && crate.pointed !== crate.frontIndex && sleeves.count > crate.pointed ? sleeves.itemAt(crate.pointed) : null
             property string words: ""
-            onOfChanged: if (of) words = of.title
+            onOfChanged: { if (of) words = of.title; follow() }
             z: 3000
             width: Math.min(crate.sleeve, tagText.implicitWidth + 2 * Theme.px(13))
             height: Theme.px(32)
             radius: Theme.px(11)
-            x: crate.middle - width / 2
-            y: Math.max(-Theme.px(30), (of ? crate.floorY - crate.sleeve - crate.rise(of.behind) - Theme.bill.pull : crate.floorY - crate.sleeve) - height - Theme.px(8))
+            x: crate.middle + crate.sleeve / 2 + Theme.px(10)
+            property real at: 0
+            y: at
+            function follow() { if (of) at = crate.floorY - crate.sleeve - crate.rise(of.behind) - Theme.bill.pull + Theme.px(4) }
             color: Theme.surface2
             opacity: of ? 0.97 : 0
             visible: opacity > 0
@@ -372,8 +369,9 @@ Item {
                     required property int index
                     // Two lines take turns: even and odd places of the crate.
                     readonly property int spot: { const low = Math.floor(crate.position); return (((low % 2) + 2) % 2) === index ? low : low + 1 }
+                    readonly property int whose: crate.wrap(spot)
                     readonly property real off: spot - crate.position
-                    readonly property Item of: spot >= 0 && sleeves.count > spot ? sleeves.itemAt(spot) : null
+                    readonly property Item of: sleeves.count > whose ? sleeves.itemAt(whose) : null
                     readonly property string words: of ? of.title : ""
                     width: titles.width
                     height: titles.height
@@ -492,7 +490,7 @@ Item {
                     model: crate.count
                     delegate: Rectangle {
                         required property int index
-                        readonly property real close: Math.max(0, 1 - Math.abs(index - crate.position))
+                        readonly property real close: { const d = Math.abs(index - crate.wrap(crate.position)); return Math.max(0, 1 - Math.min(d, crate.count - d)) }
                         readonly property real mouse: ruler.at < 0 ? 0 : Math.max(0, 1 - Math.abs((index + 0.5) * ruler.pitch - ruler.at) / Math.max(1, 2.4 * ruler.pitch))
                         width: Math.max(2, Math.min(Theme.px(4), ruler.pitch * 0.45))
                         height: Math.round(ruler.height * (0.26 + 0.50 * close + 0.20 * mouse * (1 - close)))
@@ -518,10 +516,11 @@ Item {
                         if (!pressed) return
                         if (!dragged && Math.abs(mouse.x - start) < Theme.px(4)) return
                         dragged = true
-                        crate.position = spot(mouse.x)
+                        const lap = Math.floor(crate.front / crate.count) * crate.count
+                        crate.position = lap + spot(mouse.x)
                         crate.front = Math.round(crate.position)
                     }
-                    onReleased: mouse => { const to = Math.round(spot(mouse.x)); Qt.callLater(() => { crate.front = to; crate.position = Qt.binding(() => crate.front) }) }
+                    onReleased: mouse => { const to = Math.round(spot(mouse.x)); Qt.callLater(() => { crate.go(to); crate.position = Qt.binding(() => crate.front) }) }
                     onCanceled: crate.position = Qt.binding(() => crate.front)
                     onExited: ruler.at = -1
                 }

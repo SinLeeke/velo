@@ -63,7 +63,8 @@ vec4 glass(vec2 g, vec3 ta, vec3 tb, float soft) {
 void main() {
     vec2 uv = qt_TexCoord0;
     vec3 ta, tb;
-    if (hasArt > 0.5) tonesOf(source, lod, ta, tb);
+    float lum;
+    if (hasArt > 0.5) tonesOf(source, lod, ta, tb, lum);
     else { ta = toneOf(lightA.rgb); tb = toneOf(lightB.rgb); }
     vec4 col;
     if (uv.y <= floorAt) {

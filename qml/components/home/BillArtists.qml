@@ -25,7 +25,7 @@ Item {
     readonly property real textWidth: Math.max(0, width - inset - tail)
     readonly property real side: Math.min(height * 0.98, textWidth * 0.52)
     readonly property real namesWidth: count > 1 ? textWidth * Theme.bill.namesShare : textWidth * 0.66
-    readonly property real middle: width - tail - side * (count > 2 ? 0.68 : 0.52)
+    readonly property real middle: width - tail - side * (count > 2 ? 0.64 : 0.52)
     readonly property bool near: place < tall + Theme.bill.near && place + height > -Theme.bill.near
     readonly property bool seen: place < tall && place + height > 0
     property int lit: 0
@@ -179,6 +179,8 @@ Item {
         onClicked: mouse => {
             const index = under(mouse.x, mouse.y)
             if (index < 0) return
+            const name = bill.named[index]
+            if (name) name.forceActiveFocus(Qt.MouseFocusReason)      // the keyboard goes on from here
             if (mouse.button === Qt.RightButton) { bill.lit = index; bill.openMenu(index, stand, mouse.x, mouse.y) }
             else if (index !== bill.litIndex) bill.lit = index
             else bill.opened(bill.people[index].objectId)

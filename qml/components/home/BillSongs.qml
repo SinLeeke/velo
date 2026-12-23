@@ -94,10 +94,10 @@ Item {
                 sourceComponent: BillStand {
                     index: slot.index
                     song: slot.model
-                    digit: songs.tallest * Theme.bill.numbers[slot.index]
+                    digit: songs.tallest * (Theme.bill.numbers[slot.index] || 0.4)
                     sleeve: slot.index === 0 ? songs.tallest * 0.80 : Math.min(digit * 0.60, slot.box.w * 0.70)
                     floorY: songs.floorY
-                    back: songs.tallest * Theme.bill.bases[slot.index]
+                    back: songs.tallest * (Theme.bill.bases[slot.index] || 0)
                     effectsAllowed: songs.effectsAllowed
                     near: songs.loaded && songs.near
                     seen: songs.seen
