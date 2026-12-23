@@ -24,6 +24,7 @@ GlassWorld {
     property bool grown: false
     onPrintedChanged: if (printed && !grown) grow()
     onNowChanged: if (grown) grow()
+    Timer { interval: world.k.growAnyway; running: !world.grown; onTriggered: world.grow() }     // there may be no cover at all
     function grow() {
         const first = !grown
         grown = true
