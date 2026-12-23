@@ -98,4 +98,76 @@ TestCase {
         lib.toggleRail()
         compare(lib.sidebarOpen, false)
     }
+    // ---- Inicio's stage: nothing over anything, nothing cut, nothing under the island.
+    function test_stageHolds_data() {
+        return [{ tag: "1100x680", w: 1100, h: 680, open: false, all: true }, { tag: "940x560", w: 940, h: 560, open: false, all: false },
+                { tag: "1100x680 open", w: 1100, h: 680, open: true, all: false }, { tag: "1366x768 open", w: 1366, h: 768, open: true, all: true },
+                { tag: "1600x900", w: 1600, h: 900, open: false, all: true }, { tag: "1920x1080", w: 1920, h: 1080, open: false, all: true },
+                { tag: "1920x1080 open", w: 1920, h: 1080, open: true, all: true }]
+    }
+    function test_stageHolds(d) {
+        Backend.Player.djAvailable = true
+        const names = ["Iria Sol", "Nadia Cruz", "Mar de Fondo"]
+        if (Backend.Library.topArtists.count < 5) for (const n of names) Backend.Library.topArtists.append({ artistId: n, name: n, imageUrl: "" })
+        lib.width = d.w; lib.height = d.h
+        lib.sidebarOpen = d.open
+        wait(120)
+        const home = lib.currentPageItem, set = home.arc
+        const bar = findChild(lib, "libraryPlayerBar"), side = findChild(lib, "librarySidebar")
+        const parts = [], floor = box(bar, lib).y, search = findChild(lib, "librarySearch")
+        const add = (n, item) => { if (item && seen(item)) parts.push({ n: n, r: box(item, lib) }) }
+        add("dj", findChild(set, "stageDjZone")); add("artists", findChild(set, "stageArtists")); add("lyric", findChild(set, "stageLyric"))
+        add("resume", findChild(set, "stageResume")); add("next", findChild(set, "stageNext"))
+        add("title", findChild(set, "stageTitle")); add("meta", findChild(set, "stageMeta")); add("actions", findChild(set, "stageActions")); add("choice", findChild(set, "stageChoice"))
+        for (const n of ["dj", "next", "title", "actions", "choice"].concat(d.all ? ["artists", "lyric", "resume"] : [])) verify(parts.some(p => p.n === n), "falta " + n)
+        // The covers, as they are seen.
+        let covers = 0
+        for (let i = 0; i < Theme.stage.pool; ++i) {
+            const piece = findChild(set, "homeQuickTile" + i)
+            if (!piece || !piece.visible || piece.opacity < 0.5) continue
+            const b = box(piece, lib), k = piece.near
+            parts.push({ n: "cover" + i, cover: true, r: Qt.rect(b.x + b.width * (1 - k) / 2, b.y + b.height * (1 - k), b.width * k, b.height * k) })
+            ++covers
+        }
+        verify(covers >= 7, "pocas carátulas: " + covers)
+        for (let i = 0; i < parts.length; ++i) {
+            const a = parts[i]
+            verify(a.r.x >= side.x + side.width && a.r.x + a.r.width <= lib.width && a.r.y >= 0, a.n + " se corta " + a.r)
+            verify(a.r.y + a.r.height <= floor + 0.5, a.n + " bajo la isla " + a.r)
+            for (let k = i + 1; k < parts.length; ++k) {
+                const b = parts[k]
+                if (a.cover && b.cover) continue        // planes of depth
+                verify(!overlap(a.r, b.r), a.n + " sobre " + b.n + " " + a.r + " " + b.r)
+            }
+        }
+        const guest = findChild(set, "stageGuest")
+        compare(guest.visible, d.all)
+        if (d.all) { const g = box(guest, lib); for (const o of parts) if (!o.cover) verify(!overlap(g, o.r), "invitado sobre " + o.n) }
+    }
+    function test_stageCastAndTurn() {
+        lib.width = 1100; lib.height = 680
+        wait(120)
+        const set = lib.currentPageItem.arc, title = findChild(set, "stageTitle")
+        const first = title.text
+        set.turn(1)
+        tryVerify(() => title.text !== first)
+        set.turn(-1)
+        tryCompare(title, "text", first)
+        // Another company.
+        const tab = findChild(set, "stageCast_artists")
+        mouseClick(tab)
+        tryCompare(set, "troupe", "artists")
+        for (const one of set.cast) compare(one.kind, "artist")
+        mouseClick(findChild(set, "stageCast_all"))
+        tryCompare(set, "troupe", "all")
+        // A click brings a piece to the front; the one in front opens.
+        const other = findChild(set, "homeQuickTile1")
+        mouseClick(other, other.width / 2, other.height * (1 - other.near / 2))
+        tryCompare(set.ring, "frontIndex", 1)
+        wait(Application.styleHints.mouseDoubleClickInterval + 60)
+        opened.target = set
+        mouseClick(other, other.width / 2, other.height / 2)
+        compare(opened.count, 1)
+    }
+    SignalSpy { id: opened; signalName: "opened" }
 }

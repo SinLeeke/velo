@@ -896,7 +896,7 @@ Rectangle {
             readonly property bool wanted: available
             visible: actions.mixFits
             text: qsTr("Mezclar")   // stable name: as a toggle the screen reader already announces on/off
-            iconSource: Qt.resolvedUrl("../../icons/tune.svg")
+            iconSource: Qt.resolvedUrl("../../icons/blend.svg")
             toggle: true
             active: Backend.Library.mixPlaying
             activeInk: Theme.accent
@@ -1055,7 +1055,7 @@ Rectangle {
         }
         MoreItem {
             objectName: "playerBarMixItem"; shown: mixButton.available && !actions.mixFits
-            text: qsTr("Mezclar"); glyph: Qt.resolvedUrl("../../icons/tune.svg")
+            text: qsTr("Mezclar"); glyph: Qt.resolvedUrl("../../icons/blend.svg")
             toggle: true; active: Backend.Library.mixPlaying
             onTriggered: Backend.Library.toggleMixPlaying()
         }

@@ -26,6 +26,8 @@ Item {
     property rect lampRect: Qt.rect(width * 0.25, height * 0.2, width * 0.5, height * 0.4)
     property real lampLevel: 1
     property real lampShift: 0
+    property real beams: 0
+    property real aside: 0
     property real horizon: -1
     property bool lavaEnabled: true          // NowPlaying's room under its cover: no second lava
 
@@ -82,6 +84,8 @@ Item {
                 focusRect: root.lampRect
                 level: root.lampLevel
                 shift: root.lampShift
+                beams: root.beams
+                aside: root.aside
                 horizon: root.horizon
                 onC1Changed: if (!moving) Qt.callLater(root.requestRefresh)
                 onSpotChanged: if (!moving) Qt.callLater(root.requestRefresh)

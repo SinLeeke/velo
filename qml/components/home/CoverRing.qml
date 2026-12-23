@@ -17,6 +17,8 @@ Item {
     property real middle: width / 2
     property real floorAt: height
     property int planes: 4                         // at each side
+    property var places: Theme.stage.ring
+    property real unit: 1
     property bool effectsAllowed: true
     property bool wheelTurns: true
     readonly property int count: cast.length
@@ -27,7 +29,11 @@ Item {
     property real look: 0
     readonly property int frontIndex: count > 0 ? ((front % count) + count) % count : 0
     readonly property var frontPiece: count > 0 ? cast[frontIndex] : null
-    readonly property bool moving: position !== front || entry.running || out.running
+    readonly property bool moving: position !== front || entry.running || out.running || leave.running
+    // Pictures are asked for once at the largest size seen, not at every step of a resize.
+    property real decodeSide: Theme.px(256)
+    onHeroChanged: if (hero > decodeSide) decodeSide = Math.ceil(hero / Theme.px(96)) * Theme.px(96)
+    Component.onCompleted: heroChanged()
     // Where the light goes with it: the front, drawn aside while the ring turns.
     readonly property real sway: Math.max(-1, Math.min(1, front - position)) * hero * 0.7
     readonly property real recordOut: Theme.stage.recordOut * hero
@@ -57,7 +63,22 @@ Item {
         entry.restart()
     }
     NumberAnimation { id: entry; target: ring; property: "entrance"; from: 0; to: 1; duration: Theme.stage.arcEnter + 4 * Theme.stage.arcStep }
-    onEffectsAllowedChanged: if (!effectsAllowed) { entry.stop(); entrance = 1 }
+    // The company on stage goes out, `change` brings the next one, and it walks in.
+    property real stay: 1
+    property var change: null
+    readonly property alias leaving: leave.running
+    function swap(how) {
+        change = how
+        if (!effectsAllowed || Theme.stage.arcEnter <= 0) { change(); return }
+        entry.stop()
+        leave.restart()
+    }
+    SequentialAnimation {
+        id: leave
+        NumberAnimation { target: ring; property: "stay"; to: 0; duration: Theme.stage.recordHide; easing.type: Easing.InCubic }
+        ScriptAction { script: { ring.entrance = 0; ring.stay = 1; ring.change(); ring.enter() } }
+    }
+    onEffectsAllowedChanged: if (!effectsAllowed) { if (leave.running) { leave.stop(); change() } entry.stop(); entrance = 1; stay = 1 }
 
     DragHandler {
         id: drag
@@ -96,7 +117,8 @@ Item {
         height: width
         x: ring.middle - width / 2 + ring.recordOut * ring.drawn - ring.look * Theme.stage.parallaxNear
         y: ring.floorAt - (ring.hero + height) / 2
-        visible: ring.drawn > 0.01
+        visible: ring.drawn > 0.01 && ring.entrance > 0.5
+        opacity: ring.stay
         Image {
             id: label
             visible: false
@@ -117,7 +139,7 @@ Item {
             property color lightA: Theme.light.a
             property color lightB: Theme.light.b
             fragmentShader: Qt.resolvedUrl("../glass/shaders/disc.frag.qsb")
-            readonly property bool turns: record.visible && ring.effectsAllowed && Theme.v6.live
+            readonly property bool turns: record.visible && ring.effectsAllowed && Theme.v6.live && Backend.Player.isPlaying
             // It stops where it is and goes on from there.
             property double since: 0
             onTurnsChanged: {
@@ -157,7 +179,7 @@ Item {
             readonly property real off: present ? ring.around(index - ring.position) : 99
             readonly property real away: Math.abs(off)
             readonly property int hand: off < 0 ? -1 : 1
-            readonly property real near: present ? ring.at(Theme.stage.ring.size, away) : 0       // its size, 1 in front
+            readonly property real near: present ? ring.at(ring.places.size, away) : 0       // its size, 1 in front
             readonly property bool first: index === ring.frontIndex
             readonly property alias art: art
             readonly property real come: {
@@ -170,16 +192,16 @@ Item {
 
             visible: present && fade > 0.01
             readonly property real fade: come * Math.max(0, Math.min(1, (ring.planes + 0.75 - away) * 1.6))
-            opacity: fade
+            opacity: fade * ring.stay
             enabled: fade > 0.5
             z: 100 - away * 10
             width: ring.hero
             height: ring.hero
             // The record needs its room: what stands at its side makes way.
             readonly property real aside: hand > 0 ? Theme.stage.recordRoom * ring.hero * Math.min(1, away) : 0
-            x: ring.middle - width / 2 + hand * ring.at(Theme.stage.ring.x, away) * ring.hero * (0.72 + 0.28 * come) + aside
+            x: ring.middle - width / 2 + hand * ring.at(ring.places.x, away) * ring.hero * (0.72 + 0.28 * come) + aside
                - ring.look * (Theme.stage.parallaxFar + (Theme.stage.parallaxNear - Theme.stage.parallaxFar) * near)
-            y: ring.floorAt - height - ring.at(Theme.stage.ring.base, away) * ring.hero + (1 - come) * Theme.px(70)
+            y: ring.floorAt - height - ring.at(ring.places.base, away) * ring.hero + (1 - come) * Theme.px(70) + (1 - ring.stay) * Theme.px(26)
             hoverEnabled: true
             HoverHandler { id: under }
             onHoveredChanged: if (hovered) ring.pointed = piece; else if (ring.pointed === piece) ring.pointed = null
@@ -218,7 +240,7 @@ Item {
                         origin.x: body.width / 2
                         origin.y: body.height * 0.6
                         axis { x: 0; y: 1; z: 0 }
-                        angle: -piece.hand * ring.at(Theme.stage.ring.turn, piece.away) * (1 - 0.55 * piece.rise)
+                        angle: -piece.hand * ring.at(ring.places.turn, piece.away) * (1 - 0.55 * piece.rise)
                     }
                     CoverPiece {
                         id: art
@@ -228,12 +250,12 @@ Item {
                         heart: piece.kind === "liked"
                         portrait: piece.kind === "artist"
                         fallback: piece.kind === "artist" ? Qt.resolvedUrl("../../icons/person.svg") : Qt.resolvedUrl("../../icons/library_music.svg")
-                        decode: ring.hero
+                        decode: ring.decodeSide
                         lift: Theme.px(12) * piece.rise * (piece.first ? 0.4 : 1)
                         y: -lift
-                        shade: ring.at(Theme.stage.ring.shade, piece.away) * (1 - 0.8 * piece.rise)
+                        shade: ring.at(ring.places.shade, piece.away) * (1 - 0.8 * piece.rise)
                         // Only what stands on the polished floor is mirrored in it.
-                        mirror: 0.34 * Math.max(0, 1 - ring.at(Theme.stage.ring.base, piece.away) * 5)
+                        mirror: 0.34 * Math.max(0, 1 - ring.at(ring.places.base, piece.away) * 5)
                         gloss: piece.rise
                         glossAt: under.hovered
                             ? Qt.point((under.point.position.x / Math.max(1, piece.width) - 0.5) / piece.near + 0.5,
@@ -253,6 +275,8 @@ Item {
                     }
                     Loader {
                         active: piece.away < 0.6 && piece.present
+                        scale: Math.max(0.9, Math.min(1.4, ring.unit))
+                        transformOrigin: Item.BottomRight
                         anchors.right: parent.right
                         anchors.bottom: parent.bottom
                         anchors.rightMargin: -Theme.space.md

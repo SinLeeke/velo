@@ -1039,6 +1039,7 @@ QtObject {
         readonly property int strip: theme.px(60)                // height the top pieces take
         readonly property int stripY: theme.px(14)
         readonly property int veil: theme.px(96)                 // the ceiling's shade over what scrolls under it
+        readonly property int floorVeil: theme.px(44)            // its shade begins this much over the island
         readonly property int drawerMs: 420 * theme.motion.scale
 
         // The island: at rest and grown with a view inside.
@@ -1100,6 +1101,34 @@ QtObject {
         readonly property real parallax: theme.motion.scale > 0 ? 1 : 0
         readonly property int parallaxFar: theme.px(5)
         readonly property int parallaxNear: theme.px(20)
+        // Inicio's ring: the places from the front backwards, in heroes (x aside, base over the floor,
+        // size), how dark each stands and how much it turns to the middle.
+        readonly property var ring: ({ x: [0, 0.74, 1.12, 0.84, 0.56, 0.34], base: [0, 0.02, 0.05, 0.62, 0.66, 0.5],
+                                       size: [1, 0.62, 0.40, 0.27, 0.30, 0.3], shade: [0, 0.18, 0.34, 0.46, 0.56, 0.7], turn: [0, 20, 28, -12, -6, 0] })
+        // The same with room to spare: one more plane at each side.
+        readonly property int setGrand: theme.px(1400)
+        readonly property var ringGrand: ({ x: [0, 0.78, 1.26, 1.52, 1.10, 0.66, 0.36], base: [0, 0.02, 0.05, 0.08, 0.66, 0.72, 0.5],
+                                            size: [1, 0.62, 0.44, 0.30, 0.28, 0.32, 0.3], shade: [0, 0.16, 0.30, 0.42, 0.50, 0.56, 0.7], turn: [0, 20, 26, 30, -12, -6, 0] })
+        readonly property int pool: 12                           // pieces the ring may hold
+        readonly property int heroMax: theme.px(480)
+        readonly property int setWide: theme.px(880)             // a page narrower or lower than this keeps the essential
+        readonly property int setTall: theme.px(500)
+        readonly property real recordOut: 0.29                   // the record out of its sleeve, in heroes
+        readonly property real recordRoom: 0.14
+        readonly property int recordShow: 620 * theme.motion.scale
+        readonly property int recordHide: 160 * theme.motion.scale
+        readonly property int recordTurn: 9000                   // ms per turn
+        readonly property int orbTurn: 26000
+        readonly property int dustTurn: 90000
+        readonly property real breath: 0.012
+        readonly property int guest: theme.px(120)
+        readonly property int fanCount: 4
+        readonly property real fanTurn: 5
+        readonly property int wingsMs: 900 * theme.motion.scale
+        readonly property int titleSwap: 420 * theme.motion.scale
+        readonly property int lyricSwap: 460 * theme.motion.scale
+        // Your artists' drops in a box of 1.5 x 1: x, y, radius.
+        readonly property var drops: [[1.18, 0.34, 0.27], [0.66, 0.52, 0.21], [1.06, 0.80, 0.155], [0.36, 0.24, 0.135], [0.24, 0.74, 0.12]]
         readonly property var lookSpring: ({ spring: 1.6, damping: 0.42 })
         readonly property real tilt: 9                           // degrees a cover turns to the pointer
 

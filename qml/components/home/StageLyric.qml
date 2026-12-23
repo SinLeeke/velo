@@ -64,7 +64,7 @@ T.AbstractButton {
         elide: Text.ElideRight
         maximumLineCount: 1
         // White light with a breath of the song in it.
-        color: Theme.dark ? Qt.tint("#ffffff", Theme.alpha(Theme.light.a, 0.20)) : Theme.text
+        color: Theme.dark ? Qt.tint("#ffffff", Qt.rgba(Theme.light.a.r, Theme.light.a.g, Theme.light.a.b, 0.20)) : Theme.text
         textFormat: Text.PlainText
         Accessible.ignored: true
     }

@@ -58,7 +58,7 @@ Item {
                 Ease on awake {}
                 Ease on voice {}
                 Ease on hot {}
-                readonly property bool stirs: dj.visible && dj.effectsAllowed && (Theme.v6.live || sphere.hovered || Backend.Player.djSpeaking)
+                readonly property bool stirs: dj.visible && dj.effectsAllowed && Theme.v6.live && (Backend.Player.isPlaying || sphere.hovered || Backend.Player.djSpeaking)
                 property double since: 0
                 onStirsChanged: {
                     if (stirs) { since = Date.now(); return }

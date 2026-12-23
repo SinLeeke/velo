@@ -23,8 +23,8 @@ Item {
     readonly property real side: Math.min(field, width / 1.5)
     function spot(i) {
         if (i >= count) return Qt.vector4d(0, 0, 0, 0)
-        const d = Theme.stage.drops[i], swell = i === hot ? 1.10 : 1
-        return Qt.vector4d(width - 1.5 * side + d[0] * side, (field - side) / 2 + d[1] * side, d[2] * side * swell, 1)
+        const d = Theme.stage.drops[i]
+        return Qt.vector4d(width - 1.5 * side + d[0] * side, (field - side) / 2 + d[1] * side, d[2] * side, 1)
     }
     ShaderEffect {
         id: liquid
@@ -37,18 +37,24 @@ Item {
         property real dark: Theme.dark ? 1 : 0
         property color lightA: Theme.light.a
         property color lightB: Theme.light.b
-        function grown(v) { return v.w < 0.5 ? v : Qt.vector4d(v.x + Theme.px(20), v.y + Theme.px(20), v.z + rim, 1) }
-        component Swell: Behavior { enabled: drops.effectsAllowed; PropertyAnimation { duration: Theme.motion.base; easing.type: Easing.OutBack } }
-        property vector4d d0: grown(drops.spot(0))
-        property vector4d d1: grown(drops.spot(1))
-        property vector4d d2: grown(drops.spot(2))
-        property vector4d d3: grown(drops.spot(3))
-        property vector4d d4: grown(drops.spot(4))
-        Swell on d0 {}
-        Swell on d1 {}
-        Swell on d2 {}
-        Swell on d3 {}
-        Swell on d4 {}
+        // Only the swelling is animated: the drops move with the page at once.
+        component Swell: Behavior { enabled: drops.effectsAllowed; NumberAnimation { duration: Theme.motion.base; easing.type: Easing.OutBack } }
+        property real s0: drops.hot === 0 ? 1.1 : 1
+        property real s1: drops.hot === 1 ? 1.1 : 1
+        property real s2: drops.hot === 2 ? 1.1 : 1
+        property real s3: drops.hot === 3 ? 1.1 : 1
+        property real s4: drops.hot === 4 ? 1.1 : 1
+        Swell on s0 {}
+        Swell on s1 {}
+        Swell on s2 {}
+        Swell on s3 {}
+        Swell on s4 {}
+        function grown(v, by) { return v.w < 0.5 ? v : Qt.vector4d(v.x + Theme.px(20), v.y + Theme.px(20), v.z * by + rim, 1) }
+        property vector4d d0: grown(drops.spot(0), s0)
+        property vector4d d1: grown(drops.spot(1), s1)
+        property vector4d d2: grown(drops.spot(2), s2)
+        property vector4d d3: grown(drops.spot(3), s3)
+        property vector4d d4: grown(drops.spot(4), s4)
         fragmentShader: Qt.resolvedUrl("../glass/shaders/drops.frag.qsb")
     }
     Repeater {
@@ -64,7 +70,7 @@ Item {
             y: at.y - rest
             width: 2 * rest
             height: width
-            scale: at.z / Math.max(1, rest) * (down ? Theme.feel.pressScale : 1)
+            scale: (drops.hot === index ? 1.1 : 1) * (down ? Theme.feel.pressScale : 1)
             Behavior on scale { enabled: drops.effectsAllowed; NumberAnimation { duration: Theme.motion.base; easing.type: Easing.OutBack } }
             hoverEnabled: true
             focusPolicy: Qt.TabFocus

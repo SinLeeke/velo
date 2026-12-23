@@ -315,6 +315,8 @@ Item {
         lampRect: root.scene ? root.scene.lampRect : Qt.rect(root.width * 0.56, -root.height * 0.22, root.width * 0.5, root.height * 0.5)
         lampLevel: root.scene ? root.scene.lampLevel : 0.7
         lampShift: root.scene ? root.scene.lampShift : 0
+        beams: root.scene && root.scene.beams ? root.scene.beams : 0
+        aside: root.scene && root.scene.aside ? root.scene.aside : 0
         horizon: root.scene ? root.scene.horizon : -1
     }
     // The open list's own cover lights the room; leaving it gives the light back to the song.
@@ -536,6 +538,20 @@ Item {
             width: parent.width
             height: parent.height
         }
+        // The floor: what goes under the island goes out before it reaches it. It is part of the page,
+        // so the island's glass sees it dark too.
+        Rectangle {
+            objectName: "floorVeil"
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: Theme.stage.reserve + Theme.stage.floorVeil
+            visible: player.visible
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0) }
+                GradientStop { position: Theme.stage.floorVeil / (Theme.stage.reserve + Theme.stage.floorVeil); color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.66) }
+                GradientStop { position: 1; color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.96) }
+            }
+        }
     }
     // The ceiling: what scrolls under the top pieces goes dark before it reaches them.
     Rectangle {
@@ -579,7 +595,7 @@ Item {
     readonly property string scrollHeaderTitle: {
         switch (pageKind) {
         case "home":
-            return pageLoader.item && pageLoader.item.greeting ? pageLoader.item.greeting : qsTr("Inicio")
+            return qsTr("Inicio")
         case "liked":
             return qsTr("Tus me gusta")
         case "playlist":
@@ -592,7 +608,7 @@ Item {
             return Backend.Library.currentTitle
         }
     }
-    // G5a-4: Inicio pins nothing (its greeting scrolls away with the page).
+    // G5a-4: Inicio pins nothing (its stage scrolls away with the page).
     readonly property bool scrollHeaderPinned: Theme.glass.enabled
         && pageScrollerAtTop
         && root.scene === null && pageKind !== "artist"
@@ -655,7 +671,7 @@ Item {
         }
     }
     // Contrato para el trabajador del perfil: ruta profile/me, sin abrir tracks anteriores.
-    Component { id: homePage; HomePage { onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner); onQueueRequested: player.toggleView("queue"); rightInset: root.rightInset; onCoverOpened: (piece, kind, itemId, owner) => root.openFromCover(piece, kind, itemId, owner) } }
+    Component { id: homePage; HomePage { onViewRequested: view => player.toggleView(view); onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner); onQueueRequested: player.toggleView("queue"); rightInset: root.rightInset; onCoverOpened: (piece, kind, itemId, owner) => root.openFromCover(piece, kind, itemId, owner) } }
     Component { id: trackPage; TrackListPage { rightInset: root.rightInset; stripInset: navigation.x + navigation.width + Theme.space.sm; arrivingArt: travel.art; sleeveHidden: travel.running; onAddToPlaylistRequested: uri => root.addToPlaylistRequested(uri); onProfileRequested: userId => root.navigate("profile", userId, "") } }
     Component { id: profilePage; ProfilePage { onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner) } }
     Component { id: searchPage; SearchPage { onQuerySubmitted: query => root.rememberQuery(query); onAddToPlaylistRequested: uri => root.addToPlaylistRequested(uri); onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner) } }
