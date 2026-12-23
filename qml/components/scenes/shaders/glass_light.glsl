@@ -1,6 +1,6 @@
 // The light of the room in «Cristal» and «Materia»: the cover's picture, huge and out of focus,
 // under two of its colours that flow into each other. Linear light.
-// Needs glass.glsl, room.glsl and the samplers artNow and artBefore.
+// Needs glass.glsl, room.glsl, glass_tone.glsl and the samplers artNow and artBefore.
 const mat3 toLms = mat3(0.4122214708, 0.2119034982, 0.0883024619, 0.5363325363, 0.6806995451, 0.2817188376, 0.0514459929, 0.1073969566, 0.6299787005);
 const mat3 fromLms = mat3(4.0767416621, -1.2684380046, -0.0041960863, -3.3077115913, 2.6097574011, -0.7034186147, 0.2309699292, -0.3413193965, 1.707614701);
 // Two colours meet without mud: the mix is made in the cone space OKLab is built on.
@@ -10,7 +10,6 @@ vec3 blend(vec3 a, vec3 b, float t)
     return max(fromLms * (m * m * m), 0.0);
 }
 
-vec3 vivid(vec3 c, float k) { float L = lumOf(c); return max(vec3(L) + (c - L) * k, 0.0); }
 // Light through moving glass: a web of bright threads, where two folded waves meet.
 float web(vec2 p, float t)
 {
@@ -39,10 +38,11 @@ vec3 roomLight(vec2 p, out vec3 light)
     float mass = 0.5 + 0.5 * sin(q.y * 1.35 - q.x * 0.4 + t * 0.5);
     float crest = 0.5 + 0.5 * sin(q.x * 2.2 + q.y * 1.6 - t);
     vec3 a = toLinear(colorA.rgb), b = toLinear(colorB.rgb);
-    light = vivid(blend(a, b, smoothstep(0.12, 0.88, hue)), 1.1);
+    light = vivid(blend(a, b, smoothstep(0.12, 0.88, hue)), 1.2);
 
     vec2 uv = fold(wallUv(p));
     vec3 pic = hasArt > 0.5 ? vivid(toLinear(mix(textureLod(artBefore, uv, 4.5).rgb, textureLod(artNow, uv, 4.5).rgb, turn)), 1.5) : light;
+    pic = tinted(pic, light);
 
     float near = exp(-max(roundBox(p - centre(), vec2(h), corner), 0.0) / (h * (0.75 + 0.7 * swell)));
     vec3 sea;

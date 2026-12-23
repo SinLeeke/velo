@@ -57,15 +57,23 @@ Scene {
     }
 
     // ---- colours cross with the song
-    // The blends are made to be read as ink; as light they need their colour back. Greys stay grey.
-    function asLight(c) {
-        const k = Trio.lch(c), hued = Math.max(0, Math.min(1, (k.c - 0.012) / 0.03))
+    // The blends are made to be read as ink; as light they need their colour back (a grey has none to
+    // give back and stays grey), and two hues that are nearly one part a little, or nothing mixes.
+    readonly property real chromaGain: 4.2
+    readonly property real chromaMost: 0.18
+    readonly property real hueApart: 24          // degrees
+    readonly property var inks: {
+        const a = Trio.lch(Theme.trio.a), b = Trio.lch(Theme.trio.b), gap = (b.h - a.h + 540) % 360 - 180
+        const push = Math.max(0, hueApart - Math.abs(gap)) / 2 * (gap < 0 ? -1 : 1)
+        return [asLight(a, -push), asLight(b, push)]
+    }
+    function asLight(k, push) {
         // A yellow in the dark is mud: it leans to amber, as it does in a real room.
         const amber = dark ? 16 * Math.max(0, 1 - Math.abs(k.h - 92) / 34) : 0
-        return Trio.make(dark ? 0.68 : 0.74, Math.min(0.18, Math.max(0.12 * hued, k.c * (1 + 1.1 * hued))), k.h - amber)
+        return Trio.make(dark ? 0.68 : 0.74, Math.min(chromaMost, k.c * chromaGain), k.h + push - amber)
     }
-    property color inkA: asLight(Theme.trio.a)
-    property color inkB: asLight(Theme.trio.b)
+    property color inkA: inks[0]
+    property color inkB: inks[1]
     property color inkPop: Theme.trio.pop
     property color inkGround: scene.ground
     readonly property bool fades: visible && Theme.motion.coverFade > 0

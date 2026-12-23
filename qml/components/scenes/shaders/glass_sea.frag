@@ -6,6 +6,7 @@
 layout(location = 0) out vec4 fragColor;
 #include "glass.glsl"
 #include "room.glsl"
+#include "glass_tone.glsl"
 #include "glass_field.glsl"
 layout(binding = 1) uniform sampler2D artNow;
 layout(binding = 2) uniform sampler2D artBefore;

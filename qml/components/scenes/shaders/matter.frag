@@ -1,18 +1,22 @@
 #version 440
 #extension GL_GOOGLE_include_directive : require
 
-// One shard: a plate of polished glass with a bevelled edge. Each facet faces its own way, so each
-// one bends another piece of the picture and catches the studio's lamps at another moment.
+// One crystal of quartz: three faces along it and three that close its tip, each turned its own way,
+// so each one bends another piece of the cover and meets the studio's lamps at another moment. It is
+// lit from behind, by the light that escapes from under the cover, and every beat runs along it.
 layout(location = 0) in vec2 at;
-layout(location = 1) in vec2 plate;
-layout(location = 2) in vec4 frameX;
-layout(location = 3) in vec4 frameY;
-layout(location = 4) in vec4 frameZ;
-layout(location = 5) in vec4 home;
-layout(location = 6) in vec4 sparks;
+layout(location = 1) in vec2 body;
+layout(location = 2) in vec4 ridges;
+layout(location = 3) in vec4 shoulders;
+layout(location = 4) in vec4 build;
+layout(location = 5) in vec4 axis;
+layout(location = 6) in vec4 state;
+layout(location = 7) in vec4 struck;
+layout(location = 8) in vec4 sparks;
 layout(location = 0) out vec4 fragColor;
 #include "glass.glsl"
 #include "room.glsl"
+#include "glass_tone.glsl"
 layout(binding = 1) uniform sampler2D artNow;
 layout(binding = 2) uniform sampler2D artBefore;
 layout(binding = 3) uniform sampler2D sea;
@@ -22,71 +26,91 @@ float rnd(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
 
 void main()
 {
-    float seed = floor(frameX.w + 0.5), h = halfSide();
-    // The outline: five or six cuts.
-    float sides = rnd(seed) < 0.5 ? 5.0 : 6.0;
-    float d = -9.0, d2 = -9.0;
-    vec2 way = vec2(0.0), way2 = vec2(0.0);
-    for (int i = 0; i < 6; ++i) {
-        if (float(i) >= sides)
-            break;
-        float a = TAU * (float(i) + 0.62 * rnd(seed * 7.0 + float(i))) / sides + seed;
-        vec2 u = vec2(cos(a), sin(a));
-        float e = dot(plate, u) - 0.46 - 0.34 * rnd(seed * 3.0 + float(i) * 5.0);
-        if (e > d) { d2 = d; way2 = way; d = e; way = u; }
-        else if (e > d2) { d2 = e; way2 = u; }
-    }
-    float side = max(frameY.w, 1.0), px = max(fwidth(plate.x) + fwidth(plate.y), 1e-4) * 0.75;
-    float near = max(frameZ.w - 0.86, 0.0) / 0.14, blur = 1.0 + 7.0 * near;
-    float solid = clamp(0.5 - d / (px * blur), 0.0, 1.0) * home.z;
+    float h = halfSide(), wide = build.x, len = build.y, seed = floor(axis.w + 0.5), blur = state.y;
+    bool loose = state.x > 0.5;
+    // A loose one ends in a point at both sides: the lower half is the upper one, mirrored.
+    float x = body.x, y = loose ? abs(body.y - 0.5 * len) + 0.5 * len : body.y;
+    float flip = loose && body.y < 0.5 * len ? -1.0 : 1.0;
+    float s = y / len;
+
+    // The edges at this height: straight along the prism, then they meet at the tip.
+    float girth = wide * mix(1.0, build.w, clamp(s, 0.0, 1.0)) * (1.0 + 0.30 * sin(axis.z) * s);
+    vec4 up = clamp((y - shoulders) / max(len - shoulders, 1.0), 0.0, 1.0);
+    vec4 edge = mix(sin(ridges) * girth, vec4(build.z), up);
+    vec4 off = x - edge, px = max(fwidth(off), vec4(1e-4));
+    float out0 = max(max(-off.x / px.x, off.w / px.w), (y - len) / max(fwidth(y), 1e-4));
+    float solid = clamp(0.5 - out0 / blur, 0.0, 1.0) * state.z;
     if (solid <= 0.0)
         discard;
 
-    // The facets: a flat table, and a bevel along each cut that leans outwards.
-    float bevel = 0.20 + 0.10 * rnd(seed + 0.5);
-    float onBevel = clamp(0.5 + (d + bevel) / (px * blur), 0.0, 1.0);
-    vec2 lean = mix(way, way2, clamp(0.5 - 0.5 * (d - d2) / (px * blur), 0.0, 0.5));
-    vec3 flatN = vec3(0.10 * (vec2(rnd(seed + 2.0), rnd(seed + 3.0)) - 0.5), 1.0);
-    vec3 n = normalize(mix(flatN, vec3(lean * 0.95, 1.0), onBevel));
-    n = n.x * frameX.xyz + n.y * frameY.xyz + n.z * frameZ.xyz;
-    n = normalize(n.z < 0.0 ? -n : n);
+    int face = x < edge.y ? 0 : x < edge.z ? 1 : 2;
+    vec4 pick = face == 0 ? vec4(ridges.xy, edge.xy) : face == 1 ? vec4(ridges.yz, edge.yz) : vec4(ridges.zw, edge.zw);
+    vec2 bends = face == 0 ? shoulders.xy : face == 1 ? shoulders.yz : shoulders.zw;
+    float across = clamp((x - pick.z) / max(pick.w - pick.z, 0.5), 0.0, 1.0);
+    float cutAt = y - mix(bends.x, bends.y, across), cutPx = max(fwidth(y) * 1.4, 1e-4);
+    float onTip = clamp(0.5 + cutAt / (cutPx * blur), 0.0, 1.0);
 
-    vec3 through = refract(vec3(0.0, 0.0, -1.0), n, 1.0 / 1.52);
-    vec2 bend = through.xy / max(-through.z, 0.2) * (0.9 * h + side);
-    const float split = 0.07;
-    vec2 pr = at + bend * (1.0 - split), pg = at + bend, pb = at + bend * (1.0 + split);
-    vec3 light = vec3(seaAt(pr).r, seaAt(pg).g, seaAt(pb).b);
+    // The face's own direction: on the crystal, leaning to the eye, and turned to where it points.
+    float m0 = 0.5 * (pick.x + pick.y), close0 = 0.86 * onTip;
+    vec3 n = vec3(sin(m0) * cos(close0), sin(close0) * flip, cos(m0) * cos(close0));
+    n = vec3(n.x, n.y * cos(axis.z) - n.z * sin(axis.z), n.y * sin(axis.z) + n.z * cos(axis.z));
+    n = normalize(vec3(n.x * vec2(-axis.y, axis.x) + n.y * axis.xy, max(n.z, 0.12)));
+    float own0 = rnd(seed * 3.1 + float(face) + 7.0 * onTip);
+
+    // What is behind, bent; the colours come a little apart.
+    vec3 through = refract(vec3(0.0, 0.0, -1.0), n, 1.0 / 1.54);
+    vec2 bend = through.xy / max(-through.z, 0.2) * (0.55 * h + 1.6 * wide);
+    const float split = 0.05;
+    vec3 light = seaAt(at + bend);
+    vec3 lamp = vivid(light / max(lumOf(light), 0.004), dark > 0.5 ? 1.2 : 1.6);
     float q = calm(at);
-    vec3 seen = light;
+    vec3 pic = lamp * 0.5;
     if (hasArt > 0.5) {
-        vec3 pic = vec3(artAt(wallUv(pr), 2.0).r, artAt(wallUv(pg), 2.0).g, artAt(wallUv(pb), 2.0).b);
-        // Each one took its piece of the cover with it.
-        vec3 own = artAt(home.xy + plate * 0.07 + n.xy * 0.10, 1.5);
-        pic = mix(pic, own, 0.55);
-        seen = light * 0.5 + mix(vec3(lumOf(pic)), pic, 1.3) * (0.55 + 1.6 * lumOf(light));
-        seen = max(seen, 0.0);
-        seen = mix(seen, lumOf(seen) * light / max(lumOf(light), 0.004), 0.7 * q);
+        // The cover goes on into the crystal, broken by its faces.
+        vec2 uv = (at + bend * 0.75 - cover.xy) / cover.zw, d = bend * split / cover.zw;
+        float soft = 1.0 + 0.35 * blur;
+        pic = vec3(artAt(uv - d, soft).r, artAt(uv, soft).g, artAt(uv + d, soft).b);
+        pic = mix(tinted(max(mix(vec3(lumOf(pic)), pic, 1.3), 0.0), lamp), lumOf(pic) * lamp, 0.55 * q);
     }
-    float fres = 0.05 + 0.95 * pow(1.0 - n.z, 4.0);
-    vec3 col = mix(seen, seaAt(at + n.xy * 2.4 * h) * 1.7, fres);
 
-    vec2 m = facing(n);
-    // A flat facet meets a lamp whole, so the lamps are wider and softer here than on the drops.
-    float flash = box(m - vec2(0.0, 0.62), vec2(0.42, 0.20), 0.10) + 0.4 * box(m - vec2(0.05, -0.80), vec2(0.5, 0.10), 0.08);
-    float rimLine = 1.0 - smoothstep(0.0, 1.6, abs(d / px + 1.2));
-    float ridge = 1.0 - smoothstep(0.0, 1.3, abs((d + bevel) / px));
-    float lit = 0.35 + 0.65 * max(m.y, 0.0);
-    vec3 white = mix(vec3(1.0), light / max(lumOf(light), 0.02), 0.25);
-    vec3 shine = white * (0.85 * flash * (0.55 + 0.45 * plate.y * sign(m.y)) + (0.55 * rimLine + 0.22 * ridge) * lit) / blur;
+    float away = max(roundBox(at - centre(), vec2(h), corner), 0.0) / h;
+    float back = exp(-2.1 * away), bass = beat.y * wake;
+    float key = max(dot(n, normalize(vec3(KEY * 0.9, 0.55))), 0.0);
+    float shade = (0.22 + 1.05 * key * key) * (0.72 + 0.56 * own0) * mix(0.70, 1.05, struck.w);
+    vec3 col;
+    if (dark > 0.5) {
+        float level = 0.16 + 1.10 * back * (0.62 + 0.85 * bass) + 0.55 * lumOf(light) + 0.30 * state.w;
+        col = (pic * 1.05 + lamp * 0.13) * level * shade + light * 0.20;
+    } else {
+        col = mix(light, light * (0.18 + 1.5 * mix(pic, lamp * 0.6, 0.35)), 0.80) * (0.62 + 0.55 * shade) + 0.10 * back * lamp;
+    }
+    float fres = 0.05 + 0.95 * pow(1.0 - n.z, 3.5);
+    col = mix(col, seaAt(at + n.xy * 2.4 * h) * 1.6, min(fres, 0.8));
 
+    // The studio crosses each face as a crisp band; the edges are polished to a hair.
+    vec2 m = facing(n) + vec2(0.12 * x / wide, 0.55 * (s - 0.62) * flip);
+    float e = 0.02 + 0.03 * blur;
+    float flash = studioWindow(m * vec2(0.55, 1.0), e) + 0.35 * box(m - vec2(0.05, -0.72), vec2(0.6, 0.05), e);
+    vec4 hair = 1.0 - smoothstep(vec4(0.0), vec4(1.3), abs(off / px + vec4(-1.0, 0.0, 0.0, 1.0)) / blur);
+    float rimLine = max(hair.x, hair.w), ridge = max(hair.y, hair.z);
+    ridge = max(ridge, (1.0 - smoothstep(0.0, 1.3, abs(cutAt / cutPx) / blur)) * step(0.02, across) * step(across, 0.98));
+    float lit = 0.30 + 0.70 * max(dot(vec2(-axis.y, axis.x) * sign(x), KEY), 0.0);
+    float fine = 1.0 / blur;
+    vec3 white = mix(vec3(1.0), lamp, 0.30);
+    vec3 shine = white * (0.70 * flash + (0.62 * rimLine * lit + 0.30 * ridge) * (0.35 + 0.65 * back + 0.35 * s) * fine);
+
+    // Each beat runs from the foot to the tip, in the colour that stands out.
+    vec3 run = (vec3(s) - 0.25 - 1.7 * waves.xyz) / 0.17;
+    float pulse = dot(exp(-run * run) * (1.0 - waves.xyz), struck.xyz);
+    float tipGlow = smoothstep(0.55, 1.0, s) * dot(struck.xyz, vec3(1.0));
     vec2 toA = (sparks.xy - at) / h, toB = (sparks.zw - at) / h;
-    float lamp = exp(-dot(toA, toA) * 2.2) + exp(-dot(toB, toB) * 2.2);
-    shine += toLinear(pop.rgb) * (rimLine * 1.8 + 0.5 * onBevel * flash + 0.35 * onBevel * step(0.86, rnd(seed + 9.0))) * lamp * music.z * wake;
-    shine += toLinear(pop.rgb) * home.w * (rimLine + 0.4 * onBevel) * step(0.6, rnd(seed + 9.0));
+    float glint = (exp(-dot(toA, toA) * 5.0) + exp(-dot(toB, toB) * 5.0)) * music.z * wake;
+    shine += toLinear(pop.rgb) * ((rimLine + ridge) * (2.6 * pulse + 1.3 * glint) + 0.55 * pulse * (0.4 + own0) + 0.30 * tipGlow * onTip) * fine;
 
-    // Far away the air takes them.
-    float haze = 0.55 * smoothstep(0.2, -1.0, frameZ.w);
-    col = mix(col, seaAt(at), haze);
-    shine *= 1.0 - haze;
-    fragColor = vec4(finish(at, col, shine, 1.0, q), 1.0) * solid * (1.0 - 0.45 * near) * qt_Opacity;
+    if (loose) {
+        float haze = struck.w < 0.5 ? 0.35 : 0.0;     // far away the air takes them
+        col = mix(col, seaAt(at), haze);
+        shine *= 1.0 - haze;
+    }
+    fragColor = vec4(finish(at, col, shine, 1.0, q), 1.0) * solid * qt_Opacity;
 }

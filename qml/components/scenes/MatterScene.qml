@@ -1,14 +1,14 @@
 import QtQuick
 
-// «Materia»: the cover sheds shards of cut glass that orbit it through the dark room, each with its
-// own piece of the picture (shaders/matter.vert places them, matter.frag is the glass). A beat
-// throws those nearest to where it struck; the voice sways the orbit; the treble lights their edges.
+// «Materia»: the cover crystallises. A crown of long quartz grows from under its rim, each crystal
+// with a piece of the picture inside, lit by what escapes from behind (shaders/matter.vert places
+// them, matter.frag is the quartz). A beat shoots out those it strikes and runs along them in the
+// colour that stands out; the long ones hear the bass, the middle ones the voice, the small the treble.
 GlassWorld {
     id: scene
     objectName: "matterScene"
 
-    readonly property int seaScale: 3
-    readonly property int shards: 110
+    readonly property int shards: 75
 
     GlassPass {
         id: light

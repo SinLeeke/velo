@@ -19,7 +19,7 @@ layout(std140, binding = 0) uniform buf {
     float hasArt;
     float quietLum;
     float stage;         // «Materia»: 0 the light, small; 1 the finished room
-    float shards;        // «Materia»: how many
+    float shards;        // «Materia»: how many crystals
     vec2 area;           // px of the scene
     vec4 cover;          // x, y, w, h of the art
     vec4 music;          // jelly (a spring pulled by the bass), voice, treble, swell

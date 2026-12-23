@@ -7,6 +7,7 @@
 layout(location = 0) out vec4 fragColor;
 #include "glass.glsl"
 #include "room.glsl"
+#include "glass_tone.glsl"
 #include "glass_field.glsl"
 layout(binding = 1) uniform sampler2D artNow;
 layout(binding = 2) uniform sampler2D artBefore;
@@ -41,6 +42,7 @@ void main()
         if (hasArt > 0.5) {
             float blur = 1.2;
             vec3 pic = vec3(artAt(wallUv(pr), blur).r, artAt(wallUv(pg), blur).g, artAt(wallUv(pb), blur).b);
+            pic = tinted(pic, light);
             // Around the cover the glass carries the cover itself.
             float dc = roundBox(p - centre(), vec2(h), corner);
             float own = exp(-max(dc, 0.0) / (0.32 * h));
@@ -48,7 +50,7 @@ void main()
             pic = mix(pic, artAt(cuv, 0.5), own);
             seen = light * 0.42 + mix(vec3(lumOf(pic)), pic, 1.25) * (0.38 + 1.4 * lumOf(light));
             // Where there is text the picture is seen by the room's light: no white, no grey plates.
-            vec3 lamp = light / max(lumOf(light), 0.004);
+            vec3 lamp = vivid(light / max(lumOf(light), 0.004), dark > 0.5 ? 1.15 : 1.7);
             seen = mix(max(seen, 0.0), lumOf(max(seen, 0.0)) * lamp, 0.75 * q);
         }
         // Thick glass holds a little of the colour it stands in.

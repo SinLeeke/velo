@@ -1,5 +1,5 @@
 // Polished glass, the same in «Cristal» and «Materia»: what it mirrors and how it keeps quiet where
-// there is text. Needs glass.glsl, room.glsl and the samplers sea, artNow and artBefore.
+// there is text. Needs glass.glsl, room.glsl, glass_tone.glsl and the samplers sea, artNow and artBefore.
 vec3 seaAt(vec2 p) { return texture(sea, clamp(p / area, vec2(0.002), vec2(0.998))).rgb; }
 vec3 artAt(vec2 uv, float blur)
 {
@@ -41,6 +41,7 @@ vec3 finish(vec2 p, vec3 col, vec3 shine, float solid, float q)
         if (L > knee)
             col *= (knee + (L - knee) / (1.0 + (L - knee) / knee)) / L;
         L = max(lumOf(col), 1e-5);
+        col = vivid(col, 1.0 + 0.4 * q);           // less light there, so a little more colour
         col *= mix(1.0, quietLum * (1.0 - exp(-mix(0.22, 0.62, solid) * L / quietLum)) / L, q);
     }
     col = settle(col + shine, q, quietLum, dark);

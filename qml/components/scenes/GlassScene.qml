@@ -8,8 +8,6 @@ GlassWorld {
     id: scene
     objectName: "glassScene"
 
-    readonly property int seaScale: 3            // the light behind is drawn this much smaller
-
     GlassPass {
         id: seaPass
         scene: scene
