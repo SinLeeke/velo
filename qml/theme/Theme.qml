@@ -2200,5 +2200,12 @@ QtObject {
         readonly property real irisTurn: 24
         readonly property real irisRatio: 0.45
         readonly property real stirFlow: 0.10          // turns/s the haze drifts while stirred
+        // «Materia»: the crystals grow, turn to the pointer and ring when it brushes them.
+        readonly property int retreatMs: 260
+        readonly property int growMs: 1500
+        readonly property real touchEvery: 0.10        // sides of the cover it travels between two touches
+        readonly property real touchLeast: 0.45
+        readonly property real ringLife: 1.5           // seconds
+        readonly property real stirRoam: 0.16          // journeys/s they turn while stirred
     }
 }

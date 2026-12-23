@@ -34,6 +34,13 @@ layout(std140, binding = 0) uniform buf {
     vec4 colorA;
     vec4 colorB;
     vec4 pop;
+#ifdef MATTER
+    vec4 hand;           // the pointer: a light follower (x, y) and one that weighs (x, y)
+    vec4 feel;           // it is in the room 0..1; how much it stirs it 0..1; how grown the crystals are 0..1
+    vec4 touchA;         // its last three touches: x, y, age in seconds, strength
+    vec4 touchB;
+    vec4 touchC;
+#endif
 };
 
 float halfSide() { return 0.5 * max(cover.z, 1.0); }
