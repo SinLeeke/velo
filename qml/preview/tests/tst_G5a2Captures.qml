@@ -73,13 +73,19 @@ TestCase {
         const lava = findChild(lib, "glassLava")
         verify(lava && lava.visible)
         Theme.mode = "dark"
-        for (const c of lava.tones)
-            verify(Theme.g5.relLum(c) <= Theme.g5.ambientLum + 1e-4, "tone " + c)
+        // The shader holds the light at this bound under the page (check_contrast.py solves the
+        // inks against it); behind the glass of the frame it may burn more.
+        compare(lava.lum, Theme.light.page)
+        verify(lava.pageRect.width > 0 && lava.open > lava.lum)
         Theme.mode = "light"
-        for (const c of lava.tones)
-            verify(Theme.g5.relLum(c) >= Theme.g5.ambientLum - 1e-4, "tone " + c)
+        compare(lava.lum, Theme.light.page)
+        verify(lava.open < lava.lum)
+        // Without Glass the same light stays, still; Modo rendimiento paints the plain ground.
         setGlass(false)
+        verify(lava.visible && !lava.moving)
+        Theme.performanceMode = true
         compare(lava.visible, false)
+        Theme.performanceMode = false
     }
 
     function capture(item, name) {

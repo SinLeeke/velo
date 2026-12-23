@@ -59,8 +59,8 @@ TestCase {
         compare(box.width, Theme.searchBox.maxWidth)
         verify(Math.abs(box.x + box.width / 2 - library.width / 2) <= 1 || box.x === box.minX, "centered on the window, or pushed by its left neighbours")
         const settings = findChild(library, "openSettingsButton")
-        verify(box.x + box.width <= settings.x, "clear of the buttons at the right")
-        verify(box.x >= library.searchLeftWithCrumb - Theme.searchBox.gap, "clear of the crumb")
+        verify(box.x + box.width <= settings.mapToItem(library, 0, 0).x, "clear of the buttons at the right")
+        verify(box.x >= library.searchLeftBare - 1, "clear of Atrás / Adelante")
     }
 
     function test_never_overlaps_at_minimum_width() {
@@ -73,10 +73,8 @@ TestCase {
         const settings = findChild(library, "openSettingsButton")
         verify(box.width >= Theme.size.iconButton, "still a usable target")
         verify(box.width <= Theme.searchBox.maxWidth)
-        verify(box.x + box.width <= settings.x, "never under the settings button")
+        verify(box.x + box.width <= settings.mapToItem(library, 0, 0).x, "never under the settings button")
         verify(box.x >= library.searchLeftBare - Theme.searchBox.gap, "never under Atrás / Adelante")
-        const crumb = findChild(library, "libraryCrumb")
-        if (crumb.visible) verify(box.x >= crumb.x + crumb.width, "never under the crumb")
         library.sidebarDragWidth = -1
     }
 

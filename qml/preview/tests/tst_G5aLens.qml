@@ -106,7 +106,8 @@ TestCase {
             const fx = findChild(b, "glassLensEffect")
             tryVerify(() => fx.visible)                    // the backdrop's shared texture is there
             compare(fx.strength, Theme.g5.restStrength)
-            verify(fx.refraction > 0 && fx.rimLight > 0)
+            verify(fx.refraction > 0)
+            verify(findChild(b, "buttonRelief"))          // its edge and volume: ButtonBody
             compare(fx.halfSize.height, b.height / 2)      // no swell at rest
             compare(b.scale, 1)
         }
@@ -135,21 +136,24 @@ TestCase {
         verify(lens.awake)                         // a resting glass control keeps its (static) lens
     }
 
-    function test_press_grows_and_lights() {
+    // The piece sinks under the finger and the light gathers there; it comes back when let go.
+    function test_press_sinks_and_lights() {
         setGlass(true)
         const s = makeScene()
         const b = s.accent
         const lens = lensOf(b)
         mouseMove(b, b.width / 3, b.height / 2)
         mousePress(b, b.width / 3, b.height / 2)
-        tryVerify(() => b.scale > Theme.g5.hoverScale + 0.01, 2000)
-        verify(b.scale <= 1 + 2 * Theme.g5.maxGrow / b.width + 1e-6)
+        tryVerify(() => b.scale < 0.99, 2000)
+        verify(b.scale > 0.85)
+        tryVerify(() => findChild(b, "buttonRelief").press > 0.9)
         const fx = findChild(b, "glassLensEffect")
         tryVerify(() => lens._press > 0.5)
         if (Qt.platform.pluginName !== "offscreen")
             tryVerify(() => fx.glow > 0.5 * Theme.g5.pressLight)
         mouseRelease(b, b.width / 3, b.height / 2)
         tryVerify(() => fx.glow < 0.01 * Theme.g5.pressLight + 0.001, 2000)
+        tryVerify(() => b.scale > 0.99, 2000)
     }
 
     function test_card_bends_its_cover() {

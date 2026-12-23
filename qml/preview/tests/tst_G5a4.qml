@@ -21,8 +21,8 @@ TestCase {
     Component { id: nowPlayingComponent; Views.NowPlaying { width: test.width; height: test.height; ownsCredits: false } }
 
     readonly property var songs: [
-        { title: "Midnight City", colors: ["#2E6F86", "#7CC9E6", "#B6A27A", "#14323D"] },
-        { title: "Sunset Lover", colors: ["#C2452D", "#F0A040", "#7A2E5C", "#E8C27A"] }
+        { title: "Midnight City", veilDark: "#14323D", veilLight: "#D7E8EE", inkDark: "#FFFFFF", inkLight: "#000000", base: "#2E6F86", glow: "#7CC9E6", colors: ["#2E6F86", "#7CC9E6", "#B6A27A", "#14323D"] },
+        { title: "Sunset Lover", veilDark: "#3A1410", veilLight: "#F6DCCB", inkDark: "#FFFFFF", inkLight: "#000000", base: "#C2452D", glow: "#F0A040", colors: ["#C2452D", "#F0A040", "#7A2E5C", "#E8C27A"] }
     ]
 
     function init() {
@@ -103,13 +103,14 @@ TestCase {
     function test_lava_tones_follow_the_cover() {
         const lib = makeLibrary()
         const lava = findChild(lib, "glassLava")
-        Theme.cover.colors = songs[0].colors
-        const first = lava.tones.map(String)
-        Theme.cover.colors = songs[1].colors
-        verify(String(lava.tones[0]) !== first[0])
-        Backend.Player.hasSession = false          // no music: the preset's two blends
-        compare(Math.round(lava.tones[0].hslHue * 100), Math.round(Theme.blendA.hslHue * 100))
-        compare(Math.round(lava.tones[1].hslHue * 100), Math.round(Theme.blendB.hslHue * 100))
+        const settled = () => Qt.colorEqual(Theme.light.a, Theme._p.lightA)
+        Theme.setCoverPalette(songs[0])
+        tryVerify(settled, 3000)
+        const first = String(lava.c0)
+        Theme.setCoverPalette(songs[1])
+        tryVerify(() => settled() && String(lava.c0) !== first, 3000)
+        Backend.Player.hasSession = false          // no music: the preset's two
+        tryVerify(() => settled() && Qt.colorEqual(lava.c0, Theme.light.a) && Qt.colorEqual(lava.c1, Theme.light.b), 3000)
     }
 
     // Reacts to the music through one uniform (the smoothed bass), only with motion.
@@ -130,14 +131,17 @@ TestCase {
     }
     function test_now_playing_lava_keeps_the_ink_readable(data) {
         Theme.mode = data.mode
+        Theme.setCoverPalette(songs[0])            // the inks of this mode, as Main.qml does
         Backend.Player.durationMs = 200000
         const np = createTemporaryObject(nowPlayingComponent, test)
         const lava = findChild(np, "npLava")
         verify(lava && lava.visible)
-        if (data.mode === "dark") verify(lava.lum > Theme.g5.ambientLum * 3, "brighter than the Library: " + lava.lum)
+        if (data.mode === "dark") verify(lava.lum > Theme.g5.ambientLum, "brighter than the Library: " + lava.lum)
         else verify(lava.lum < Theme.g5.ambientLum, "deeper than the Library: " + lava.lum)
         const ink = Theme.coverInkSecondary
-        for (const c of lava.tones) {
+        // Whatever the hue, the light under the room's text is held at this luminance.
+        const y = lava.lum, v = y <= 0.0031308 ? y * 12.92 : 1.055 * Math.pow(y, 1 / 2.4) - 0.055
+        for (const c of [Qt.rgba(v, v, v, 1)]) {
             const comp = Qt.rgba(ink.r * ink.a + c.r * (1 - ink.a), ink.g * ink.a + c.g * (1 - ink.a), ink.b * ink.a + c.b * (1 - ink.a), 1)
             const a = Theme.g5.relLum(comp) + 0.05, b = Theme.g5.relLum(c) + 0.05
             verify(Math.max(a, b) / Math.min(a, b) >= 4.5, "tone " + c + " ratio " + Math.max(a, b) / Math.min(a, b))

@@ -50,6 +50,7 @@ T.AbstractButton {
             opacity: control.checked ? 0 : 1
         }
         ButtonBody {   // on: the colour that stands out fills it
+            objectName: "toggleOn"
             anchors.fill: parent
             kind: "primary"
             hot: control.live

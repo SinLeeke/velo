@@ -120,6 +120,12 @@ function warmth(h) {
     const d = apart(h, 88)
     return d >= 55 ? 0 : d <= 35 ? 1 : (55 - d) / 20
 }
+// How much a light made of these two colours is a gold (0..1). Dim gold is brown to the eye, so
+// lava.frag keeps it either lit or out, and the glass over its brighter hearts takes more tint.
+function goldness(a, b) {
+    const w = c => { const o = lch(c); return warmth(o.h) * Math.min(1, o.c / 0.05) }
+    return 0.5 * (w(a) + w(b))
+}
 // The lightness between lo and hi where a hue holds the most chroma (up to `c`), the lighter one
 // on a draw: red stays red instead of turning salmon, yellow stays yellow instead of mustard.
 function vivid(c, h, lo, hi) {
@@ -161,14 +167,14 @@ function world(trio, dark) {
 
     out.text = make(dark ? 0.975 : 0.185, n * 0.35, A.h)
     out.textSecondary = readable(dark ? 0.815 : 0.415, n * 0.9, A.h, worst, 4.6, dark)
-    out.textTertiary = readable(dark ? 0.700 : 0.480, n * 0.9, A.h, worst, 4.55, dark)
+    out.textTertiary = readable(dark ? 0.700 : 0.480, n * 0.9, A.h, worst, dark ? 4.8 : 4.55, dark)
     out.textDisabled = make(dark ? 0.47 : 0.72, n, A.h)
     out.controlBorder = readable(dark ? 0.55 : 0.60, n * 1.2, A.h, worst, 3.1, dark)
     // Between a neutral grey and white: legible and calm on every ground.
     out.danger = readable(dark ? 0.72 : 0.52, 0.17, 22, worst, 4.55, dark)
 
     // The one that stands out: `accent` also reads as small text, `accentFill` is its vivid tone.
-    const cp = Math.max(!dark && warmth(P.h) > 0 ? 0.17 : 0.105, Math.min(0.19, P.c * 1.2))
+    const cp = Math.max(!dark && warmth(P.h) > 0 ? 0.17 : 0.125, Math.min(0.19, P.c * 1.2))
     // On paper a yellow can only be mustard: there it burns to orange, as far as it still stands
     // apart from the other two.
     let hp = P.h
@@ -177,11 +183,12 @@ function world(trio, dark) {
         while (hp < P.h && Math.min(ca < 0.012 ? 180 : apart(hp, A.h), cb < 0.012 ? 180 : apart(hp, hb)) < STANDS_OUT + 2) hp += 2
         hp = mixHue(P.h, hp, warmth(P.h))
     }
-    out.accent = readable(dark ? vivid(cp, hp, 0.72, 0.85) : 0.50, cp, hp, worst, 4.6, dark)
+    out.accent = readable(dark ? vivid(cp, hp, 0.72, 0.85) : 0.50, cp, hp, worst, dark ? 4.8 : 4.6, dark)
     out.accentFill = dark ? out.accent : readable(vivid(cp, hp, 0.50, 0.66), cp, hp, out.surface3, 3.1, false)
-    // On paper a cool pop carries white ink, so it goes a little deeper; amber keeps its dark ink.
-    if (!dark && warmth(hp) < 0.5)
-        for (let l = 0.62; l > 0.3 && ratio(Qt.rgba(1, 1, 1, 1), out.accentFill) < 5.2; l -= 0.01) out.accentFill = make(l, cp, hp)
+    // On paper a cool pop carries white ink, so it goes a little deeper; amber keeps its dark ink
+    // while it is light enough for it.
+    if (!dark && (warmth(hp) < 0.5 || ratio(make(0.17, 0.035, P.h), out.accentFill) < 4.6))
+        for (let l = 0.62; l > 0.3 && ratio(Qt.rgba(1, 1, 1, 1), out.accentFill) < 5.35; l -= 0.01) out.accentFill = make(l, cp, hp)
     const af = lch(out.accentFill), at = lch(out.accent)
     out.accentHover = make(at.l + (dark ? 0.045 : -0.05), at.c, at.h)
     out.accentFillHover = make(af.l + (dark ? 0.04 : 0.02), af.c, af.h)
@@ -220,7 +227,7 @@ function world(trio, dark) {
     out.glassTint = make(dark ? 0.135 : 0.985, n * (dark ? 0.9 : 0.4), A.h)
     out.glassSolid = make(dark ? 0.215 : 0.965, n * 1.1, A.h)
     const beam = (h, c, w) => {
-        const hue = h < 105 ? mixHue(h, 72, 0.45 * w) : h
+        const hue = h < 105 ? mixHue(h, 82, 0.50 * w) : h
         const k = Math.min(0.22, c * (dark ? 1.35 : 0.95)) * (1 - 0.25 * w)
         return make(dark ? vivid(k, hue, 0.62, 0.84) : 0.80 + 0.06 * w, k, hue)
     }

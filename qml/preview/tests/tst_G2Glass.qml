@@ -269,8 +269,9 @@ TestCase {
         verify(barGlass.visible && barGlass.overLava && !barGlass.blurActive)
         compare(sideGlass.blurLoader.active, false)
         compare(barGlass.blurLoader.active, false)
-        verify(findChild(sideGlass, "glassSpecularBorder").visible)
-        verify(findChild(barGlass, "glassSpecularBorder").visible)
+        // The light on the sheet draws its edge (sheet.frag), not a line all the way round.
+        for (const sheet of [sideGlass, barGlass])
+            verify(findChild(sheet, "glassSheetLight").visible && !findChild(sheet, "glassSpecularBorder").visible)
 
         // Closed popups, dialogs, toasts and unscrolled header allocate ZERO blur loaders.
         const accountMenu = findChild(sidebar, "accountMenu")
@@ -384,6 +385,7 @@ TestCase {
         compare(sideGlass.blurLoader.active, false)
         compare(barGlass.blurLoader.active, false)
         compare(findChild(sideGlass, "glassSpecularBorder").visible, false)
+        compare(findChild(sideGlass, "glassSheetLight").visible, false)
         compare(sideGlass.effectiveFill.a, 1)
         Theme.glass.forceHighContrast = false
         tryVerify(() => sideGlass.overLava && barGlass.overLava)
@@ -391,8 +393,11 @@ TestCase {
         // 5) Modo rendimiento turns Glass completely OFF (falls back to standard solid surfaces, zero FBOs).
         Theme.performanceMode = true
         compare(Theme.glass.enabled, false)
-        compare(sideGlass.visible, false)
-        compare(barGlass.visible, false)
+        for (const sheet of [sideGlass, barGlass]) {
+            verify(!sheet.blurActive && !sheet.overLava)
+            compare(sheet.effectiveFill.a, 1)
+            compare(findChild(sheet, "glassSheetLight").visible, false)
+        }
         compare(backdrop.sharedSource, null)
         Theme.performanceMode = false
         tryVerify(() => Theme.glass.enabled && sideGlass.overLava)
