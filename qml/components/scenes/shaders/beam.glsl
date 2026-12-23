@@ -25,6 +25,9 @@ layout(std140, binding = 0) uniform buf {
     vec4 colorB;
     vec4 pop;
     vec4 ground;
+    vec4 lens;         // the projector's lens: x, y, where it aims (radians from the top), its iris 0..1
+    vec4 fan;          // its beam: tangent of half its opening, strength, how stirred the air is, how far its picture is, px
+    vec4 hand;         // the pointer: x, y, and how far it drags the air with it, px
     vec2 airStep;      // one texel of the air
     float quietLum;
 };

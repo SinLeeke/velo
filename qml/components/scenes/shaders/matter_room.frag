@@ -5,6 +5,7 @@
 // the finished picture under the shards.
 layout(location = 0) in vec2 at;
 layout(location = 0) out vec4 fragColor;
+#define MATTER
 #include "glass.glsl"
 #include "room.glsl"
 #include "glass_tone.glsl"
@@ -30,9 +31,12 @@ void main()
     float t = TAU * flow, turn0 = atan(v.x, -v.y);
     float comb = 0.5 + 0.5 * sin(7.0 * turn0 + 1.5 * sin(3.0 * turn0 - t) + 0.6 * away);
     comb *= 0.5 + 0.5 * sin(17.0 * turn0 - 2.0 * sin(5.0 * turn0 + t) - 0.9 * away + 1.0);
-    comb = 0.35 + 1.5 * comb * comb;
-    float escape = exp(-2.4 * away) + 0.55 * comb * exp(-0.85 * away);
-    room *= dark > 0.5 ? 0.42 : 0.90;
-    room += escape * (0.55 + 0.9 * bass + 0.25 * treble) * (dark > 0.5 ? 0.62 : 0.16) * light;
+    comb = 0.10 + 1.9 * comb * comb;
+    float escape = 0.55 * exp(-4.0 * away) + 0.62 * comb * exp(-0.95 * away);
+    room *= dark > 0.5 ? 0.11 : 0.90;          // dark: what shines is the quartz, not the wall
+    room += escape * (0.42 + 0.55 * bass + 0.15 * treble) * (dark > 0.5 ? 0.62 : 0.16) * light;
+    // The pointer carries a little light of its own.
+    vec2 off = (p - hand.xy) / h;
+    room += feel.x * (0.35 + 0.65 * feel.y) * exp(-3.0 * dot(off, off)) * (dark > 0.5 ? 0.16 : 0.08) * light;
     fragColor = vec4(room, 1.0);
 }

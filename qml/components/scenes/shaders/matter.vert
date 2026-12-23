@@ -5,6 +5,8 @@
 // window, and a crown of it that grows out from under the cover. One quad each. The mesh is a ribbon two vertices wide
 // (GridMesh 1 x n) with four rows a crystal: a corner twice, the foot, the tip and a corner twice,
 // so what joins two of them has no area. Drawn in order: the walls, then the crown (long ones behind).
+// `stage` 2 is the same mesh for what they throw (matter_spark.frag): the star at each tip and, past
+// the last crystal, the splinters of each beat.
 layout(location = 0) in vec4 qt_Vertex;
 layout(location = 1) in vec2 qt_MultiTexCoord0;
 layout(location = 0) out vec2 at;        // px of the scene
@@ -16,11 +18,14 @@ layout(location = 5) out vec4 axis;      // where it points; how much it leans t
 layout(location = 6) out vec4 state;     // on the walls; blur, px; how far the music carried it; the part of the music it hears
 layout(location = 7) out vec4 struck;    // how much each of the last three beats hit it; its depth 0..1
 layout(location = 8) out vec4 sparks;
+layout(location = 9) out vec4 inner;     // how high its light climbs 0..1; how lit by the pointer; its star; px of it in sight from its foot
 
+#define MATTER
 #include "glass.glsl"
 #include "room.glsl"
 
 const float WALLS = 30.0;
+const float SPLINTERS = 54.0;            // eighteen for each of the last three beats
 const float CLUSTERS = 8.0;
 const float ROOT = 0.60;                 // of half the cover: the part hidden under it
 
@@ -31,12 +36,47 @@ vec4 hash4(float n)
     return fract((p.xxyz + p.yzzw) * p.zywx);
 }
 vec2 spun(vec2 v, float a) { return vec2(v.x * cos(a) - v.y * sin(a), v.x * sin(a) + v.y * cos(a)); }
+float crossOf(vec2 a, vec2 b) { return a.x * b.y - a.y * b.x; }
+float toSegment(vec2 p, vec2 a, vec2 b)
+{
+    vec2 v = b - a;
+    return length(p - a - v * clamp(dot(p - a, v) / max(dot(v, v), 1.0), 0.0, 1.0));
+}
+// The pointer is a magnet and the crystals filings: each one turns toward it as far as its foot lets
+// it, some at once and some late (the two followers). What it touches rings like glass: a small, quick
+// swing that dies out, higher the shorter it is. `lit`: how much of its light they take.
+float feelHand(vec2 foot, vec2 dir, float len, vec4 r, out float lit)
+{
+    float h = halfSide(), pitch = TAU * mix(15.0, 7.0, clamp(len / (1.5 * h), 0.0, 1.0)) * (0.85 + 0.3 * r.y);
+    vec2 to = mix(hand.xy, hand.zw, r.x) - (foot + 0.45 * len * dir);
+    float far = length(to) / h, by = feel.x * exp(-0.30 * far * far);
+    float turnBy = 0.60 * by * crossOf(dir, to / max(length(to), 1.0)) * smoothstep(0.0, 0.35, far);
+    float gap = toSegment(hand.xy, foot, foot + dir * len) / h;
+    lit = feel.x * (0.45 + 0.55 * feel.y) * exp(-9.0 * gap * gap);
+    vec4 touches[3] = vec4[3](touchA, touchB, touchC);
+    for (int i = 0; i < 3; ++i) {
+        vec4 t = touches[i];
+        if (t.w <= 0.0)
+            continue;
+        float d = toSegment(t.xy, foot, foot + dir * len) / h, much = t.w * exp(-14.0 * d * d);
+        turnBy += 0.060 * much * exp(-3.4 * t.z) * sin(pitch * t.z);
+        lit += 0.75 * much * exp(-2.6 * t.z);
+    }
+    return turnBy;
+}
+// A crystal grows late or early (`r`), a little too much, and settles.
+float grownBy(float r)
+{
+    float t = clamp((feel.z - 0.42 * r) / 0.58, 0.0, 1.0), b = 1.0 - t;
+    return 1.0 - b * b * b + 0.55 * t * b * b * t * 4.0 * step(0.001, b);
+}
 // A blow (age 0..1): out in an instant, back slowly.
 float blow(float age) { return (1.0 - exp(-16.0 * age)) * exp(-3.4 * age) * (1.0 - age); }
 
 void main()
 {
-    float row = floor(qt_MultiTexCoord0.y * (4.0 * shards - 1.0) + 0.5);
+    float count = shards + (stage > 1.5 ? SPLINTERS : 0.0);
+    float row = floor(qt_MultiTexCoord0.y * (4.0 * count - 1.0) + 0.5);
     float j = floor(row / 4.0), part = row - 4.0 * j;
     vec2 g = vec2(part < 0.5 ? -1.0 : part > 2.5 ? 1.0 : qt_MultiTexCoord0.x * 2.0 - 1.0, part < 1.5 ? 0.0 : 1.0);
 
@@ -45,8 +85,28 @@ void main()
     float crown = shards - WALLS, k = j - WALLS;
     bool wall = k < 0.0;
     vec2 cc = centre(), foot, dir;
-    float len, wide, lean, blur = 1.0, depth, heard, hit;
+    float len, wide, lean, blur = 1.0, depth, heard, hit, hidden, lit, star = 0.0, grown = grownBy(c.w);
     vec3 hits;
+    at = vec2(0.0); body = vec2(0.0);
+    ridges = shoulders = build = axis = state = struck = sparks = inner = vec4(0.0);
+
+    if (j > shards - 0.5) {
+        // A splinter: it leaves the rim where its beat struck, slows down in the air, spins and falls.
+        float n = j - shards, beat0 = mod(n, 3.0), age = beat0 < 0.5 ? waves.x : beat0 < 1.5 ? waves.y : waves.z;
+        float spot = beat0 < 0.5 ? spots.x : beat0 < 1.5 ? spots.y : spots.z, life = (1.0 - age) * wake;
+        float turn0 = spot + 0.16 * (a.x - 0.5);
+        vec2 rim = rimAt(turn0), out0 = spun(normalize(rim - cc), 1.5 * (a.y - 0.5));
+        vec2 p = rim + out0 * h * (0.15 + (0.35 + 1.15 * a.z) * (1.0 - exp(-3.2 * age))) + vec2(0.0, 0.55 * h * age * age);
+        float size = h * mix(0.012, 0.040, a.w * a.w) * smoothstep(0.0, 0.06, age), turnAt = TAU * (b.x + (b.y - 0.5) * 3.0 * age);
+        float q = max(quiet(p, quietA, 40.0), max(quiet(p, quietB, 60.0), quiet(p, quietC, 30.0)));
+        body = vec2(g.x, 2.0 * g.y - 1.0);
+        at = p + spun(body * vec2(0.34 + 0.4 * abs(sin(turnAt * 1.7)), 1.0) * size, turnAt);
+        // It flashes when one of its faces meets the lamp.
+        ridges = vec4(1.0, pow(abs(sin(turnAt * 1.7 + b.z * TAU)), 6.0), life * (1.0 - q), b.w);
+        shoulders = vec4(size, 0.0, 0.0, 0.0);
+        gl_Position = life * (1.0 - q) < 0.02 || size < 0.2 ? vec4(2.0, 2.0, 0.0, 1.0) : qt_Matrix * vec4(at, 0.0, 1.0);
+        return;
+    }
 
     if (!wall) {
         // Three sizes, the long ones behind. Each size hears its own part of the music: the long ones
@@ -81,9 +141,22 @@ void main()
         // They keep short where there is text to read.
         vec2 tip = rim + cc + dir * len;
         len *= 1.0 - 0.62 * max(quiet(tip, quietA, 90.0), quiet(rim + cc + 0.5 * dir * len, quietA, 60.0));
-        len = len * (1.0 - 0.28 * quiet(tip, quietB, 120.0)) + ROOT * h;
-        foot = cc + rim * (1.0 - ROOT) + dir * h * (0.07 * jelly + 0.62 * hit * (0.55 + 0.45 * b.x));
+        len *= 1.0 - 0.28 * quiet(tip, quietB, 120.0);
+        foot = cc + rim * (1.0 - ROOT);
+        dir = spun(dir, feelHand(foot, dir, len + ROOT * h, b, lit));
+        len *= grown * (1.0 + 0.22 * lit);
+        hidden = ROOT * h;
+        len += hidden;
+        foot += dir * h * (0.07 * jelly + 0.62 * hit * (0.55 + 0.45 * b.x)) * grown;
+        hidden -= dot(foot - cc - rim * (1.0 - ROOT), dir);
         lean = 0.55 * b.y + 0.35 * hit;
+        // The star at its tip: a glint that leaps from one to the next with the treble, the blows, the
+        // pointer; at rest only a few keep theirs.
+        float leap = fract(turn0 - beat.w * 1.3 + 0.5) - 0.5, leap2 = fract(turn0 + beat.w * 0.9 + 0.5) - 0.5;
+        star = 0.75 * step(0.86, c.z) * (0.7 + 0.3 * sin(TAU * (roam * 40.0 / 64.0 * 3.0 + a.w)))
+             + 1.15 * music.z * wake * (exp(-leap * leap * 900.0) + exp(-leap2 * leap2 * 900.0))
+             + 0.8 * min(hit, 1.0) * step(0.62, b.w) + 1.1 * lit * lit;
+        star *= smoothstep(0.7, 1.0, grown);
     } else {
         // Along the four sides of the window, the big ones behind; none where the crown already is.
         depth = (j + 0.5) / WALLS;
@@ -105,6 +178,9 @@ void main()
         foot = p - dir * h * (0.22 - 0.30 * hit);
         lean = 0.5 * b.y;
         blur = mix(2.6, 1.4, depth);
+        dir = spun(dir, feelHand(foot, dir, len, b, lit));
+        len *= mix(0.55, 1.0, grown);
+        hidden = 0.22 * h;
     }
 
     // A six-sided prism, seen from the side: three faces and the four edges between them, which
@@ -126,6 +202,19 @@ void main()
     state = vec4(wall ? 1.0 : 0.0, blur, hit, heard);
     struck = vec4(hits, depth);
     sparks = vec4(cc + (rimAt(beat.w) - cc) * 1.35, cc + (rimAt(0.5 - beat.w * 0.7) - cc) * 1.6);
+    // The light that climbs inside it: as high as what it hears is loud; at rest, each at its own height.
+    inner = vec4(mix(0.30 + 0.45 * a.w, 0.10 + 1.05 * heard, wake * (wall ? 0.6 : 1.0)) + 0.5 * min(lit, 1.4) + 0.5 * min(hit, 1.0), min(lit, 1.5), star, hidden);
+    if (stage > 1.5) {
+        vec2 tip = foot + dir * len + vec2(-dir.y, dir.x) * build.z;
+        star *= 1.0 - max(quiet(tip, quietA, 40.0), max(quiet(tip, quietB, 40.0), quiet(tip, quietC, 30.0)));     // never on the text
+        float size = h * (0.10 + 0.16 * min(star, 1.6)) * (0.7 + 0.6 * c.y);
+        body = vec2(g.x, 2.0 * g.y - 1.0);
+        at = tip + body * size;
+        ridges = vec4(0.0, hit + lit, star, 0.0);
+        shoulders = vec4(size, 0.0, 0.0, 0.0);
+        gl_Position = wall || star < 0.06 || len < 0.7 * h ? vec4(2.0, 2.0, 0.0, 1.0) : qt_Matrix * vec4(at, 0.0, 1.0);
+        return;
+    }
     // One with no room to grow is not drawn at all.
     gl_Position = len < 0.05 * h ? vec4(2.0, 2.0, 0.0, 1.0) : qt_Matrix * vec4(at, 0.0, 1.0);
 }

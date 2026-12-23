@@ -1,9 +1,13 @@
 import QtQuick
 import "../../theme"
 
-// «Proyector»: the cover is a film projector burning in a dark room full of haze.
-//   slots -> slide (the art as light) -> air (volumetric beams, small) -> frame (floor, dust, film).
-// Everything that moves is a uniform copied on Theme.v6.stepped(); at rest nothing repaints.
+// «Proyector»: a film projector burns behind the cover, in a dark room full of haze. Its lens looks
+// out over the rim and throws a beam of fine threads, each with the colours of the strip of the art it
+// crossed; every thread plays its own note, a beat opens the iris and a crest of light runs out.
+// The pointer is where it aims: the lens rides round the rim toward it and the beam, heavier, follows.
+//   slots -> slide (the art as light) -> air (volumetric beams, small) -> frame (lens, beam, floor, dust, film).
+// Everything that moves is a uniform copied on Theme.v6.stepped() or on the pointer's own steps
+// (LightPointer); at rest nothing repaints.
 Scene {
     id: scene
     objectName: "beamScene"
@@ -25,7 +29,8 @@ Scene {
         NumberAnimation { duration: scene.live ? scene.wakeMs : scene.restMs; easing.type: Easing.InOutQuad }
     }
 
-    property real flow: Theme.v6.flow
+    property real stirred: 0                       // turns the pointer added to the drift of the haze
+    readonly property real flow: Theme.v6.flow + stirred
     property vector4d tones: Qt.vector4d(0, 0, 0, 0)
     property vector4d pulse: Qt.vector4d(0, 0, 0, 0)
     property vector4d waves: Qt.vector4d(1, 1, 1, 1)
@@ -53,6 +58,77 @@ Scene {
             scene.spots = v.spots
             scene.lean += (v.tones.y - scene.lean) * 0.04
         }
+    }
+
+    // ---- the projector: a lens that rides round the rim and a beam that follows it, both with weight
+    readonly property var k: Theme.lights
+    readonly property real u: Math.max(1, coverRect.width)
+    readonly property point mid: Qt.point(coverRect.x + coverRect.width / 2, coverRect.y + coverRect.height / 2)
+    readonly property real side: Math.max(-1, Math.min(1, (width / 2 - mid.x) / Math.max(1, width / 4)))
+    // Where it looks when nobody moves it: over the side of the room with more air.
+    readonly property int facing: side < -0.1 ? -1 : 1
+    readonly property real homeSeat: facing * (k.seatMid + (k.seatSide - k.seatMid) * Math.abs(side))
+    readonly property real homeAim: facing * (k.aimMid + (k.aimSide - k.aimMid) * Math.abs(side))
+    property real seat: homeSeat                   // radians from the top, clockwise: where on the rim
+    property real aim: homeAim                     // and where the beam goes
+    property real throwAt: k.throwRest             // how far its picture is, sides of the cover
+    property real iris: k.irisRest
+    property real _seatV: 0
+    property real _aimV: 0
+    property real _irisV: 0
+    property real held: 0                          // 0 on its own, 1 following the pointer
+    readonly property point lens: lensAt(seat)
+    onHomeSeatChanged: if (held === 0 && !live) seat = homeSeat
+    onHomeAimChanged: if (held === 0 && !live) aim = homeAim
+    function lensAt(turn) {
+        const x = Math.sin(turn), y = -Math.cos(turn)
+        const r = coverCorner > 0.48 * u ? 0.5 : Math.min(k.rimMost, 0.5 / Math.max(Math.abs(x), Math.abs(y)))
+        return Qt.point(mid.x + x * u * (r + k.lensOut), mid.y + y * u * (r + k.lensOut))
+    }
+    function near(from, to) {                      // the short way round
+        const d = (to - from) % (2 * Math.PI)
+        return from + (d > Math.PI ? d - 2 * Math.PI : d < -Math.PI ? d + 2 * Math.PI : d)
+    }
+    function drive(dt) {
+        if (dt <= 0) {                             // motion was switched off: back to the still frame
+            seat = homeSeat; aim = homeAim; iris = k.irisRest; throwAt = k.throwRest
+            _seatV = _aimV = _irisV = held = 0
+            return
+        }
+        const v = Theme.v6
+        const follow = pointer.here && (pointer.idle < k.patience || !live) || !live && held > 0.5 ? 1 : 0
+        held += (follow - held) * (1 - Math.exp(-dt / (follow ? k.takeTau : k.leaveTau)))
+        let toSeat = homeSeat + live * (k.swaySeat * Math.sin(6.2831853 * flow * 0.7))
+        let toAim = homeAim + live * (k.swayAim * Math.sin(6.2831853 * flow * 1.1) + k.leanAim * facing * (lean - 0.4))
+        let toThrow = k.throwRest
+        if (held > 0.004) {
+            const px = pointer.at.x - mid.x, py = pointer.at.y - mid.y, far = Math.hypot(px, py) / u
+            // Under the cover are its title and its controls: the lens stays on the other three sides.
+            let on = Math.atan2(px, -py)
+            if (Math.abs(on) > k.seatMost)
+                on = (Math.abs(px) < 0.3 * u ? Math.sign(seat) : Math.sign(px)) * k.seatMost
+            const dx = pointer.at.x - lens.x, dy = pointer.at.y - lens.y, reach = Math.hypot(dx, dy) / u
+            if (far > 0.12)
+                toSeat += (on - toSeat) * held
+            if (reach > 0.12 && far > 0.5)
+                toAim += (near(toAim, Math.atan2(dx, -dy)) - toAim) * held
+            toThrow += (Math.max(k.throwLeast, Math.min(k.throwMost, reach)) - toThrow) * held
+        }
+        _seatV += ((toSeat - seat) * k.seatTurn * k.seatTurn - 2 * k.seatRatio * k.seatTurn * _seatV) * dt
+        seat += _seatV * dt
+        _aimV += ((near(aim, toAim) - aim) * k.aimTurn * k.aimTurn - 2 * k.aimRatio * k.aimTurn * _aimV) * dt
+        aim += _aimV * dt
+        throwAt += (toThrow - throwAt) * (1 - Math.exp(-dt / k.throwTau))
+        const wide = Math.min(1, k.irisRest + (live ? k.irisKick * v.kick + k.irisBass * v.bass : 0) + k.irisHeat * pointer.heat)
+        _irisV += ((wide - iris) * k.irisTurn * k.irisTurn - 2 * k.irisRatio * k.irisTurn * _irisV) * dt
+        iris += _irisV * dt
+        stirred = (stirred + dt * k.stirFlow * pointer.heat) % 1000
+    }
+    LightPointer {
+        id: pointer
+        anchors.fill: parent
+        live: scene.live
+        onStepped: dt => scene.drive(dt)
     }
 
     // ---- one cover to the next: two photographs of the art, crossed in the slide
@@ -112,15 +188,20 @@ Scene {
         readonly property real cy: scene.coverRect.y + scene.coverRect.height / 2
         readonly property real floorY: scene.coverRect.y + scene.coverRect.height + scene.floorGap * u
         readonly property real open: scene.wake * (0.08 * scene.pulse.z + 0.30 * scene.pulse.y + 0.14 * scene.pulse.x)
-        readonly property real side: Math.max(-1, Math.min(1, (scene.width / 2 - cx) / Math.max(1, scene.width / 4)))
         readonly property vector4d cover: Qt.vector4d(scene.coverRect.x, scene.coverRect.y, scene.coverRect.width, scene.coverRect.height)
         readonly property vector4d room: Qt.vector4d(scene.width, scene.height, floorY, scene.coverCorner)
+        // The light behind the art, opposite to where the lens aims: its shafts swing with the beam.
         readonly property vector4d lamp: Qt.vector4d(
-            cx - u * (0.48 * side + 0.22 * Math.sin(6.2831853 * flow * 0.31) + scene.wake * 0.30 * (scene.lean - 0.4)),
-            cy - u * (0.10 + 0.10 * Math.cos(6.2831853 * flow * 0.23)),
-            u * (scene.lampFar - 0.3 * (1 - Math.abs(side))) * (1 - Math.min(0.55, open)), u * scene.cameraFar)
-        readonly property vector4d cam: Qt.vector4d(cx - 0.05 * side * u, floorY - scene.eyeHeight * u,
+            cx - u * ((0.16 + 0.30 * Math.abs(scene.side)) * Math.sin(scene.aim) + 0.10 * Math.sin(6.2831853 * flow * 0.31)),
+            cy + u * (0.34 * Math.cos(scene.aim) - 0.06 - 0.08 * Math.cos(6.2831853 * flow * 0.23)),
+            u * (scene.lampFar - 0.3 * (1 - Math.abs(scene.side))) * (1 - Math.min(0.55, open)), u * scene.cameraFar)
+        readonly property vector4d cam: Qt.vector4d(cx - 0.05 * scene.side * u, floorY - scene.eyeHeight * u,
                                                     scene.presence, scene.turn)
+        readonly property vector4d lens: Qt.vector4d(scene.lens.x, scene.lens.y, scene.aim, scene.iris)
+        readonly property vector4d fan: Qt.vector4d(
+            Math.max(Theme.lights.fanLeast, Theme.lights.fanMost - Theme.lights.fanNarrow * scene.throwAt) * (1 + Theme.lights.fanIris * (scene.iris - Theme.lights.irisRest)),
+            0.75 + 0.35 * scene.wake * scene.pulse.x, pointer.heat, scene.throwAt * u)
+        readonly property vector4d hand: Qt.vector4d(pointer.light.x, pointer.light.y, pointer.push.x, pointer.push.y)
         readonly property vector4d tones: scene.tones
         readonly property vector4d pulse: Qt.vector4d(scene.pulse.x * scene.wake, scene.pulse.y * scene.wake, scene.pulse.z * scene.wake, Screen.devicePixelRatio)
         readonly property vector4d low: scene.low
@@ -197,6 +278,8 @@ Scene {
         anchors.fill: parent
         readonly property var slide: slideMap
         readonly property var air: cleanMap
+        readonly property var slotA: photoA
+        readonly property var slotB: photoB
         fragmentShader: "shaders/beam.frag.qsb"
     }
 }
