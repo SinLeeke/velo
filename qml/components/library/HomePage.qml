@@ -433,21 +433,14 @@ Item {
                 Loader {
                     id: castMenu
                     active: false
-                    sourceComponent: LibraryMenu {
-                        id: pieceMenu
+                    sourceComponent: TrackMenu {
                         objectName: "homeCastMenu"
-                        property var entry: null
-                        seedUri: entry ? entry.uri : ""
-                        function openFor(piece, of, x, y) { entry = of; popup(piece, x, y) }
-                        Action {
-                            text: qsTr("Añadir a la cola")
-                            enabled: pieceMenu.entry !== null && pieceMenu.entry.kind !== "artist"
-                            onTriggered: {
-                                const kind = pieceMenu.entry.kind
-                                if (kind === "track" || kind === "episode") Backend.Library.addToQueue(pieceMenu.entry.uri)
-                                else Backend.Actions.addContextToQueue(pieceMenu.entry.uri)
-                                page.queueRequested()
-                            }
+                        function openFor(piece, of, x, y) {
+                            if (!of || of.kind === "liked") return
+                            openItem(piece, x, y, {
+                                kind: of.kind, uri: of.uri, mediaTitle: of.name, albumId: of.albumId,
+                                artistId: of.kind === "artist" ? of.objectId : of.artistId, artistsJson: of.artistsJson, owned: of.owned
+                            })
                         }
                     }
                 }

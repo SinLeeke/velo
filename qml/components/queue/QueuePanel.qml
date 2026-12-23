@@ -10,6 +10,7 @@ import Velo.Backend
 import "../../theme"
 import "../"
 import "../library"
+import "../../nav"
 import "../nowplaying"
 import "../glass"
 
@@ -280,6 +281,11 @@ FocusScope {
         onClosed: row = null
 
         Action {
+            text: qsTr("Reproducir")
+            enabled: root.rowsPlayable && rowMenu.index >= 0
+            onTriggered: root.playRow(rowMenu.index)
+        }
+        Action {
             text: qsTr("Quitar de la cola")
             enabled: root.editable
             onTriggered: root.removeRow(rowMenu.index)
@@ -319,7 +325,14 @@ FocusScope {
             enabled: rowMenu.row !== null && rowMenu.row.albumId !== ""
             onTriggered: root.albumRequested(rowMenu.row.albumId)
         }
+        Action {
+            text: qsTr("Ver créditos")
+            enabled: rowMenu.seedUri.startsWith("spotify:track:")
+            onTriggered: Nav.showCredits(rowMenu.seedUri)
+        }
     }
+    // «Sonando ahora»: the playing song's own menu, built the first time it is asked for.
+    Loader { id: nowMenu; active: false; sourceComponent: TrackMenu { objectName: "queueNowMenu" } }
 
     // N4: menu of a "Recientes" row. The song actions only (radio, link, playlist, artist, album):
     // History is a log, so nothing here edits the queue.
@@ -338,6 +351,21 @@ FocusScope {
         }
         onClosed: row = null
 
+        Action {
+            text: qsTr("Reproducir")
+            enabled: historyMenu.row !== null
+            onTriggered: History.playEntry(historyMenu.row.entryId)
+        }
+        Action {
+            text: qsTr("Reproducir a continuación")
+            enabled: historyMenu.seedUri.startsWith("spotify:track:") && Player.queueEditable && !Player.shuffle
+            onTriggered: Player.playNext(historyMenu.seedUri)
+        }
+        Action {
+            text: qsTr("Agregar a la cola")
+            enabled: historyMenu.seedUri !== ""
+            onTriggered: Library.addToQueue(historyMenu.seedUri)
+        }
         Action {
             text: qsTr("Añadir a playlist…")
             enabled: historyMenu.seedUri !== ""
@@ -523,6 +551,12 @@ FocusScope {
             if (!current) {
                 forceActiveFocus()
                 rowMenu.openFor(row, atPointer)
+            } else if (Player.trackUri !== "") {
+                nowMenu.active = true
+                nowMenu.item.openItem(row, currentTap.point.position.x, currentTap.point.position.y, {
+                    kind: Player.trackUri.split(":")[1], uri: Player.trackUri, isCurrentTrack: true, mediaTitle: Player.title,
+                    artistId: Player.artistId, albumId: Player.albumId
+                })
             }
         }
         // Enter / click: play this song. The menu has its own desktop shortcuts.
@@ -652,7 +686,7 @@ FocusScope {
             }
         }
         TapHandler {
-            enabled: !row.current
+            id: currentTap
             acceptedButtons: Qt.RightButton
             onTapped: row.openMenu(true)
         }

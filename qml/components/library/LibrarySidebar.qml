@@ -824,6 +824,22 @@ Item {
         property bool pinned: false
         readonly property string playlistId: kind === "playlist" ? objectId : ""
         seedUri: kind === "show" ? "" : uri
+        readonly property bool playable: uri !== "" && kind !== "show"
+        Action {
+            text: qsTr("Reproducir")
+            enabled: playlistMenu.playable
+            onTriggered: Backend.Library.playContext(playlistMenu.uri)
+        }
+        Action {
+            text: qsTr("Aleatorio")
+            enabled: playlistMenu.playable && playlistMenu.kind !== "artist"
+            onTriggered: Backend.Library.shuffleContext(playlistMenu.uri)
+        }
+        Action {
+            text: qsTr("Agregar a la cola")
+            enabled: playlistMenu.playable && playlistMenu.kind !== "artist"
+            onTriggered: Backend.Actions.addContextToQueue(playlistMenu.uri)
+        }
         Action {
             text: playlistMenu.kind === "album" ? (playlistMenu.pinned ? qsTr("Desfijar álbum") : qsTr("Fijar álbum"))
                 : playlistMenu.kind === "artist" ? (playlistMenu.pinned ? qsTr("Desfijar artista") : qsTr("Fijar artista"))

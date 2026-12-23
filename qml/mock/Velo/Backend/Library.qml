@@ -374,6 +374,7 @@ QtObject {
             if (playlists.get(i).playlistId === playlistId)
                 playlists.setProperty(i, "pinned", !playlists.get(i).pinned)
     }
+    function shuffleContext(uri) {}
     function addToQueue(uri) {}
     // R3 (contract request): play an album / playlist / artist from its first track without
     // opening it (hover play disc of the cards). The mock only records it.

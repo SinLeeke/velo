@@ -48,8 +48,11 @@ Item {
         return kind === "artist" ? qsTr("Artista") : kind === "album" ? qsTr("Álbum") : kind === "track" ? qsTr("Canción")
              : kind === "liked" ? qsTr("Colección") : kind === "episode" ? qsTr("Episodio") : qsTr("Playlist")
     }
-    function piece(kind, objectId, name, by, imageUrl, uri) {
-        return { kind: kind, objectId: String(objectId), name: name, by: by || "", type: typeOf(kind), imageUrl: String(imageUrl || ""), uri: uri }
+    // `from` is the row it comes from: the menu reads the album and the artists of a song in it.
+    function piece(kind, objectId, name, by, imageUrl, uri, from) {
+        const row = from || {}
+        return { kind: kind, objectId: String(objectId), name: name, by: by || "", type: typeOf(kind), imageUrl: String(imageUrl || ""), uri: uri,
+                 albumId: row.albumId || "", artistId: row.artistId || "", artistsJson: row.artistsJson || "", owned: row.owned === true }
     }
     function rowsOf(which) {
         switch (which) {
@@ -57,11 +60,11 @@ Item {
         case "made": return made.map(r => piece("playlist", r.playlistId, r.name, "Spotify", r.imageUrl, "spotify:playlist:" + r.playlistId))
         case "recent": return recent.map(r => {
             const kind = String(r.uri).split(":")[1] || "track"
-            return piece(kind, String(r.uri).split(":")[2] || "", r.title, r.artist, r.imageUrl, r.uri)
+            return piece(kind, String(r.uri).split(":")[2] || "", r.title, r.artist, r.imageUrl, r.uri, r)
         })
-        case "albums": return albums.map(r => piece("album", r.albumId, r.name, r.artist, r.imageUrl, "spotify:album:" + r.albumId))
+        case "albums": return albums.map(r => piece("album", r.albumId, r.name, r.artist, r.imageUrl, "spotify:album:" + r.albumId, r))
         case "artists": return artists.map(r => piece("artist", r.artistId, r.name, "", r.imageUrl, "spotify:artist:" + r.artistId))
-        case "playlists": return lists.map(r => piece("playlist", r.playlistId, r.name, r.owner, r.imageUrl, "spotify:playlist:" + r.playlistId))
+        case "playlists": return lists.map(r => piece("playlist", r.playlistId, r.name, r.owner, r.imageUrl, "spotify:playlist:" + r.playlistId, r))
         }
         return []
     }
@@ -97,9 +100,10 @@ Item {
         }
         const p = rowsOf("artists")
         if (JSON.stringify(p) !== JSON.stringify(people)) people = p
-        const n = next.map(r => ({ name: r.title, by: r.artist, imageUrl: String(r.imageUrl || ""), uri: r.uri }))
+        const song = r => piece("track", "", r.title, r.artist, r.imageUrl, r.uri, r)
+        const n = next.map(song)
         if (JSON.stringify(n) !== JSON.stringify(upNext)) upNext = n
-        const l = recent.map(r => ({ name: r.title, by: r.artist, imageUrl: String(r.imageUrl || ""), uri: r.uri }))
+        const l = recent.map(song)
         if (JSON.stringify(l) !== JSON.stringify(heard)) heard = l
     }
     property string _cast: ""
@@ -323,6 +327,7 @@ Item {
         opacity: set.wingsIn
         effectsAllowed: set.effectsAllowed
         onOpened: artistId => set.navigate("artist", artistId)
+        onMenuRequested: (piece, who, x, y) => set.menuRequested(piece, who, x, y)
         onFocused: set.focused()
     }
 
@@ -342,6 +347,7 @@ Item {
         opacity: set.wingsIn
         effectsAllowed: set.effectsAllowed
         onChosen: index => Backend.Library.openLink(songs[index].uri)
+        onMenuRequested: (piece, song, x, y) => set.menuRequested(piece, song, x, y)
         onFocused: set.focused()
     }
     StageFan {
@@ -361,6 +367,7 @@ Item {
         opacity: set.wingsIn
         effectsAllowed: set.effectsAllowed
         onChosen: index => Backend.Player.skipToQueue(index)
+        onMenuRequested: (piece, song, x, y) => set.menuRequested(piece, song, x, y)
         onTitleClicked: set.viewRequested("queue")
         onFocused: set.focused()
     }

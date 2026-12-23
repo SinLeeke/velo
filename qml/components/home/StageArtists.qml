@@ -12,6 +12,7 @@ Item {
     property bool effectsAllowed: true
     property int hot: -1
     signal opened(string artistId)
+    signal menuRequested(Item piece, var who, real x, real y)
     signal focused()
     readonly property int count: Math.min(people.length, Theme.stage.drops.length)
     readonly property string named: count > 0 ? people[Math.max(0, Math.min(count - 1, hot))].name : ""
@@ -83,6 +84,9 @@ Item {
             Keys.onEnterPressed: clicked()
             Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
             onClicked: drops.opened(who.objectId)
+            Keys.onMenuPressed: drops.menuRequested(face, face.who, width / 2, height / 2)
+            Keys.onPressed: event => { if (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)) { drops.menuRequested(face, face.who, width / 2, height / 2); event.accepted = true } }
+            TapHandler { acceptedButtons: Qt.RightButton; onTapped: point => drops.menuRequested(face, face.who, point.position.x, point.position.y) }
             contentItem: Item {
                 LibraryArtwork {
                     anchors.fill: parent

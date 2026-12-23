@@ -146,7 +146,11 @@ Rectangle {
     readonly property bool vizAllowed: !Theme.performanceMode || Backend.Settings.performanceKeepVisualizer
     TapHandler {
         acceptedButtons: Qt.RightButton
-        onTapped: point => vizMenu.popup(bar, point.position.x, point.position.y)
+        // Over the song it is the song's menu (songMenu below), not the bar's.
+        onTapped: point => {
+            if (!track.contains(track.mapFromItem(bar, point.position.x, point.position.y)))
+                vizMenu.popup(bar, point.position.x, point.position.y)
+        }
     }
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Barra de reproducción")
@@ -455,6 +459,23 @@ Rectangle {
         text: offerAudio ? qsTr("Activar la reproducción en Velo") : Backend.Player.hasSession
             ? qsTr("Reproduciendo ahora: %1").arg(Backend.Player.title) : qsTr("Elige algo de tu biblioteca")
         enabled: Backend.Player.hasSession || offerAudio
+        function openMenu(x, y) {
+            if (!Backend.Player.hasSession || Backend.Player.trackUri === "") return
+            songMenu.active = true
+            songMenu.item.openItem(track, x, y, {
+                kind: Backend.Player.trackUri.split(":")[1], uri: Backend.Player.trackUri, isCurrentTrack: true, mediaTitle: Backend.Player.title,
+                artistId: Backend.Player.artistId, albumId: Backend.Player.albumId, showSleepTimer: true
+            })
+        }
+        Keys.onMenuPressed: openMenu(width / 2, 0)
+        Keys.onPressed: event => { if (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)) { openMenu(width / 2, 0); event.accepted = true } }
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            gesturePolicy: TapHandler.WithinBounds
+            onTapped: point => track.openMenu(point.position.x, point.position.y)
+        }
+        // The playing song's menu, built the first time it is asked for.
+        Loader { id: songMenu; active: false; sourceComponent: TrackMenu { objectName: "playerBarSongMenu" } }
         leftPadding: 0
         rightPadding: 0
         // C8: song change crossfades (opacity, base, easeInOut), never slides the text.

@@ -272,6 +272,7 @@ Item {
             Keys.onReturnPressed: clicked()
             Keys.onEnterPressed: clicked()
             Keys.onMenuPressed: ring.menuRequested(piece, entry, width / 2, height / 2)
+            Keys.onPressed: event => { if (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)) { ring.menuRequested(piece, entry, width / 2, height / 2); event.accepted = true } }
             Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
             onClicked: ring.press(index, art)
             TapHandler { acceptedButtons: Qt.RightButton; onTapped: point => ring.menuRequested(piece, piece.entry, point.position.x, point.position.y) }

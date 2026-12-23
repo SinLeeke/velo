@@ -556,6 +556,7 @@ FocusScope {
                 pressBlocked: root.pressClosesPopup
                 artEnabled: !root.idle
                 onArtClicked: root.toggleCoverShape()
+                TapHandler { acceptedButtons: Qt.RightButton; gesturePolicy: TapHandler.WithinBounds; onTapped: songMenu.popup() }
 
                 // S1-NP: shared element. The cover leaves the mini player's tile (same rect, same
                 // image) and travels until npCoverLand of its window: position, size and turn all
@@ -680,6 +681,7 @@ FocusScope {
                 artist: Player.artist
                 album: Player.album
                 onMoreRequested: songMenu.popup(trackInfo, trackInfo.width / 2, trackInfo.height)
+                TapHandler { acceptedButtons: Qt.RightButton; gesturePolicy: TapHandler.WithinBounds; onTapped: songMenu.popup() }
             }
 
             Item { visible: !root.idle; width: 1; height: root.compact ? Theme.space.sm : Theme.space.xl }

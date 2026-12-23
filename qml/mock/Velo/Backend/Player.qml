@@ -398,6 +398,7 @@ QtObject {
 
     // R2: play the queue row `index` (the rows before it are skipped). PREVIEW: the last index asked.
     property int queueSkipIndex: -1
+    function playNext(uri) {}
     function skipToQueue(index) {
         if (!canControl || index < 0 || index >= queue.count) return
         queueSkipIndex = index

@@ -18,6 +18,7 @@ Item {
     property bool titleOpens: false
     signal chosen(int index)
     signal titleClicked()
+    signal menuRequested(Item piece, var song, real x, real y)
     signal focused()
     readonly property int count: Math.min(songs.length, Theme.stage.fanCount)
     readonly property var told: count > 0 ? songs[Math.max(0, Math.min(count - 1, hot))] : null
@@ -93,6 +94,9 @@ Item {
             Keys.onEnterPressed: clicked()
             Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
             onClicked: fan.chosen(index)
+            Keys.onMenuPressed: fan.menuRequested(card, card.song, width / 2, height / 2)
+            Keys.onPressed: event => { if (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)) { fan.menuRequested(card, card.song, width / 2, height / 2); event.accepted = true } }
+            TapHandler { acceptedButtons: Qt.RightButton; onTapped: point => fan.menuRequested(card, card.song, point.position.x, point.position.y) }
             contentItem: Item {
                 CoverPiece {
                     anchors.fill: parent
