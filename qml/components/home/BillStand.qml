@@ -266,14 +266,23 @@ FocusScope {
         y: stand.floorY + Theme.px(26)
         width: stand.width - Theme.px(6)
         opacity: stand.come
-        LibraryLabel {
+        // As many lines as the longest of its neighbours takes, so what follows lines up.
+        Item {
             width: parent.width
-            text: stand.title
-            color: stand.lively ? Theme.accent : Theme.text
-            font.pixelSize: stand.first ? Math.round(Math.max(Theme.px(26), Math.min(Theme.px(44), stand.digit * 0.115))) : Math.round(Math.max(Theme.type.body, Math.min(Theme.px(22), stand.digit * 0.092)))
-            font.weight: stand.first ? Font.Black : Theme.type.bold
-            font.letterSpacing: stand.first ? -Theme.px(1) : 0
-            Accessible.ignored: true
+            height: Math.ceil(stand.first ? called.implicitHeight : lineOf.height * stand.lines)
+            FontMetrics { id: lineOf; font: called.font }
+            LibraryLabel {
+                id: called
+                width: parent.width
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+                text: stand.title
+                color: stand.lively ? Theme.accent : Theme.text
+                font.pixelSize: stand.first ? Math.round(Math.max(Theme.px(26), Math.min(Theme.px(44), stand.digit * 0.115))) : Math.round(Math.max(Theme.type.body, Math.min(Theme.px(22), stand.digit * 0.092)))
+                font.weight: stand.first ? Font.Black : Theme.type.bold
+                font.letterSpacing: stand.first ? -Theme.px(1) : 0
+                Accessible.ignored: true
+            }
         }
         LibraryLabel {
             width: parent.width
@@ -316,4 +325,6 @@ FocusScope {
         }
     }
     readonly property real wordsHeight: words.height
+    readonly property int titleLines: called.lineCount
+    property int lines: 1
 }

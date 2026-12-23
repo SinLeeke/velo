@@ -1295,7 +1295,7 @@ QtObject {
         readonly property int posterMin: theme.px(392)
         readonly property int posterMax: theme.px(660)
         readonly property real namesShare: 0.62        // of the page's width
-        readonly property int headline: theme.px(168)  // the first name, at most
+        readonly property int headline: theme.px(208)  // the first name, at most
         readonly property var tiers: ([{ from: 1, to: 3, size: 0.092 }, { from: 3, to: 6, size: 0.060 }, { from: 6, to: 12, size: 0.040 }])
         // Where they stand, by rank (x in portraits from the middle of the group, size, depth of the floor).
         readonly property var group: ([{ x: 0, size: 1, back: 0 }, { x: -0.56, size: 0.80, back: 0.02 }, { x: 0.52, size: 0.76, back: 0.03 },

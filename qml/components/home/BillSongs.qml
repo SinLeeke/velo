@@ -106,8 +106,10 @@ Item {
                     onMenuRequested: (piece, x, y) => { menu.active = true; menu.item.fill(this); menu.item.openAt(piece, x, y) }
                     onFocused: piece => songs.focused(piece)
                     onStepped: by => { const next = pieces.itemAt(slot.index + by); if (next && next.item) next.item.take(Qt.TabFocusReason) }
-                    onWordsHeightChanged: if (slot.index === 0) songs.words = wordsHeight
-                    Component.onCompleted: if (slot.index === 0) songs.words = wordsHeight
+                    lines: songs.lines
+                    onWordsHeightChanged: songs.settle()
+                    onTitleLinesChanged: songs.settle()
+                    Component.onCompleted: songs.settle()
                     onImageUrlChanged: if (slot.index === 0) songs.firstArt = imageUrl
                     onSoundingChanged: if (slot.index === 0) songs.firstSounds = sounding
                 }
@@ -115,6 +117,19 @@ Item {
         }
     }
     property real words: Theme.px(100)
+    property int lines: 1
+    function settle() { Qt.callLater(measureWords) }
+    function measureWords() {
+        let tall = Theme.px(80), most = 1
+        for (let i = 0; i < stands; ++i) {
+            const one = pieces.itemAt(i) ? pieces.itemAt(i).item : null
+            if (!one) continue
+            tall = Math.max(tall, one.wordsHeight)
+            if (i > 0) most = Math.max(most, one.titleLines)
+        }
+        words = tall
+        lines = most
+    }
     property url firstArt
     property bool firstSounds: false
     Loader { id: menu; active: false; sourceComponent: TrackMenu { objectName: "billSongMenu" } }

@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Templates as T
+import QtQuick.Controls.impl
 import Velo.Backend as Backend
 import "../../theme"
 import "../../nav"
@@ -203,18 +203,70 @@ Item {
                         seen: crate.seen
                     }
                 }
-                CoverPiece {
+                readonly property real shade: Math.min(0.55, 0.05 * Math.min(2, behind) + 0.030 * behind) * (1 - 0.9 * pulled)
+                readonly property real gloss: Math.max(pulled, fall * 0.8, hover.hovered && crate.pointed === index ? 0.6 : 0)
+                readonly property point glossAt: crate.pointed === index && hover.hovered
+                    ? Qt.point((hover.point.position.x - x) / Math.max(1, width), (hover.point.position.y - y) / Math.max(1, height)) : Qt.point(0.5, 0.1)
+                readonly property real corner: Math.max(Theme.px(8), width * 0.055)
+                Image {
                     id: cover
                     anchors.fill: parent
+                    visible: false
+                    readonly property int decode: Math.ceil(crate.sleeve * Math.max(1, Screen.devicePixelRatio) / 64) * 64
                     source: crate.loaded && one.here ? one.imageUrl : ""
-                    fallback: Qt.resolvedUrl("../../icons/music_note.svg")
-                    decode: Math.ceil(crate.sleeve / 64) * 64
-                    glow: 0
-                    mirror: one.off < 0.9 ? 0.36 * (1 - Math.min(1, one.behind * 1.2)) * (1 - one.fall) : 0
-                    shade: Math.min(0.55, 0.05 * Math.min(2, one.behind) + 0.030 * one.behind) * (1 - 0.9 * one.pulled)
-                    gloss: Math.max(one.pulled, one.fall * 0.8, hover.hovered && crate.pointed === one.index ? 0.6 : 0)
-                    glossAt: crate.pointed === one.index && hover.hovered
-                        ? Qt.point((hover.point.position.x - one.x) / Math.max(1, one.width), (hover.point.position.y - one.y) / Math.max(1, one.height)) : Qt.point(0.5, 0.1)
+                    sourceSize: Qt.size(decode, decode)
+                    fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    mipmap: true
+                    smooth: true
+                }
+                component Face: ShaderEffect {
+                    property var source: cover
+                    property size itemSize: Qt.size(width, height)
+                    property vector4d art: Qt.vector4d(-x, -y, one.width, one.height)
+                    property real radius: one.corner
+                    property real shade: one.shade
+                    property real gloss: one.gloss
+                    property point glossAt: one.glossAt
+                    property real hasArt: cover.status === Image.Ready ? 1 : 0
+                    property real dark: Theme.dark ? 1 : 0
+                    property color colorA: Theme.surface3
+                    property color colorB: Theme.surface2
+                }
+                // Whole, with its shadow and its reflection, for the one in front and the next.
+                Loader {
+                    anchors.fill: parent
+                    active: one.here && one.off < 1.02
+                    sourceComponent: Item {
+                        Face {
+                            readonly property real side: Math.round(one.width * 0.34)
+                            x: -side; y: -side
+                            width: one.width + 2 * side
+                            height: one.height + side + Math.round(one.height * 0.50)
+                            property real mirror: 0.36 * (1 - Math.min(1, one.behind * 1.2)) * (1 - one.fall)
+                            property real glow: 0
+                            property real lift: 0
+                            property color light: Theme.light.a
+                            fragmentShader: Qt.resolvedUrl("../glass/shaders/record.frag.qsb")
+                        }
+                        IconImage {
+                            anchors.centerIn: parent
+                            visible: cover.status !== Image.Ready
+                            source: Qt.resolvedUrl("../../icons/music_note.svg")
+                            sourceSize: Qt.size(Math.round(one.width * 0.36), Math.round(one.width * 0.36))
+                            color: Theme.textSecondary
+                        }
+                    }
+                }
+                // The rest, only as far down as they can be seen.
+                Loader {
+                    active: one.here && one.off >= 1.02
+                    sourceComponent: Face {
+                        x: -Math.round(one.width * 0.13); y: x
+                        width: one.width - 2 * x
+                        height: Math.round(one.height * 0.46) - y
+                        fragmentShader: Qt.resolvedUrl("shaders/sleeve.frag.qsb")
+                    }
                 }
             }
         }
@@ -311,8 +363,8 @@ Item {
         Item {
             id: titles
             width: parent.width
-            height: Math.round(titleSize * 0.96 * 2)
-            readonly property real titleSize: Math.round(Math.max(Theme.px(30), Math.min(Theme.px(76), crate.width * 0.052)))
+            height: Math.round(titleSize * 2.24)
+            readonly property real titleSize: Math.round(Math.max(Theme.px(30), Math.min(Theme.px(92), crate.width * 0.052)))
             Repeater {
                 model: 2
                 delegate: Text {

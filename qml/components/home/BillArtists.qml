@@ -127,9 +127,10 @@ Item {
                 smooth: true
             }
             ShaderEffect {
-                readonly property real around: Math.round(figure.width * 0.62)
+                // The room its light needs, only while it has light.
+                readonly property real around: Math.round(figure.width * (figure.glow > 0.004 ? 0.62 : 0.02))
                 x: -around
-                readonly property real over: Math.round(figure.width * 0.46)
+                readonly property real over: Math.round(figure.width * (figure.glow > 0.004 ? 0.50 : 0.02))
                 y: -over
                 width: figure.width + 2 * around
                 height: figure.height + over + Math.round(figure.width * 0.06)
@@ -205,16 +206,15 @@ Item {
     readonly property var headline: {
         const name = count > 0 ? people[0].name : "", wide = namesWidth - Theme.px(30), tallest = Math.min(Theme.bill.headline, height * 0.36)
         const one = Math.min(tallest, 100 * wide / Math.max(1, measure.advanceWidth(name) * 1.02))
-        let best = { text: name, size: one }
+        let best = { text: name, size: one, low: false }
         const words = name.split(" ")
         for (let i = 1; i < words.length; ++i) {
             const a = words.slice(0, i).join(" "), b = words.slice(i).join(" ")
             const size = Math.min(tallest * 0.74, 100 * wide / Math.max(1, Math.max(measure.advanceWidth(a), measure.advanceWidth(b)) * 1.02))
-            if (size > best.size * 1.12) best = { text: a + "\n" + b, size: size }
+            if (size > best.size * 1.12) best = { text: a + "\n" + b, size: size, low: measure.advanceWidth(b) >= measure.advanceWidth(a) }
         }
-        return { text: best.text, size: Math.floor(Math.max(Theme.px(34), best.size)) }
+        return { text: best.text, low: best.low, size: Math.floor(Math.max(Theme.px(34), best.size)) }
     }
-    property Item firstName: null
     property var named: ({})
     function step(from, by) {
         const next = Math.max(0, Math.min(count - 1, from + by)), item = named[next]
@@ -275,7 +275,7 @@ Item {
             Text {
                 id: rank
                 x: words.x + words.width + Theme.px(5)
-                y: words.y + words.font.pixelSize * 0.16
+                y: words.y + words.font.pixelSize * 0.16 + (name.index === 0 && bill.headline.low ? words.height / 2 : 0)
                 text: name.index + 1
                 color: name.chosen ? Theme.accent : Theme.textTertiary
                 font.family: Theme.family

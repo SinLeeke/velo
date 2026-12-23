@@ -25,12 +25,7 @@ layout(std140, binding = 0) uniform buf {
 layout(binding = 1) uniform sampler2D source;
 #include "tones.glsl"
 
-float cone(vec2 p, vec2 from, float turn, float width) {
-    vec2 q = p - from;
-    float a = atan(q.x, q.y) - turn, r = length(q);
-    float soft = width * (0.55 + 0.25 * r);
-    return exp(-a * a / (soft * soft)) * step(0.0, q.y);
-}
+float melt(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
 
 void main() {
     vec2 px = qt_TexCoord0 * itemSize;
@@ -45,16 +40,16 @@ void main() {
     // Everything dies before the quad ends, slowly towards the lamps.
     vec2 m = vec2(min(px.x, itemSize.x - px.x) / (art.w * 0.30), (itemSize.y - px.y) / (art.w * 0.16));
     float ends = smoothstep(0.0, 1.0, min(m.x, 1.0)) * smoothstep(0.0, 1.0, min(m.y, 1.0));
-    float roof = smoothstep(0.0, 0.60, px.y / art.w);
-    ends *= roof * roof;
+    float roof = smoothstep(0.0, 0.80, px.y / art.w);
+    ends *= roof;
 
     // The light behind.
     float haze = exp(-dot(p * vec2(0.80, 0.92), p * vec2(0.80, 0.92)) * 1.05);
     float air = 0.72 + 0.56 * smoke(p * 1.6 + seed * 7.0);
-    float rays = cone(p, vec2(-1.55, -3.3), 0.40, 0.045) * 0.8 + cone(p, vec2(-0.35, -3.4), 0.10, 0.030) * 0.7
-               + cone(p, vec2(0.55, -3.4), -0.16, 0.034) * 0.7 + cone(p, vec2(1.75, -3.3), -0.46, 0.05) * 0.9;
-    rays *= smoothstep(1.1, -0.6, p.y);
-    vec3 back = tone * (haze * 0.50 * air + rays * beams * 0.22 * air) * lit * (1.0 + 0.45 * pulse) * ends;
+    // One spotlight from the ceiling, opening on its way down.
+    float open = 0.34 + 0.27 * (p.y + 1.9), off = abs(p.x - 0.05 * p.y);
+    float rays = smoothstep(open + 0.30, open - 0.16, off) * (0.75 + 0.5 * smoothstep(open - 0.30, open, off)) * smoothstep(1.0, -0.9, p.y) * dark;
+    vec3 back = tone * (haze * 0.50 * air + rays * beams * 0.20 * air) * lit * (1.0 + 0.45 * pulse) * ends;
 
     // The figure.
     vec4 fig = vec4(0.0);
@@ -79,12 +74,13 @@ void main() {
             fig = vec4(mix(shade, shown, lit), 1.0) * body * mix(mix(0.55, 0.78, dark), 1.0, lit);
         }
     } else {
-        float head = length((p - vec2(0.0, -0.34)) / vec2(0.27, 0.33)) - 1.0;
-        float neck = max(abs(p.x) - 0.105, abs(p.y + 0.02) - 0.20) * 3.0;
-        float bust = length((p - vec2(0.0, 0.95)) / vec2(0.76, 0.86)) - 1.0;
-        float d = min(min(head, neck), bust);
-        float in2 = 1.0 - smoothstep(-0.02, 0.03, d);
-        float edge = exp(-abs(d) * 9.0) * (0.35 + 0.65 * abs(p.x) * 1.4);
+        float head = (length((p - vec2(0.0, -0.36)) / vec2(0.25, 0.32)) - 1.0) * 0.27;
+        float neck = max(abs(p.x) - 0.10, abs(p.y + 0.02) - 0.16);
+        vec2 q = abs(p - vec2(0.0, 0.82)) - vec2(0.62, 0.62) + 0.44;
+        float bust = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.44;
+        float d = melt(melt(head, neck, 0.10), bust, 0.22);
+        float in2 = 1.0 - smoothstep(-0.012, 0.012, d);
+        float edge = exp(-abs(d) * 16.0) * (0.35 + 0.65 * abs(p.x) * 1.4);
         float foot = 1.0 - smoothstep(0.30, 1.0, p.y);
         vec3 c = mix(mix(vec3(0.80), tone, 0.4), vec3(0.015) + tone * 0.05, dark) + tone * edge * mix(0.22, 0.85, lit);
         fig = vec4(c, 1.0) * in2 * foot * mix(0.7, 0.96, lit);
