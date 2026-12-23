@@ -261,16 +261,12 @@ TestCase {
         compare(backdrop.sharedSource.live, backdrop.lavaMoving)
         compare(backdrop.sharedSource.textureSize.width, Math.round(backdrop.width * Theme.glass.captureScale))
 
-        // G5a-4: sidebar and player bar lie over the lava lamp: their tint over the live lava,
-        // no capture of their own (the lava is already as soft as a blur).
+        // Escenario: the side bar and the island are liquid glass: they bend the room, and the island
+        // the page that goes under it.
         const sideGlass = sidebar.glassSurface
         const barGlass = bar.glassSurface
-        verify(sideGlass.visible && sideGlass.overLava && !sideGlass.blurActive)
-        verify(barGlass.visible && barGlass.overLava && !barGlass.blurActive)
-        compare(sideGlass.blurLoader.active, false)
-        compare(barGlass.blurLoader.active, false)
-        verify(findChild(sideGlass, "glassSpecularBorder").visible)
-        verify(findChild(barGlass, "glassSpecularBorder").visible)
+        verify(sideGlass.visible && sideGlass.clear)
+        verify(barGlass.visible && barGlass.clear && barGlass.seesPage)
 
         // Closed popups, dialogs, toasts and unscrolled header allocate ZERO blur loaders.
         const accountMenu = findChild(sidebar, "accountMenu")
@@ -280,7 +276,6 @@ TestCase {
         compare(host.djPanel.background.blurLoader.active, false)
         compare(findChild(host.toast, "toastGlassSurface").blurLoader.active, false)
         compare(scrollHeader.visible, false)
-        compare(findChild(scrollHeader, "pageScrollHeaderGlass").blurLoader.active, false)
 
         // Opening Toast, LibraryMenu, LibraryDialog and DjPanel shows their Glass (G5a-4: a tint
         // over the live lava, which is their whole backdrop).
@@ -302,35 +297,24 @@ TestCase {
         host.toast.dismiss()
     }
 
-    function test_scroll_header_pins_on_scroll() {
+    function test_title_joins_the_strip_on_scroll() {
         Backend.Settings.glassEnabled = true
         const host = createTemporaryObject(libraryHostComponent, test)
         verify(host)
-        host.library.navigate("liked", "", "")
-        tryCompare(host.library, "pageKind", "liked")
-        tryCompare(Backend.Library, "loading", false, 2000)
-        wait(80)
-        host.library.syncActiveScroller()
-        const scroller = host.library.activeScroller
-        verify(scroller)
-
-        const scrollHeader = findChild(host.library, "pageScrollHeader")
-        const headerGlass = findChild(scrollHeader, "pageScrollHeaderGlass")
-        compare(scrollHeader.visible, false)
-        compare(headerGlass.blurActive, false)
-
-        const oldContentHeight = scroller.contentHeight
-        if (scroller.contentHeight < scroller.height + Theme.glass.scrollHeaderThreshold + 120)
-            scroller.contentHeight = scroller.height + Theme.glass.scrollHeaderThreshold + 240
-        scroller.contentY = scroller.originY + Theme.glass.scrollHeaderThreshold + 40
-        tryVerify(() => scrollHeader.visible && scrollHeader.opacity > 0.99, 1500)
-        verify(headerGlass.blurActive)
-        compare(findChild(scrollHeader, "pageScrollHeaderTitle").text, "Tus me gusta")
-
+        const lib = host.library
+        lib.openSettings("appearance")
+        tryCompare(lib, "pageKind", "settings")
+        tryVerify(() => { lib.syncActiveScroller(); return lib.activeScroller !== null && lib.activeScroller.contentHeight > lib.activeScroller.height }, 6000)
+        const title = findChild(lib, "pageScrollHeader"), scroller = lib.activeScroller
         scroller.contentY = scroller.originY
-        scroller.contentHeight = oldContentHeight
-        tryCompare(scrollHeader, "visible", false, 1500)
-        compare(headerGlass.blurActive, false)
+        tryCompare(title, "visible", false)
+        scroller.contentY = scroller.originY + Theme.glass.scrollHeaderThreshold + 40
+        tryVerify(() => title.visible && title.opacity > 0.99, 1500)
+        compare(title.text, qsTr("Ajustes"))
+        verify(title.y + title.height <= Theme.stage.strip)
+        verify(title.x + title.width <= lib.searchBox.x)
+        scroller.contentY = scroller.originY
+        tryCompare(title, "visible", false, 1500)
     }
 
     function test_performance_mode_reduced_motion_high_contrast_and_idle_zero_animations() {
@@ -373,29 +357,24 @@ TestCase {
         Theme.reduceMotion = true
         compare(Theme.glass.enabled, true)
         compare(Theme.glass.canBlur, true)
-        verify(sideGlass.overLava && barGlass.overLava)
+        verify(sideGlass.clear && barGlass.clear)
         Theme.reduceMotion = false
 
         // 4) System High Contrast falls back to solid opaque surfaces without blur shaders.
         Theme.glass.forceHighContrast = true
         compare(Theme.glass.enabled, true)
         compare(Theme.glass.canBlur, false)
-        compare(sideGlass.solidFallback, true)
-        compare(sideGlass.blurLoader.active, false)
-        compare(barGlass.blurLoader.active, false)
-        compare(findChild(sideGlass, "glassSpecularBorder").visible, false)
-        compare(sideGlass.effectiveFill.a, 1)
+        verify(!sideGlass.clear && !barGlass.clear)
         Theme.glass.forceHighContrast = false
-        tryVerify(() => sideGlass.overLava && barGlass.overLava)
+        tryVerify(() => sideGlass.clear && barGlass.clear)
 
         // 5) Modo rendimiento turns Glass completely OFF (falls back to standard solid surfaces, zero FBOs).
         Theme.performanceMode = true
         compare(Theme.glass.enabled, false)
-        compare(sideGlass.visible, false)
-        compare(barGlass.visible, false)
+        verify(!sideGlass.clear && !barGlass.clear)
         compare(backdrop.sharedSource, null)
         Theme.performanceMode = false
-        tryVerify(() => Theme.glass.enabled && sideGlass.overLava)
+        tryVerify(() => Theme.glass.enabled && sideGlass.clear)
     }
 
     function test_capture_glass_dark_and_light() {

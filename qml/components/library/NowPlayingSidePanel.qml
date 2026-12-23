@@ -132,24 +132,13 @@ Item {
     }
 
     // ---------------------------------------------------------------- card
-    RectangularShadow {
-        anchors.fill: panel
-        visible: !panel.glassEnabled
-        radius: Theme.radius.lg
-        offset.y: Theme.elevation.raised.offsetY
-        blur: Theme.elevation.raised.blur
-        spread: Theme.elevation.raised.spread
-        color: Qt.rgba(0, 0, 0, Theme.elevation.raised.alpha)
-    }
     RightPanelSurface {
         id: panel
         objectName: "sidePanelSurface"
         anchors.fill: parent
-        anchors.rightMargin: Theme.queue.inset
-        radius: Theme.radius.lg
+        anchors.rightMargin: Theme.frame.margin
+        radius: Theme.frame.radius
         neutralColor: Theme.surface1
-        neutralBorderWidth: Theme.stroke.hairline
-        neutralBorderColor: Theme.hairline
 
         Accessible.role: Accessible.Pane
         Accessible.name: qsTr("Reproduciendo")
@@ -159,7 +148,7 @@ Item {
             objectName: "sidePanelFlick"
             anchors.fill: parent
             contentWidth: width
-            contentHeight: column.implicitHeight + 2 * Theme.space.lg
+            contentHeight: column.implicitHeight + Theme.frame.pad + Theme.space.lg
             boundsBehavior: Flickable.StopAtBounds
             clip: true
             T.ScrollBar.vertical: LibraryScrollBar {
@@ -167,25 +156,14 @@ Item {
                 bottomPadding: topPadding
             }
 
+            // The cover fills the sheet almost to its edge (concentric corners); under it the song,
+            // then where it comes from. What follows is set apart by space, not by boxes.
             Column {
                 id: column
-                x: Theme.space.lg
-                y: Theme.space.lg
-                width: flick.width - 2 * Theme.space.lg
+                x: Theme.frame.pad
+                y: Theme.frame.pad
+                width: flick.width - 2 * Theme.frame.pad
                 spacing: Theme.space.lg
-
-                FadeLabel {
-                    objectName: "sidePanelContext"
-                    width: parent.width
-                    // The playing list/context (Player.contextTitle, group B's Rust); the album until it arrives.
-                    text: Backend.Player.contextTitle || Backend.Player.album || qsTr("Reproduciendo")
-                    allow: root.shown
-                    color: Theme.text
-                    font.family: Theme.family
-                    font.pixelSize: Theme.type.title
-                    font.weight: Theme.type.bold
-                    Accessible.role: Accessible.Heading
-                }
 
                 // A-S1: the cover crossfades like the one in the player bar (two tiles take turns;
                 // the new art loads in the hidden one and fades in once decoded, so the slot never
@@ -235,12 +213,12 @@ Item {
                         objectName: "sidePanelCoverGlow"
                         anchors.fill: parent
                         visible: Backend.Player.hasSession
-                        radius: Theme.radius.md
+                        radius: Theme.frame.innerRadius
                         blur: Theme.v6.glowBlurPanel
                         rest: 0
                     }
-                    LibraryArtwork { id: artA; anchors.fill: parent }
-                    LibraryArtwork { id: artB; anchors.fill: parent; opacity: 0 }
+                    LibraryArtwork { id: artA; anchors.fill: parent; squareRadius: Theme.frame.innerRadius }
+                    LibraryArtwork { id: artB; anchors.fill: parent; squareRadius: Theme.frame.innerRadius; opacity: 0 }
                     ParallelAnimation {
                         id: coverFade
                         OpacityAnimator { id: coverIn; to: 1; duration: Math.max(1, Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
@@ -249,7 +227,8 @@ Item {
                 }
 
                 Row {
-                    width: parent.width
+                    x: Theme.space.sm
+                    width: parent.width - 2 * x
                     spacing: Theme.space.sm
                     Column {
                         width: parent.width - heart.width - Theme.space.sm
@@ -282,10 +261,22 @@ Item {
                             HoverHandler { id: artistHover; cursorShape: Backend.Player.artistId !== "" ? Qt.PointingHandCursor : Qt.ArrowCursor }
                             TapHandler { enabled: Backend.Player.artistId !== ""; onTapped: Nav.show("artist", Backend.Player.artistId) }
                         }
+                        FadeLabel {
+                            objectName: "sidePanelContext"
+                            width: parent.width
+                            // The playing list/context (Player.contextTitle, group B's Rust); the album until it arrives.
+                            text: Backend.Player.contextTitle || Backend.Player.album || qsTr("Reproduciendo")
+                            allow: root.shown
+                            color: Theme.textTertiary
+                            font.family: Theme.family
+                            font.pixelSize: Theme.type.caption
+                        }
                     }
                     IconButton {
                         id: heart
                         objectName: "sidePanelHeart"
+                        variant: "glass"
+                        size: "md"
                         anchors.verticalCenter: parent.verticalCenter
                         text: Backend.Player.liked ? qsTr("Quitar de Tus me gusta") : qsTr("Añadir a Tus me gusta")
                         iconSource: Backend.Player.liked ? Qt.resolvedUrl("../../icons/favorite_fill.svg") : Qt.resolvedUrl("../../icons/favorite.svg")

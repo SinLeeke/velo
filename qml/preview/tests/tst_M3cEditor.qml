@@ -108,12 +108,12 @@ TestCase {
         height = 420
         Theme.performanceMode = false
         const root = createTemporaryObject(fixture,test), page = activate(root)
-        const list = page.listView, bar = findChild(page,"mixCompactHeader")
+        const list = page.listView
         tryVerify(() => list.contentHeight > list.height)
         list.positionViewAtEnd()
-        tryCompare(bar,"pinned",true)
+        tryVerify(() => page.folded > 0.99)      // the title joins the strip
         list.positionViewAtBeginning()
-        tryCompare(bar,"pinned",false)
+        tryVerify(() => page.folded < 0.01)
         page.focusPair(0)
         const pair = findChild(page,"mixPair_0")
         keyClick(Qt.Key_Return)

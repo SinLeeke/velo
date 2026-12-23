@@ -20,10 +20,21 @@ Item {
     property real playerY: height
     property real playerHeight: 0
     property bool mica: false
+    property rect pageRect: Qt.rect(0, 0, 0, 0)   // where page text lies (Library): the light holds back there
+    // The library's room: one lamp behind what the page puts on stage, instead of the wide lava.
+    property bool staged: false
+    property rect lampRect: Qt.rect(width * 0.25, height * 0.2, width * 0.5, height * 0.4)
+    property real lampLevel: 1
+    property real lampShift: 0
+    property real beams: 0
+    property real aside: 0
+    property real horizon: -1
     property bool lavaEnabled: true          // NowPlaying's room under its cover: no second lava
 
     readonly property bool lavaOn: lavaEnabled && Theme.glass.enabled && !Theme.glass.effectiveHighContrast
-    readonly property bool lavaMoving: lava.moving
+    // Without Glass the same light shows behind the page, still: painted once, nothing runs.
+    readonly property bool lightOn: lavaEnabled && Theme.relief.drawn
+    readonly property bool lavaMoving: lavaOn && light.item !== null && light.item.moving
     readonly property Item sceneItem: scene
     readonly property Item sharedSource: sharedLoader.item
     readonly property int revision: _rev
@@ -45,31 +56,41 @@ Item {
         anchors.fill: parent
 
         Rectangle {
-            visible: !Theme.glass.enabled
-            width: root.sidebarWidth
-            height: parent.height
-            color: Theme.surface1
-            opacity: root.mica ? Theme.library.sidebarMicaOpacity : 1
-        }
-        Rectangle {
-            x: Theme.glass.enabled ? 0 : root.sidebarWidth
-            width: parent.width - x
-            height: parent.height
+            anchors.fill: parent
             color: Theme.bg
         }
 
-        LavaLamp {
-            id: lava
+        Loader {
+            id: light
             anchors.fill: parent
-            visible: root.lavaOn && width > 0 && height > 0 && root.visible
-            onC3Changed: if (!moving) Qt.callLater(root.requestRefresh)
+            sourceComponent: root.staged ? roomLight : lavaLight
         }
-
-        // «Teñir la interfaz» (Settings.tintUi): flat cover-hue wash over the ground.
-        Rectangle {
-            anchors.fill: parent
-            visible: Backend.Settings.tintUi && Backend.Player.hasSession && !Theme.glass.effectiveHighContrast
-            color: Qt.rgba(Theme.cover.base.r, Theme.cover.base.g, Theme.cover.base.b, Theme.tint.alpha)
+        Component {
+            id: lavaLight
+            LavaLamp {
+                visible: root.lightOn && width > 0 && height > 0 && root.visible
+                allowMotion: root.lavaOn
+                openLum: root.lavaOn ? Theme.light.open : Theme.light.page
+                pageRect: root.pageRect
+                onC1Changed: if (!moving) Qt.callLater(root.requestRefresh)
+            }
+        }
+        Component {
+            id: roomLight
+            StageLight {
+                visible: root.lightOn && width > 0 && height > 0 && root.visible
+                allowMotion: root.lavaOn
+                openLum: root.lavaOn ? Theme.stage.lampOpen : (Theme.stage.lampOpen + Theme.light.page) / 2
+                focusRect: root.lampRect
+                level: root.lampLevel
+                shift: root.lampShift
+                beams: root.beams
+                aside: root.aside
+                horizon: root.horizon
+                onC1Changed: if (!moving) Qt.callLater(root.requestRefresh)
+                onSpotChanged: if (!moving) Qt.callLater(root.requestRefresh)
+                onAmountChanged: if (!moving) Qt.callLater(root.requestRefresh)
+            }
         }
     }
 

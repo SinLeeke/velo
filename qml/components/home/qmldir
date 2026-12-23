@@ -1,3 +1,9 @@
-singleton GreetingStore 1.0 GreetingStore.qml
-Greeting 1.0 Greeting.qml
 HomeShelfCard 1.0 HomeShelfCard.qml
+CoverRing 1.0 CoverRing.qml
+Rows 1.0 Rows.qml
+StageActions 1.0 StageActions.qml
+StageArtists 1.0 StageArtists.qml
+StageDj 1.0 StageDj.qml
+StageFan 1.0 StageFan.qml
+StageLyric 1.0 StageLyric.qml
+StageSet 1.0 StageSet.qml

@@ -41,16 +41,18 @@ TestCase {
         Theme.performanceMode = false; Theme.reduceMotion = false; Theme.windowFocused = true
     }
 
-    function test_velo_is_intact_and_presets_switch() {
-        compare(String(Theme.bg), "#0e0f0f"); compare(String(Theme.accent), "#3cd68a")
-        compare(String(Theme.accentInk), "#04140b")
+    // The colours come out of the preset's trio (tst_ColorWorld, check_contrast.py).
+    function test_presets_switch() {
+        const dark = String(Theme.accent)
+        verify(Theme.bg.hslLightness < 0.08)
         Theme.mode = "light"
-        compare(String(Theme.accent), "#0a733f"); compare(String(Theme.surface1), "#ffffff")
+        const velo = String(Theme.accent)
+        verify(velo !== dark && Theme.surface1.hslLightness > 0.96)
         Theme.palette = "cobalto"
-        verify(String(Theme.accent) !== "#0a733f")
+        verify(String(Theme.accent) !== velo)
         compare(Theme.accentSoft.a, 0.10, "accentSoft follows the preset accent")
         Theme.palette = "nope"
-        compare(String(Theme.accent), "#0a733f", "unknown preset falls back to velo")
+        compare(String(Theme.accent), velo, "unknown preset falls back to velo")
         for (const name of Theme.palettes) verify(Theme.paletteLabels[name] !== undefined, name)
     }
 

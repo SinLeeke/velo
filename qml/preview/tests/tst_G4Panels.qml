@@ -85,12 +85,10 @@ TestCase {
         const lyrics = findChild(panel, "sidePanelLyrics")
         for (const surface of [panel, fx, lyrics])
             checkChrome(surface)
-        for (const name of ["sidePanelHeart", "fxReset", "fxPreset_normal", "sidePanelOpenQueue"])
-            verify(sheen(findChild(panel, name)).visible, name)
-        for (const name of ["fxSpeedSlider", "fxReverbSlider"]) {
-            const slider = findChild(fx, name)
-            verify(sheen(slider.handle).visible && sheen(slider.background).visible, name)
-        }
+        for (const name of ["sidePanelHeart", "fxPreset_normal"])
+            verify(findChild(findChild(panel, name), "buttonRelief"), name)
+        for (const name of ["fxSpeedSlider", "fxReverbSlider"])
+            verify(findChild(findChild(fx, name), "buttonRelief"), name)
         Theme.windowFocused = false
         compare(fx.effectiveLive, false)
         Theme.windowFocused = true
@@ -101,7 +99,7 @@ TestCase {
         }
         compare(lyrics.effectiveFill, Theme.cover.veil)
         compare(fx.effectiveFill, Theme.surface2)
-        verify(!sheen(findChild(fx, "fxSpeedSlider").handle).visible)
+        tryVerify(() => findChild(findChild(fx, "fxSpeedSlider"), "buttonRelief") === null)
         Theme.performanceMode = false
         item.queue.open()
         const queue = findChild(item.queue, "queuePanelSurface")

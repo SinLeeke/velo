@@ -129,25 +129,26 @@ Item {
         Accessible.role: Accessible.ComboBox
         Accessible.description: box.selectionText || (suggestions.visible ? status.text : qsTr("¿Qué quieres reproducir? Atajo: Ctrl+L"))
         Accessible.editable: true
-        background: Rectangle {
-            radius: height / 2
-            // G3: with Glass the pill is frost (GlassSheen) with the same AA border.
-            color: Theme.g3.glass ? Theme.library.clearPaint
-                 : field.hovered && !field.activeFocus ? Theme.searchBox.fillHover : Theme.searchBox.fill
-            // controlBorder keeps the pill findable (>= 3:1); the focus ring when focused.
-            border.color: field.activeFocus ? Theme.focusRing : field.hovered ? Theme.textSecondary : Theme.controlBorder
-            border.width: field.activeFocus ? Theme.stroke.focus : Theme.stroke.hairline
-            GlassSheen {
+        // A groove (ButtonBody "field"): its lip keeps it findable (>= 3:1), the ring is the focus.
+        background: ButtonBody {
+            kind: "field"
+            hot: field.hovered || field.activeFocus
+            rim: Theme.controlBorder
+            Rectangle {
                 anchors.fill: parent
-                rest: "frost"
-                edge: false
-                hot: field.hovered || field.activeFocus
+                radius: parent.radius
+                visible: field.activeFocus
+                color: Theme.library.clearPaint
+                border.color: Theme.focusRing
+                border.width: Theme.stroke.focus
             }
             // G5a-2: Liquid Glass rim at rest; swells under the pointer (no press growth: it is a field).
             GlassLens {
                 anchors.fill: parent
                 radius: parent.radius
+                z: -1
                 rest: true
+                rimLight: 0
                 hot: field.hovered && !field.activeFocus
             }
         }

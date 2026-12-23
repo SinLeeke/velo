@@ -70,12 +70,24 @@ TestCase {
         const bar = make(barComponent)
         const p = findPoint(bar, (x, y) => bar.freeAt(x, y))
         verify(p !== null, "the bar has free space")
+        for (const mode of ["bars", "wave", "liquid", "aurora", "comet", "off"]) {
+            mouseClick(bar, p.x, p.y)
+            compare(Settings.playerBarVisualizer, mode)
+        }
+        // A mode this version does not know is off: the next click starts the round.
+        Settings.playerBarVisualizer = "nebula"
         mouseClick(bar, p.x, p.y)
         compare(Settings.playerBarVisualizer, "bars")
-        mouseClick(bar, p.x, p.y)
-        compare(Settings.playerBarVisualizer, "wave")
-        mouseClick(bar, p.x, p.y)
-        compare(Settings.playerBarVisualizer, "off")
+    }
+    function test_bar_light_follows_the_visualizer_switch() {
+        const bar = make(barComponent)
+        const light = findChild(bar, "playerBarViz")
+        Settings.playerBarVisualizer = "wave"
+        verify(light.shown)
+        Visualizer.enabled = false          // «Mostrar el visualizador» off: not even the still
+        tryVerify(() => !light.shown)
+        Visualizer.enabled = true
+        verify(light.shown)
     }
     function test_bar_button_and_near_miss_do_not_cycle() {
         const bar = make(barComponent)

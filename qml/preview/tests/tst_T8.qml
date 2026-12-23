@@ -100,8 +100,7 @@ TestCase {
     }
     function test_library_and_now_playing_reserve_their_buttons() {
         const library = make(libraryComponent)
-        const settings = findChild(library, "openSettingsButton")
-        verify(library.titleTrailingReserve >= library.width - settings.x, "library: Ajustes and tema")
+        verify(library.titleTrailingReserve >= library.width - library.stripEnd, "library: the strip's right end")
         const np = make(npComponent)
         verify(np.titleTrailingReserve > Theme.size.toolPill, "Now Playing: the tool pill")
     }
@@ -110,23 +109,21 @@ TestCase {
     function test_search_box_clears_the_timer() {
         const library = make(libraryComponent)
         const box = library.searchBox
-        const settings = findChild(library, "openSettingsButton")
         library.titleTimerWidth = 120
         wait(0)
-        // The timer's left edge: settings.x - md - width; the box ends a gap before it.
-        verify(box.x + box.width <= settings.x - Theme.space.md - 120 - Theme.searchBox.gap + 1)
+        verify(box.x + box.width <= library.stripEnd - Theme.space.md - 120 + 1)
         library.titleTimerWidth = 0
     }
     function test_search_box_keeps_its_minimum_width() {
         Backend.Settings.windowControls = "windows"
         const library = make(libraryComponent)
         library.width = Theme.size.windowMinWidth
-        library.sidebarDragWidth = Theme.size.sidebarMax
+        library.sidebarOpen = true
         wait(0)
-        verify(library.searchBox.width >= Theme.searchBox.minWidth,
-               "box " + library.searchBox.width + " >= " + Theme.searchBox.minWidth)
-        verify(library.sidebarWidth >= Theme.size.sidebarMin)
-        library.sidebarDragWidth = -1
+        verify(library.searchBox.width >= Theme.size.iconButton)
+        // Open, or put away: at rest, never something in between.
+        tryVerify(() => library.sideNow === Theme.stage.dock || library.sideNow === Theme.stage.drawer)
+        library.sidebarOpen = false
     }
 
     function test_search_box_hit_target_and_strip_at_zoom() {

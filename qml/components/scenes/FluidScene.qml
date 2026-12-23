@@ -59,23 +59,23 @@ Scene {
 
     // ---- colours. A new cover's spread from it with the ink it spills (`sweep` 0..1: how far the
     // new ones got; the old ones are still beyond). Paused, they just crossfade.
-    property color tintA: Theme.trio.a
-    property color tintB: Theme.trio.b
-    property color tintPop: Theme.trio.pop
+    property color tintA: trio.a
+    property color tintB: trio.b
+    property color tintPop: trio.pop
     property color lastA: tintA
     property color lastB: tintB
     property color lastPop: tintPop
     property real sweep: 1
     property bool spreads: false
     property bool byNight: Theme.dark
-    readonly property var trio: Theme.trio
+    readonly property var trio: Theme.trioNext
     // One palette arrives as several changes, and so does a layout: both wait for the event loop
     // (timers and not Qt.callLater, which would still call a scene that is being taken away).
     onTrioChanged: recolorSoon.restart()
     Timer { id: recolorSoon; interval: 0; onTriggered: scene.recolor() }
     Timer { id: pourSoon; interval: 0; onTriggered: scene.pour() }
     function recolor() {
-        const a = Theme.trio.a, b = Theme.trio.b, pop = Theme.trio.pop
+        const a = trio.a, b = trio.b, pop = trio.pop
         if (Qt.colorEqual(a, tintA) && Qt.colorEqual(b, tintB) && Qt.colorEqual(pop, tintPop))
             return
         const fades = visible && Theme.motion.coverFade > 0 && byNight === Theme.dark
@@ -180,9 +180,9 @@ Scene {
     onAspectChanged: repour()
     Component.onCompleted: {
         // Held, not bound: when recolor() looks they must still be the last cover's.
-        tintA = lastA = Theme.trio.a
-        tintB = lastB = Theme.trio.b
-        tintPop = lastPop = Theme.trio.pop
+        tintA = lastA = trio.a
+        tintB = lastB = trio.b
+        tintPop = lastPop = trio.pop
         byNight = Theme.dark
         pour()
     }

@@ -30,7 +30,7 @@ TestCase {
             property alias segmented: segmented
             property alias tabs: tabs
             LibraryButton { id: primary; variant: "primary"; text: "Play" }
-            IconButton { id: icon; text: "Icon" }
+            IconButton { id: icon; variant: "glass"; text: "Icon" }
             LibraryPlayButton { id: play; text: "Play" }
             VToggle { id: toggle }
             VSlider { id: slider; value: 0.5 }
@@ -90,7 +90,7 @@ TestCase {
             compare(lens.moves, data.moves)
             if (data.moves) {
                 mousePress(control)
-                tryVerify(() => control.scale > 1.05)
+                tryVerify(() => control.scale < 0.98)      // it sinks
                 mouseRelease(control)
             }
         }

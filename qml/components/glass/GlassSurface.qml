@@ -27,6 +27,8 @@ Item {
     property color neutralShadowColor: Theme.elevation.popoverShadow
     property bool shadowEnabled: true
     property bool bordered: true                        // false: no specular rim (a flush band, G5a-4)
+    property real sheetStrength: 1                      // of the light on it
+    readonly property bool lit: bordered && Theme.relief.drawn && width > 2 && height > 2
 
     readonly property QtObject tokens: material === "chrome" ? Theme.g3.chrome : Theme.glass.material(material)
     readonly property bool solidFallback: !glassEnabled || !Theme.glass.canBlur
@@ -257,15 +259,33 @@ Item {
         anchors.fill: parent
         radius: root.radius
         color: root.effectiveFill
-        border.width: (!root.glassEnabled || root.solidFallback) ? root.borderWidth : 0
+        border.width: (!root.glassEnabled || root.solidFallback) && !root.lit ? root.borderWidth : 0
         border.color: root.borderColor
     }
 
+    // The light on the sheet, in both finishes (shaders/sheet.frag): lit top edge, the song's colour
+    // leaving at the bottom, no outline all the way round.
+    ShaderEffect {
+        id: sheetLight
+        objectName: "glassSheetLight"
+        anchors.fill: parent
+        visible: root.lit
+        property size itemSize: Qt.size(width, height)
+        property color lightA: Theme.light.a
+        property color lightB: Theme.light.b
+        property real radius: root.radius
+        property real glass: root.glassEnabled ? 1 : 0
+        property real dark: Theme.dark ? 1 : 0
+        property real strength: root.sheetStrength
+        fragmentShader: Qt.resolvedUrl("shaders/sheet.frag.qsb")
+    }
+
+    // Kept where the light is not drawn but Glass shows (Modo rendimiento and high contrast draw a plain border).
     Shape {
         id: specularBorder
         objectName: "glassSpecularBorder"
         anchors.fill: parent
-        visible: root.bordered && root.glassEnabled && !root.solidFallback && root.borderWidth > 0 && root.width > 2 && root.height > 2
+        visible: root.bordered && !root.lit && root.glassEnabled && !root.solidFallback && root.borderWidth > 0 && root.width > 2 && root.height > 2
         preferredRendererType: Shape.CurveRenderer
         ShapePath {
             strokeWidth: -1

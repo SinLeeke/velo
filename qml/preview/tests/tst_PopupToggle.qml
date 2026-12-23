@@ -66,20 +66,13 @@ TestCase {
         mouseClick(test, 5, 5)
         tryCompare(menu, "opened", false)
     }
-    function test_bar_devices_click_that_closes_a_popup_does_not_request() {
+    function test_bar_devices_opens_and_closes_their_view() {
         const bar = make(barComponent)
-        devicesSpy.target = bar
-        devicesSpy.clear()
         const button = findChild(bar, "playerBarDevices")
         mouseClick(button)
-        compare(devicesSpy.count, 1)
-        // Stand-in for the open device picker: this press only closes it.
-        const picker = createTemporaryObject(outsideComponent, test)
-        picker.open()
-        tryCompare(picker, "opened", true)
+        compare(bar.view, "devices")
         mouseClick(button)
-        tryCompare(picker, "opened", false)
-        compare(devicesSpy.count, 1)
+        compare(bar.view, "")
     }
     function test_now_playing_devices_toggles_and_closes_outside() {
         const np = make(npComponent)

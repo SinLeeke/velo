@@ -3,6 +3,7 @@ import QtTest
 import QtCore
 import Velo.Backend as Backend
 import "../../components/library"
+import "../../components/library/barviz/barmodes.js" as BarModes
 import "../../theme"
 
 // B1bar: the player bar's right side keeps the everyday buttons; the heart sits by the title and
@@ -33,7 +34,7 @@ TestCase {
         Theme.reduceMotion = false
     }
     function make(w) {
-        const bar = createTemporaryObject(barComponent, test, {width: w})
+        const bar = createTemporaryObject(barComponent, test, {width: w, maxWidth: w})
         verify(bar !== null)
         wait(0)
         return bar
@@ -48,18 +49,17 @@ TestCase {
 
     function test_wide_bar_keeps_everyday_buttons_and_moves_the_rest() {
         const bar = make(1440)
-        for (const name of ["playerBarLyrics", "playerBarQueue", "playerBarDevices", "playerBarDj", "playerBarVolume", "playerBarMore"])
+        for (const name of ["playerBarLyrics", "playerBarQueue", "playerBarDevices", "playerBarEffects", "playerBarMix", "playerBarVolume", "playerBarMore"])
             verify(findChild(bar, name).visible, name)
         verify(!findChild(bar, "playerBarOutput").visible)
-        verify(!findChild(bar, "playerBarMix").visible)
+        verify(!findChild(bar, "playerBarDj").visible, "the DJ is started from the side bar")
+        Backend.Player.djActive = true
+        verify(findChild(bar, "playerBarDj").visible)
+        Backend.Player.djActive = false
         for (const name of ["playerBarLyricsItem", "playerBarQueueItem", "playerBarDevicesItem"])
             verify(!findChild(bar, name).shown, name)
-        for (const name of ["playerBarMixItem", "playerBarSidePanel", "playerBarOutputItem"])
+        for (const name of ["playerBarSidePanel", "playerBarOutputItem"])
             verify(findChild(bar, name).shown, name)
-        // Mixear on is a mode: it shows on the bar and leaves the menu.
-        Backend.Library.mixPlaying = true
-        verify(findChild(bar, "playerBarMix").visible)
-        verify(!findChild(bar, "playerBarMixItem").shown)
     }
 
     function test_heart_follows_the_title() {
@@ -75,7 +75,7 @@ TestCase {
     }
 
     function test_narrow_bar_overflows_into_more_without_overlap_data() {
-        return [{ tag: "860", w: 860 }, { tag: "1000", w: 1000 }, { tag: "1440", w: 1440 }]
+        return [{ tag: "760", w: 760 }, { tag: "1000", w: 1000 }, { tag: "1440", w: 1440 }]
     }
     function test_narrow_bar_overflows_into_more_without_overlap(data) {
         Backend.Library.mixPlaying = true
@@ -92,8 +92,8 @@ TestCase {
         for (const pair of [["playerBarLyrics", "playerBarLyricsItem"], ["playerBarQueue", "playerBarQueueItem"],
                             ["playerBarDevices", "playerBarDevicesItem"], ["playerBarMix", "playerBarMixItem"]])
             verify(findChild(bar, pair[0]).visible !== findChild(bar, pair[1]).shown, pair[0])
-        if (data.w === 860)
-            verify(findChild(bar, "playerBarLyricsItem").shown, "Letra is the first to fall into «Más»")
+        if (data.w === 760)
+            verify(findChild(bar, "playerBarMixItem").shown && !findChild(bar, "playerBarLyricsItem").shown, "Mezclar is the first to fall into «Más», Letra the last")
     }
 
     function test_more_menu_by_keyboard_and_output_panel() {
@@ -126,9 +126,20 @@ TestCase {
         const panel = findChild(bar, "playerBarSidePanel")
         compare(panel.active, true)
         compare(panel.Accessible.checked, true)
-        bar.setVisualizer("wave")
-        verify(findChild(bar, "playerBarMoreVizWave").active)
-        verify(!findChild(bar, "playerBarMoreVizOff").active)
+        const menu = findChild(bar, "playerBarMoreMenu")
+        const menuItem = name => {
+            for (let i = 0; i < menu.count; ++i) if (menu.itemAt(i) && menu.itemAt(i).objectName === name) return menu.itemAt(i)
+            return null
+        }
+        for (const mode of BarModes.modes) {
+            bar.setVisualizer(mode)
+            for (const other of BarModes.modes) {
+                const item = menuItem("playerBarMoreViz" + BarModes.tag(other))
+                verify(item, other)
+                compare(item.active, other === mode)
+                compare(item.text, BarModes.label(other))
+            }
+        }
         bar.setVisualizer("off")
     }
 

@@ -44,29 +44,22 @@ T.Button {
     SpringAnimation { id: release; target: chip; property: "pressFactor"; to: 1; spring: Theme.button.spring; damping: Theme.button.damping; epsilon: Theme.button.epsilon }
     readonly property bool hoverShown: live && !selected
     background: Item {
-        PillFrame {   // Glass: GlassSheen frost instead, until chosen
+        PillFrame {
             anchors.fill: parent
-            visible: !Theme.g3.glass || chip.selected && !chip.travellingSelection
-            hot: chip.hoverShown
+            visible: !chip.travellingSelection || !chip.selected
+            hot: chip.live
+            down: chip.enabled && chip.down
             selected: chip.selected && !chip.travellingSelection
-        }
-        Item {
-            visible: !chip.travellingSelection
-            anchors.fill: parent
-            GlassSheen {
-                anchors.fill: parent
-                rest: chip.selected ? "glint" : "frost"
-                hoverFrost: !chip.selected
-                hot: chip.hoverShown
-                down: chip.down
-            }
+            lens: chipLens
         }
         GlassLens {
             id: chipLens
+            z: -1                      // the bent light lies under the piece
             visible: chip.glassLensEnabled
             anchors.fill: parent
             radius: height / 2
             rest: true
+            rimLight: 0
             hot: chip.hovered && chip.enabled
             down: chip.down
             pressAt: Qt.point(chip.pressX, chip.pressY)

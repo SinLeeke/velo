@@ -46,9 +46,8 @@ TestCase {
         const bar = make(barComponent)
         const mix = findChild(bar, "playerBarMix")
         verify(mix !== null)
-        // B1bar: off, Mixear lives in «Más»; on, it is a mode and shows on the bar.
-        compare(mix.visible, false)
-        compare(findChild(bar, "playerBarMixItem").shown, true)
+        // On a wide island it is always in sight; it leaves for «Más» only for want of room.
+        compare(mix.visible, true)
         Backend.Library.mixPlaying = true
         compare(mix.visible, true)
         compare(findChild(bar, "playerBarMixItem").shown, false)

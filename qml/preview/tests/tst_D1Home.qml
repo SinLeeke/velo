@@ -20,7 +20,7 @@ TestCase {
 
     function test_hidden_mixes_do_not_hide_the_loading_skeleton() {
         const library = Backend.Library
-        const modelNames = ["quickAccess", "madeForYou", "recent", "playlists",
+        const modelNames = ["quickAccess", "madeForYou", "recent", "savedAlbums", "playlists",
             "topArtists", "topTracks", "recommendedTracks", "forYou"]
         const originalModels = modelNames.map(name => library[name])
         const originalAvailability = library.forYouAvailable

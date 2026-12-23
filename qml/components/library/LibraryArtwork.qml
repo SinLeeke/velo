@@ -12,7 +12,8 @@ Item {
     property url source
     property bool portrait: false
     property url fallback: Qt.resolvedUrl("../../icons/music_note.svg")
-    readonly property real cornerRadius: portrait ? width / 2 : Theme.radius.md
+    property real squareRadius: Theme.radius.md   // of a square cover (concentric with the sheet it lies in)
+    readonly property real cornerRadius: portrait ? width / 2 : squareRadius
     // Image.status of the art (S1-3: the player bar waits for Ready before crossfading).
     readonly property int status: cover.status
     function decodeSize(side) {

@@ -15,6 +15,30 @@ Item {
     id: page
     signal navigate(string kind, string itemId, string owner)
     signal queueRequested()
+    // A cover that opens a list: the library makes it travel to the front (else it just navigates).
+    signal coverOpened(Item piece, string kind, string itemId, string owner)
+    // ---- the stage (Library.qml): the page runs from edge to edge and says where its light goes.
+    readonly property bool stageAware: true
+    property real rightInset: 0
+    property real stripFrom: Theme.stage.left
+    property real stripTo: width
+    property real stripNow: stripTo
+    readonly property real contentWidth: Theme.stage.contentWidth(width, 0)
+    signal viewRequested(string view)               // the island opens on its lyrics or its queue
+    readonly property bool onStage: stageSet.count > 0
+    readonly property real scrolled: Math.max(0, viewport.contentY - viewport.originY)
+    readonly property real heroSide: stageSet.hero
+    readonly property rect lampRect: onStage
+        ? Qt.rect(stageSet.middle - heroSide * 1.45, stageSet.floorY - heroSide * 1.12, heroSide * 2.9, heroSide * 1.25)
+        : Qt.rect(width * 0.2, -height * 0.2, width * 0.6, height * 0.5)
+    readonly property real lampLevel: 1 - Theme.stage.readingDim * Math.min(1, scrolled / Math.max(1, stageSet.floorY))
+    readonly property real lampShift: -scrolled
+    readonly property real horizon: onStage ? stageSet.floorY : -1
+    readonly property real beams: onStage ? 1 - Math.min(1, scrolled / Math.max(1, stageSet.floorY)) : 0
+    readonly property real aside: stageSet.sway
+    readonly property bool stirring: onStage && scrolled < height && stageSet.stirring
+    readonly property alias arc: stageSet
+    readonly property alias stageGuest: stageSet.stageGuest
     Keys.onShortcutOverride: event => {
         const w = page.Window.window
         if (event.key === Qt.Key_Space && w && w.activeFocusItem && w.activeFocusItem.activeFocusOnTab)
@@ -28,21 +52,13 @@ Item {
     readonly property bool effectsAllowed: interactionAllowed && Theme.motion.scale > 0
     readonly property int shelfBleed: Theme.library.cardBleed + Theme.space.xs
 
-    property alias greeting: greetingHeader.title
-    property alias greetingPhrase: greetingHeader.subtitle
-    property alias greetingItem: greetingHeader
-    function updateGreeting(date, randomFn) {
-        greetingHeader.update(date, randomFn)
-    }
-
     property bool entrancePlayed: false
     function openOnce() {
-        updateGreeting()
         if (entrancePlayed) return
         entrancePlayed = true
-        greetingHeader.enter()
         let order = 0
-        const shelves = [quickEntrance, madeEntrance, mixEntrance, recentEntrance,
+        stageSet.enter()
+        const shelves = [madeEntrance, mixEntrance,
                          playlistEntrance, artistEntrance, topEntrance, recEntrance]
         for (let i = 0; i < shelves.length; ++i) {
             if (shelves[i].item && shelves[i].item.visible) {
@@ -51,15 +67,15 @@ Item {
             }
         }
     }
-    Component.onCompleted: if (visible) openOnce(); else updateGreeting()
+    Component.onCompleted: if (visible) openOnce()
     onVisibleChanged: if (visible) openOnce()
 
     // R3 / D1: only sections that are actually visible count as content, so a hidden shelf
     // (such as cached mixes while forYouAvailable is false) never hides the loading skeleton.
-    readonly property bool hasContent: quickRepeater.count > 0
+    readonly property bool hasContent: stageSet.count > 0
         || madeList.count > 0 || Backend.Player.djAvailable
         || (Backend.Library.forYouAvailable && mixList.count > 0)
-        || recentList.count > 0 || playlistList.count > 0 || artistList.count > 0
+        || playlistList.count > 0 || artistList.count > 0
         || topList.count > 0 || recList.count > 0
     readonly property bool firstLoad: !hasContent && (Backend.Library.madeForYouStatus === "loading"
                                                       || Backend.Library.sidebarStatus === "loading")
@@ -75,9 +91,9 @@ Item {
 
     // Section titles match ArtistPage / ProfilePage / SearchPage typography and Narrator headings.
     component SectionHeading: LibraryLabel {
-        font.pixelSize: Theme.type.heading
-        font.letterSpacing: Theme.type.tracking(Theme.type.heading)
-        font.weight: Theme.type.semibold
+        font.pixelSize: Theme.stage.shelf
+        font.letterSpacing: Theme.stage.shelf * -0.03
+        font.weight: Font.ExtraBold
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
@@ -229,8 +245,8 @@ Item {
         property ListView list: null
         property Flickable pageViewport: null
         property bool hovered: false
-        property real centerY: Theme.space.xs + Theme.library.cardWidth / 2
-        property real step: Theme.library.cardWidth
+        property real centerY: Theme.space.xs + Theme.stage.card / 2
+        property real step: Theme.stage.card
         parent: list
         width: list ? list.width : 0
         height: list ? list.height : 0
@@ -246,7 +262,7 @@ Item {
         ShelfArrow {
             objectName: "shelfBack"
             forward: false
-            x: Theme.space.sm
+            x: Theme.stage.left - width / 2
             y: arrows.centerY - height / 2
             shown: arrows.hovered && arrows.list !== null && !arrows.list.atXBeginning
             onClicked: arrows.advance(-1)
@@ -254,7 +270,7 @@ Item {
         ShelfArrow {
             objectName: "shelfForward"
             forward: true
-            x: arrows.width - width - Theme.space.sm
+            x: arrows.width - width - Theme.stage.right
             y: arrows.centerY - height / 2
             shown: arrows.hovered && arrows.list !== null && !arrows.list.atXEnd
             onClicked: arrows.advance(1)
@@ -267,55 +283,14 @@ Item {
         id: viewport
         SmoothWheel { id: viewportWheel; parent: viewport }
         objectName: "homeCardViewport"
-        x: -page.shelfBleed
-        width: page.width + 2 * page.shelfBleed
+        width: page.width
         height: page.height
         contentWidth: width
         flickableDirection: Flickable.VerticalFlick
         clip: true
-        contentHeight: content.height + Theme.space.xxl
+        contentHeight: content.y + content.height + Theme.stage.reserve + Theme.space.xxl
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: LibraryScrollBar {}
-
-        // P5a: time-of-day wash behind the greeting (dawn ink blue, morning warm, afternoon
-        // neutral, night deep teal), fading down into the page. It follows GreetingStore.slot,
-        // so it is decided on open and at a slot boundary only (Greeting's one-shot timer), and
-        // that change crossfades once (a fade: kept by Reducir movimiento, instant in Modo
-        // rendimiento). Static gradients: nothing runs at rest. Scrolls away with the greeting.
-        Item {
-            id: wash
-            objectName: "homeWash"
-            readonly property string slot: GreetingStore.slot
-            width: viewport.width
-            height: Theme.p5a.washHeight
-            Repeater {
-                model: ["dawn", "morning", "afternoon", "night"]
-                delegate: ShaderEffect {   // dissolves at the sides too: no edge against the panels
-                    required property string modelData
-                    readonly property color tone: Theme.p5a.wash[modelData]
-                    readonly property real alpha: Theme.p5a.washAlpha[modelData]
-                    objectName: "homeWash_" + modelData
-                    width: wash.width
-                    height: wash.height
-                    opacity: wash.slot === modelData ? 1 : 0
-                    visible: opacity > 0
-                    Behavior on opacity {
-                        enabled: Theme.p5a.washFade > 0 && page.visible
-                        OpacityAnimator { duration: Theme.p5a.washFade; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut }
-                    }
-                    property var source: null
-                    property real strength: alpha
-                    property real art: 0
-                    property real radius: 0
-                    property real hold: 0
-                    property real sides: 0.22
-                    property size size: Qt.size(width, height)
-                    property color colorA: tone
-                    property color colorB: tone
-                    fragmentShader: Qt.resolvedUrl("shaders/herowash.frag.qsb")
-                }
-            }
-        }
 
         function revealItem(item) {
             if (!item) return
@@ -348,16 +323,10 @@ Item {
 
         Column {
             id: content
-            x: page.shelfBleed
-            width: page.width - Theme.space.md
-            spacing: Theme.space.xxl
-
-            // H1: time-of-day display greeting + phrase, choreographed once per open.
-            Greeting {
-                id: greetingHeader
-                width: parent.width
-                effectsAllowed: page.interactionAllowed
-            }
+            x: Theme.stage.left
+            y: page.onStage ? 0 : Theme.stage.titleTop
+            width: page.contentWidth
+            spacing: Theme.space.xl
 
             // F1: loading skeleton in the shape of the first sections (the quick access grid with
             // its exact tiles, then a shelf heading and its cards at their real size and inset), so
@@ -370,17 +339,17 @@ Item {
                 spacing: Theme.space.xxl
                 Accessible.role: Accessible.StaticText
                 Accessible.name: qsTr("Cargando Inicio")
-                Grid {
-                    width: parent.width
-                    columns: quickGrid.columns
-                    columnSpacing: Theme.space.md
-                    rowSpacing: Theme.space.md
+                Row {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    spacing: Theme.stage.arcGap
                     Repeater {
-                        model: page.firstLoad ? Theme.library.skeletonTiles * 2 : 0
+                        model: page.firstLoad ? 5 : 0
                         delegate: Skeleton {
-                            width: quickGrid.tileWidth
-                            height: Theme.home.quickTile
-                            radius: Theme.radius.md
+                            required property int index
+                            anchors.bottom: parent ? parent.bottom : undefined
+                            width: page.heroSide * Math.pow(Theme.stage.arcRatio, Math.abs(index - 2))
+                            height: width
+                            radius: Theme.stage.sleeveRadius
                         }
                     }
                 }
@@ -396,7 +365,7 @@ Item {
                         spacing: Theme.space.md
                         Repeater {
                             model: page.firstLoad ? Theme.library.skeletonCards : 0
-                            delegate: SkeletonCard { width: Theme.library.cardWidth }
+                            delegate: SkeletonCard { width: Theme.stage.card }
                         }
                     }
                 }
@@ -438,164 +407,49 @@ Item {
                 }
             }
 
-            // "Acceso rápido": first 8 shortcuts, 4x2 (2 columns when narrow), with immediate
-            // hover/press scale (1.02 / 0.98), soft shadow and focus ring.
-            Grid {
-                id: quickGrid
-                objectName: "home_quickGrid"
-                width: parent.width
-                visible: quickRepeater.count > 0
-                columns: width >= Theme.home.quickWideWidth ? 4 : 2
-                columnSpacing: Theme.space.md
-                rowSpacing: Theme.space.md
-                readonly property real tileWidth: (width - (columns - 1) * columnSpacing) / columns
-                transform: Translate { id: quickShift }
-                ShelfEntrance { id: quickEntrance; item: quickGrid; shift: quickShift }
-
-                Repeater {
-                    id: quickRepeater
-                    model: Backend.Library.quickAccess
-                    delegate: LibraryButton {
-                        id: tile
-                        objectName: "homeQuickTile" + index
-                        required property int index
-                        required property string kind
-                        required property string objectId
-                        required property string name
-                        required property string imageUrl
-                        required property string uri
-                        visible: index < Theme.home.quickCount
-                        readonly property string label: kind === "liked" ? qsTr("Tus me gusta") : name
-                        width: quickGrid.tileWidth
-                        height: Theme.home.quickTile
-                        leftPadding: 0
-                        text: label
-                        Accessible.role: Accessible.Button
-                        Accessible.name: label
-                        onActiveFocusChanged: if (activeFocus) viewport.revealItem(tile)
-
-                        scale: !page.effectsAllowed || !enabled ? 1
-                            : down ? Theme.h1.shelfPressScale
-                            : hovered ? Theme.h1.shelfHoverScale : 1
-                        Behavior on scale {
-                            enabled: page.effectsAllowed
-                            ScaleAnimator {
-                                id: tileScale
-                                duration: Math.max(1, tile.down || tile.hovered ? Theme.motion.instant : Theme.motion.fast)
-                                easing.type: Easing.Bezier
-                                easing.bezierCurve: Theme.motion.easeOut
+            // The stage: from edge to edge and as tall as the window; the shelves begin under the fold.
+            StageSet {
+                id: stageSet
+                x: -content.x
+                width: page.width
+                height: page.height - content.spacing - Theme.px(4)
+                visible: count > 0
+                stripFrom: page.stripFrom
+                stripTo: page.stripTo
+                stripNow: page.stripNow
+                effectsAllowed: page.effectsAllowed
+                atTop: page.scrolled < Theme.px(8)
+                pageTop: page.scrolled
+                playlistsKnown: playlistList.count > 0
+                onFocused: viewport.contentY = viewport.originY
+                onOpened: (piece, kind, objectId) => page.coverOpened(piece, kind, objectId, "")
+                onNavigate: (kind, itemId) => page.navigate(kind, itemId, "")
+                onViewRequested: view => page.viewRequested(view)
+                onMenuRequested: (piece, entry, x, y) => { castMenu.active = true; castMenu.item.openFor(piece, entry, x, y) }
+                onShelvesRequested: shelfScroll.restart()
+                // A piece's menu, built the first time one is asked for.
+                Loader {
+                    id: castMenu
+                    active: false
+                    sourceComponent: LibraryMenu {
+                        id: pieceMenu
+                        objectName: "homeCastMenu"
+                        property var entry: null
+                        seedUri: entry ? entry.uri : ""
+                        function openFor(piece, of, x, y) { entry = of; popup(piece, x, y) }
+                        Action {
+                            text: qsTr("Añadir a la cola")
+                            enabled: pieceMenu.entry !== null && pieceMenu.entry.kind !== "artist"
+                            onTriggered: {
+                                const kind = pieceMenu.entry.kind
+                                if (kind === "track" || kind === "episode") Backend.Library.addToQueue(pieceMenu.entry.uri)
+                                else Backend.Actions.addContextToQueue(pieceMenu.entry.uri)
+                                page.queueRequested()
                             }
-                        }
-                        Connections {
-                            target: page
-                            function onEffectsAllowedChanged() { if (!page.effectsAllowed) tileScale.complete() }
-                            function onInteractionAllowedChanged() { if (!page.interactionAllowed) { tileHoverFade.complete(); tileShadowFade.complete() } }
-                        }
-
-                        background: Rectangle {
-                            radius: Theme.radius.md
-                            // G5a-4: with Glass the tile is frosted glass (sheen + lens rim), not a solid card.
-                            color: tile.visualFocus ? Theme.selection : Theme.g5.glass ? Theme.library.clearPaint : Theme.surface2
-                            border.width: tile.visualFocus ? Theme.stroke.focus : 0
-                            border.color: Theme.focusRing
-                            RectangularShadow {
-                                z: -1
-                                anchors.fill: parent
-                                radius: parent.radius
-                                offset.y: Theme.elevation.raised.offsetY
-                                blur: Theme.elevation.raised.blur
-                                spread: Theme.elevation.raised.spread
-                                visible: page.effectsAllowed
-                                color: Qt.rgba(0, 0, 0, Theme.elevation.raised.alpha)
-                                opacity: (tile.hovered || tile.visualFocus) && !tile.down ? 1 : 0
-                                Behavior on opacity {
-                                    enabled: page.interactionAllowed
-                                    OpacityAnimator { id: tileShadowFade; duration: Math.max(1, tile.hovered ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-                                }
-                            }
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: parent.radius
-                                color: Theme.surface3
-                                anchors.margins: tile.visualFocus ? Theme.stroke.focus : 0
-                                visible: !Theme.g5.glass
-                                opacity: tile.live ? 1 : 0
-                                Behavior on opacity {
-                                    enabled: page.interactionAllowed
-                                    OpacityAnimator { id: tileHoverFade; duration: Math.max(1, tile.live ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-                                }
-                            }
-                            GlassSheen {
-                                anchors.fill: parent
-                                radius: parent.radius
-                                rest: "frost"
-                                hot: tile.hovered
-                                down: tile.down
-                            }
-                            GlassLens {   // docs (Card): the rim bends, no swell
-                                objectName: "homeQuickLens"
-                                anchors.fill: parent
-                                radius: parent.radius
-                                rest: true
-                                swell: false
-                                hot: tile.hovered
-                                down: tile.down
-                            }
-                        }
-                        contentItem: Row {
-                            spacing: Theme.space.md
-                            LibraryArtwork {
-                                visible: tile.kind !== "liked"
-                                width: Theme.home.quickTile
-                                height: width
-                                source: visible ? tile.imageUrl : ""
-                                fallback: tile.kind === "artist" ? Qt.resolvedUrl("../../icons/person.svg")
-                                          : Qt.resolvedUrl("../../icons/library_music.svg")
-                            }
-                            Rectangle {
-                                visible: tile.kind === "liked"
-                                width: Theme.home.quickTile
-                                height: width
-                                radius: Theme.radius.md
-                                gradient: Gradient {
-                                    orientation: Gradient.Vertical
-                                    GradientStop { position: 0; color: Theme.home.likedFrom }
-                                    GradientStop { position: 1; color: Theme.home.likedTo }
-                                }
-                                IconImage {
-                                    anchors.centerIn: parent
-                                    source: Qt.resolvedUrl("../../icons/favorite_fill.svg")
-                                    sourceSize: Qt.size(Theme.icon.lg, Theme.icon.lg)
-                                    color: Theme.home.likedInk
-                                }
-                            }
-                            LibraryLabel {
-                                anchors.verticalCenter: parent.verticalCenter
-                                width: Math.max(0, tile.width - Theme.home.quickTile - Theme.space.md - tile.rightPadding)
-                                text: tile.label
-                                font.weight: Theme.type.bold
-                                wrapMode: Text.Wrap
-                                maximumLineCount: 2
-                            }
-                        }
-                        onClicked: {
-                            if (kind === "liked") page.navigate("liked", "", "")
-                            else page.navigate(kind, objectId, "")
-                        }
-                        // G3 (C): play / pause the shortcut's context. G5a-4: centred on the thumbnail
-                        // (it used to sit at the tile's end, over the title).
-                        HoverPlayButton {
-                            objectName: "homeQuickPlay"
-                            overlayLensEnabled: false
-                            x: tile.leftPadding + (Theme.home.quickTile - width) / 2
-                            anchors.verticalCenter: parent.verticalCenter
-                            implicitWidth: Theme.g3.playTile
-                            uri: tile.uri
-                            name: tile.label
-                            shown: tile.hovered || tile.visualFocus
                         }
                     }
                 }
+                NumberAnimation { id: shelfScroll; target: viewport; property: "contentY"; to: viewport.originY + stageSet.height - Theme.stage.strip; duration: Math.max(1, Theme.stage.travel); easing.type: Easing.InOutCubic }
             }
 
             // "Hecho para ti": led by DjCard (untouched inside) when DJ is available.
@@ -611,11 +465,11 @@ Item {
                 ListView {
                     id: madeList
                     objectName: "home_madeList"
-                    x: -page.shelfBleed
-                    width: parent.width + 2 * page.shelfBleed
-                    height: Theme.library.cardWidth + Theme.size.trackRow + Theme.space.md
-                    leftMargin: Theme.space.xs
-                    rightMargin: Theme.space.xs
+                    x: -content.x
+                    width: page.width
+                    height: Theme.stage.card + Theme.size.trackRow + Theme.space.md
+                    leftMargin: content.x - Theme.space.sm
+                    rightMargin: Theme.stage.right
                     orientation: ListView.Horizontal
                     spacing: Theme.space.md
                     reuseItems: true
@@ -623,13 +477,13 @@ Item {
                     boundsBehavior: Flickable.StopAtBounds
                     model: Backend.Library.madeForYou
                     header: Item {
-                        width: Backend.Player.djAvailable ? Theme.library.cardWidth + madeList.spacing : 0
+                        width: Backend.Player.djAvailable ? Theme.stage.card + madeList.spacing : 0
                         height: madeList.height
                         DjCard {
                             id: djCard
                             visible: Backend.Player.djAvailable
-                            y: Theme.space.xs
-                            width: Theme.library.cardWidth
+                            y: 0                // its art stands on the same line as the cards beside it
+                            width: Theme.stage.card
                             onActiveFocusChanged: {
                                 if (activeFocus) {
                                     madeList.positionViewAtBeginning()
@@ -658,7 +512,7 @@ Item {
                         required property string description
                         required property string imageUrl
                         y: Theme.space.xs
-                        width: Theme.library.cardWidth
+                        width: Theme.stage.card
                         artSource: imageUrl
                         title: name
                         subtitle: description.replace(/<[^>]*>/g, "")
@@ -677,7 +531,7 @@ Item {
                             }
                             viewport.tabCard(madeList, event, index)
                         }
-                        onClicked: page.navigate("playlist", playlistId, "Spotify")
+                        onClicked: page.coverOpened(madeCard.art, "playlist", playlistId, "Spotify")
                     }
                 }
                 ShelfArrows { pageViewport: viewport; list: madeList; hovered: madeHover.hovered }
@@ -695,11 +549,11 @@ Item {
                 ListView {
                     id: mixList
                     objectName: "home_mixList"
-                    x: -page.shelfBleed
-                    width: parent.width + 2 * page.shelfBleed
-                    height: Theme.library.cardWidth + Theme.size.trackRow + Theme.space.md
-                    leftMargin: Theme.space.xs
-                    rightMargin: Theme.space.xs
+                    x: -content.x
+                    width: page.width
+                    height: Theme.stage.card + Theme.size.trackRow + Theme.space.md
+                    leftMargin: content.x - Theme.space.sm
+                    rightMargin: Theme.stage.right
                     orientation: ListView.Horizontal
                     spacing: Theme.space.md
                     reuseItems: true
@@ -714,7 +568,7 @@ Item {
                         required property string imageUrl
                         required property var model
                         y: Theme.space.xs
-                        width: Theme.library.cardWidth
+                        width: Theme.stage.card
                         title: name === "" ? qsTr("Radio para ti") : name
                         subtitle: model.subtitle === "" ? qsTr("Inspirada en lo que escuchas") : qsTr("Radio · %1").arg(model.subtitle)
                         artSource: imageUrl
@@ -729,145 +583,6 @@ Item {
             }
 
             Column {
-                id: recentSection
-                width: parent.width
-                spacing: Theme.space.md
-                visible: recentList.count > 0
-                transform: Translate { id: recentShift }
-                ShelfEntrance { id: recentEntrance; item: recentSection; shift: recentShift }
-                HoverHandler { id: recentHover }
-                SectionHeading { text: qsTr("Escuchado recientemente") }
-                ListView {
-                    id: recentList
-                    objectName: "home_recentList"
-                    x: -Theme.space.sm
-                    width: parent.width + 2 * Theme.space.sm
-                    height: Theme.size.playerBar + 2 * Theme.space.sm
-                    leftMargin: Theme.space.sm
-                    rightMargin: Theme.space.sm
-                    orientation: ListView.Horizontal
-                    spacing: Theme.space.md
-                    reuseItems: true
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-                    model: Backend.Library.recent
-                    delegate: LibraryButton {
-                        id: recentCard
-                        objectName: "homeRecent" + index
-                        required property int index
-                        required property string title
-                        required property string artist
-                        required property string uri
-                        required property string imageUrl
-                        readonly property string uriKind: uri.split(":")[1] || ""
-                        y: Theme.space.sm
-                        width: Theme.size.coverMax
-                        height: Theme.size.playerBar
-                        text: title
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("%1, %2").arg(title).arg(artist)
-                        Accessible.description: uriKind === "track" || uriKind === "episode" ? qsTr("Reproducir") : qsTr("Abrir")
-                        onActiveFocusChanged: { if (activeFocus) { recentList.currentIndex = index; viewport.revealCard(recentList, index) } }
-
-                        scale: !page.effectsAllowed || !enabled ? 1
-                            : down ? Theme.h1.shelfPressScale
-                            : hovered ? Theme.h1.shelfHoverScale : 1
-                        Behavior on scale {
-                            enabled: page.effectsAllowed
-                            ScaleAnimator {
-                                id: recentScale
-                                duration: Math.max(1, recentCard.down || recentCard.hovered ? Theme.motion.instant : Theme.motion.fast)
-                                easing.type: Easing.Bezier
-                                easing.bezierCurve: Theme.motion.easeOut
-                            }
-                        }
-                        Connections {
-                            target: page
-                            function onEffectsAllowedChanged() { if (!page.effectsAllowed) recentScale.complete() }
-                            function onInteractionAllowedChanged() { if (!page.interactionAllowed) { recentHoverFade.complete(); recentShadowFade.complete() } }
-                        }
-
-                        background: Rectangle {
-                            radius: Theme.radius.lg
-                            color: recentCard.visualFocus ? Theme.selection : Theme.surface2
-                            border.width: recentCard.visualFocus ? Theme.stroke.focus : 0
-                            border.color: Theme.focusRing
-                            RectangularShadow {
-                                z: -1
-                                anchors.fill: parent
-                                radius: parent.radius
-                                offset.y: Theme.elevation.raised.offsetY
-                                blur: Theme.elevation.raised.blur
-                                spread: Theme.elevation.raised.spread
-                                visible: page.effectsAllowed
-                                color: Qt.rgba(0, 0, 0, Theme.elevation.raised.alpha)
-                                opacity: (recentCard.hovered || recentCard.visualFocus) && !recentCard.down ? 1 : 0
-                                Behavior on opacity {
-                                    enabled: page.interactionAllowed
-                                    OpacityAnimator { id: recentShadowFade; duration: Math.max(1, recentCard.hovered ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-                                }
-                            }
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: parent.radius
-                                color: Theme.surface3
-                                anchors.margins: recentCard.visualFocus ? Theme.stroke.focus : 0
-                                opacity: recentCard.live ? 1 : 0
-                                Behavior on opacity {
-                                    enabled: page.interactionAllowed
-                                    OpacityAnimator { id: recentHoverFade; duration: Math.max(1, recentCard.live ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-                                }
-                            }
-                        }
-                        contentItem: Row {
-                            spacing: Theme.space.md
-                            LibraryArtwork { width: Theme.size.trackRow; height: width; source: recentCard.imageUrl; anchors.verticalCenter: parent.verticalCenter }
-                            Column {
-                                width: Math.max(0, recentCard.width - Theme.size.trackRow - Theme.space.md - 2 * Theme.space.lg)
-                                anchors.verticalCenter: parent.verticalCenter
-                                spacing: Theme.space.xs
-                                LibraryLabel { width: parent.width; text: recentCard.title; font.weight: Theme.type.semibold }
-                                LibraryLabel { width: parent.width; text: recentCard.artist; color: Theme.textSecondary; font.pixelSize: Theme.type.caption }
-                            }
-                        }
-                        onClicked: Backend.Library.openLink(uri)
-                        function queue() {
-                            if (uriKind === "album" || uriKind === "playlist") Backend.Actions.addContextToQueue(uri)
-                            else Backend.Library.addToQueue(uri)
-                            page.queueRequested()
-                        }
-                        function openMenu(x, y) {
-                            recentMenu.active = true
-                            recentMenu.item.popup(recentCard, x, y)
-                        }
-                        TapHandler {
-                            acceptedButtons: Qt.RightButton
-                            onTapped: point => recentCard.openMenu(point.position.x, point.position.y)
-                        }
-                        Keys.onMenuPressed: openMenu(width / 2, height / 2)
-                        Keys.onPressed: event => {
-                            if (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)) {
-                                openMenu(width / 2, height / 2)
-                                event.accepted = true
-                                return
-                            }
-                            viewport.tabCard(recentList, event, index)
-                        }
-                        Loader {
-                            id: recentMenu
-                            active: false
-                            sourceComponent: LibraryMenu {
-                                objectName: "homeRecentMenu"
-                                seedUri: recentCard.uri
-                                Action { text: qsTr("Añadir a la cola"); onTriggered: recentCard.queue() }
-                            }
-                        }
-                    }
-                }
-                ShelfArrows { pageViewport: viewport; list: recentList; hovered: recentHover.hovered; centerY: recentList.height / 2; step: Theme.size.coverMax }
-            }
-
-            Column {
                 id: playlistSection
                 width: parent.width
                 spacing: Theme.space.md
@@ -879,11 +594,11 @@ Item {
                 ListView {
                     id: playlistList
                     objectName: "home_playlistList"
-                    x: -page.shelfBleed
-                    width: parent.width + 2 * page.shelfBleed
-                    height: Theme.library.cardWidth + Theme.size.trackRow + Theme.space.md
-                    leftMargin: Theme.space.xs
-                    rightMargin: Theme.space.xs
+                    x: -content.x
+                    width: page.width
+                    height: Theme.stage.card + Theme.size.trackRow + Theme.space.md
+                    leftMargin: content.x - Theme.space.sm
+                    rightMargin: Theme.stage.right
                     orientation: ListView.Horizontal
                     spacing: Theme.space.md
                     reuseItems: true
@@ -899,7 +614,7 @@ Item {
                         required property string imageUrl
                         objectName: index === 0 ? "homeFirstPlaylistCard" : ""
                         y: Theme.space.xs
-                        width: Theme.library.cardWidth
+                        width: Theme.stage.card
                         artSource: imageUrl
                         title: name
                         subtitle: owner
@@ -907,7 +622,7 @@ Item {
                         owned: owner !== "" && owner === Backend.Account.displayName
                         onActiveFocusChanged: { if (activeFocus) { playlistList.currentIndex = index; viewport.revealCard(playlistList, index) } }
                         Keys.onPressed: event => viewport.tabCard(playlistList, event, index)
-                        onClicked: page.navigate("playlist", playlistId, owner)
+                        onClicked: page.coverOpened(playlistCard.art, "playlist", playlistId, owner)
                     }
                 }
                 ShelfArrows { pageViewport: viewport; list: playlistList; hovered: playlistHover.hovered }
@@ -925,11 +640,11 @@ Item {
                 ListView {
                     id: artistList
                     objectName: "home_artistList"
-                    x: -page.shelfBleed
-                    width: parent.width + 2 * page.shelfBleed
-                    height: Theme.library.cardWidth + Theme.size.trackRow + Theme.space.md
-                    leftMargin: Theme.space.xs
-                    rightMargin: Theme.space.xs
+                    x: -content.x
+                    width: page.width
+                    height: Theme.stage.card + Theme.size.trackRow + Theme.space.md
+                    leftMargin: content.x - Theme.space.sm
+                    rightMargin: Theme.stage.right
                     orientation: ListView.Horizontal
                     spacing: Theme.space.md
                     reuseItems: true
@@ -943,7 +658,7 @@ Item {
                         required property string name
                         required property string imageUrl
                         y: Theme.space.xs
-                        width: Theme.library.cardWidth
+                        width: Theme.stage.card
                         artSource: imageUrl
                         title: name
                         subtitle: qsTr("Artista")

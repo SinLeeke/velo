@@ -179,31 +179,6 @@ TestCase {
             }
         }
     }
-    function test_wash_follows_the_slot_and_never_loops() {
-        const home = createTemporaryObject(homeComponent, test)
-        home.updateGreeting(new Date(2026, 11, 2, 8, 0), () => 0.2)
-        const wash = findChild(home, "homeWash")
-        compare(wash.slot, "morning")
-        tryCompare(findChild(home, "homeWash_morning"), "opacity", 1)
-        home.updateGreeting(new Date(2026, 11, 2, 22, 0), () => 0.2)
-        compare(wash.slot, "night")
-        tryCompare(findChild(home, "homeWash_night"), "opacity", 1, 2000)
-        tryCompare(findChild(home, "homeWash_morning"), "visible", false, 2000)
-    }
-    function test_capture_home_two_slots() {
-        Backend.Account.signedIn = true
-        const shot = createTemporaryObject(homeShot, test)
-        shot.page.updateGreeting(new Date(2026, 11, 2, 8, 0), () => 0.2)
-        wait(1600)
-        shoot(shot, "P5a-inicio-manana-oscuro.png")
-        shot.page.updateGreeting(new Date(2026, 11, 2, 2, 0), () => 0.2)
-        wait(1400)
-        shoot(shot, "P5a-inicio-madrugada-oscuro.png")
-        Theme.mode = "light"
-        shot.page.updateGreeting(new Date(2026, 11, 2, 22, 0), () => 0.2)
-        wait(1400)
-        shoot(shot, "P5a-inicio-noche-claro.png")
-    }
     function test_shelf_peek_lifts_cover_and_grows_play() {
         Backend.Account.signedIn = true
         const home = createTemporaryObject(homeComponent, test)

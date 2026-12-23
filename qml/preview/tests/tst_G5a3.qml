@@ -132,7 +132,7 @@ TestCase {
     function test_transport_groups() {
         const t = createTemporaryObject(transportComponent, test)
         const left = find(t, "npGlassLeft"), right = find(t, "npGlassRight")
-        compare(left.visible, false)
+        verify(left.visible && right.visible)     // satin capsules without Glass
         setGlass(true)
         verify(left.visible && right.visible)
         const shuffle = find(t, "npShuffleButton"), prev = find(t, "npPrevButton")

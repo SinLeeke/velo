@@ -62,23 +62,22 @@ T.AbstractButton {
         else release.start()
     }
     SpringAnimation { id: release; target: control; property: "pressFactor"; to: 1; spring: Theme.button.spring; damping: Theme.button.damping; epsilon: Theme.button.epsilon }
-    background: Rectangle {
-        radius: height / 2
-        color: control.dimmed ? Theme.surface3 : Theme.accentFill
-        Rectangle {
+    background: Item {
+        ButtonBody {
             anchors.fill: parent
-            radius: height / 2
-            color: Theme.accentHover
-            opacity: control.live ? 1 : 0
-            Behavior on opacity {
-                OpacityAnimator { duration: Math.max(1, control.live ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-            }
+            kind: control.dimmed ? "secondary" : "primary"
+            hot: control.live
+            down: control.enabled && control.down
+            dimmed: control.dimmed
+            lens: lens
         }
         GlassLens {
             id: lens
+            z: -1                      // the bent light lies under the piece
             anchors.fill: parent
-            radius: parent.radius
+            radius: height / 2
             rest: true
+            rimLight: 0
             hot: control.hovered && control.enabled
             down: control.down
             pressAt: Qt.point(control.pressX, control.pressY)

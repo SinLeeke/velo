@@ -392,7 +392,9 @@ Window {
         // Anchored above the library player bar, next to its devices button (bottom right).
         DevicePicker {
             id: devicePicker
-            x: root.width - width - Theme.space.lg
+            // Over the island, on its axis.
+            readonly property real axis: viewLoader.item && "stageAxis" in viewLoader.item ? viewLoader.item.stageAxis : root.width - Theme.space.lg - width / 2
+            x: Math.min(root.width - width - Theme.space.lg, axis - width / 2)
             y: root.height - height - root.libraryBottomReserve - Theme.space.sm
         }
 

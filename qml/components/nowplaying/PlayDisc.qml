@@ -1,5 +1,4 @@
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Templates as T
 import "../../theme"
 import "../glass"
@@ -84,28 +83,32 @@ T.AbstractButton {
         Item {
             id: face
             anchors.fill: parent
-            RectangularShadow {
-                z: -1
-                anchors.fill: disc
-                radius: disc.radius
-                offset.y: Theme.elevation.raised.offsetY
-                blur: Theme.elevation.raised.blur
-                spread: Theme.elevation.raised.spread
-                color: Qt.rgba(0, 0, 0, control.enabled ? Theme.elevation.raised.alpha : 0)
-            }
-            Rectangle {
+            // The same piece as every primary button (relief, light under the pointer, sinks), in
+            // the room's own standout colour.
+            ButtonBody {
                 id: disc
                 anchors.fill: parent
                 scale: 1 + control.kick * Theme.v6.playKick
-                radius: width / 2
-                color: control.enabled ? Theme.trio.pop : Theme.cover.inkFaint
+                kind: "primary"
+                lens: playLens
+                hot: mouseHover.hovered && control.enabled
+                down: control.pressed
+                dimmed: !control.enabled
+                fillA: control.enabled ? Qt.tint(Theme.trio.pop, Qt.rgba(1, 1, 1, 0.12)) : Theme.cover.inkFaint
+                fillB: control.enabled ? Theme.trio.pop : Theme.cover.inkFaint
+                lightA: Theme.trio.pop
+                lightB: Theme.trio.pop
+                shade: Qt.rgba(0, 0, 0, control.enabled ? Theme.elevation.raised.alpha : 0)
+                rim: Theme.trio.pop
                 // G5a-3: Liquid Glass rim (bent backdrop, lit edge), swells under the pointer.
                 GlassLens {
                     id: playLens
                     objectName: "npPlayLens"
+                    z: -1
                     anchors.fill: parent
                     radius: width / 2
                     rest: true
+                    rimLight: 0
                     hot: mouseHover.hovered && control.enabled
                     down: control.pressed
                     pressAt: Qt.point(control.pressX, control.pressY)

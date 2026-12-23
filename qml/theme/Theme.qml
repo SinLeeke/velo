@@ -69,54 +69,140 @@ QtObject {
     }
 
     // --------------------------------------------------- neutral world (library, settings)
-    // F1: color presets (palettes.js, shared with scripts/check_contrast.py). Settings writes
-    // `palette` (Backend.Settings.colorTheme); unknown names fall back to "velo", the original
-    // green. Every preset tints its neutrals with the accent's hue so the accent belongs to the
-    // ground, and keeps the contrast rules the script checks: text, textSecondary, textTertiary
-    // and accent >= 4.5:1 on bg and surface1-3, accentInk on accent >= 4.5:1, controlBorder and
-    // focusRing >= 3:1. Token names never change: every screen reads these.
+    // One song, one light. Every colour of the app comes out of a trio (two colours that melt into
+    // each other, one that stands out) through theme/trio.js world():
+    //  - with music and «Teñir la interfaz» on, the playing cover's trio (`lit`);
+    //  - otherwise the trio of the chosen preset (palettes.js; Settings writes `palette`, unknown
+    //    names fall back to "velo").
+    // Same function, same guarantees: text, textSecondary, textTertiary, accent, blendText >= 4.5:1
+    // on bg, surface1-3 and on the light behind the page; the inks of the fills >= 4.5:1 on them;
+    // controlBorder and focusRing >= 3:1 (scripts/check_contrast.py, tst_ColorWorld).
+    // Roles: `accent` (the pop) belongs to what sounds, what is on and what you press first.
+    // blendA -> blendB paint chosen rows, tiles and gradients. Covers bring any other colour.
     property string palette: "velo"
     readonly property var palettes: Palettes.names
     readonly property var paletteLabels: ({ velo: qsTr("Velo"), cobalto: qsTr("Cobalto"), atardecer: qsTr("Atardecer"),
                                             grafito: qsTr("Grafito"), lavanda: qsTr("Lavanda"), ambar: qsTr("Ámbar") })
     function paletteColors(name, isDark) { return Palettes.resolve(name, isDark) }
-    readonly property var _p: Palettes.resolve(palette, dark)
-    readonly property color bg:        _p.bg
-    readonly property color surface1:  _p.surface1   // sidebar, panels
-    readonly property color surface2:  _p.surface2   // cards, rows on hover
-    readonly property color surface3:  _p.surface3   // pressed, segmented track
+    property var _swatches: null            // the playing cover's { base, glow, colors }, set in one go
+    // The cover of the open playlist or album ({ base, glow, colors }): while its page is on stage it
+    // lights the room instead of the song, so there are still three colours, all from one picture.
+    property var room: null
+    readonly property var _lamp: !tintUi ? null : room ? room : Backend.Player.hasSession ? _swatches : null
+    readonly property bool lit: _lamp !== null
+    readonly property var _p: lit ? Trio.world(Trio.pick(_lamp, Palettes.pop(palette)), dark)
+                                  : Palettes.resolve(palette, dark)
+    // A new song crossfades the whole app into its colours (motion.songFade). Light/dark and preset
+    // changes are immediate: the window's own transition covers those.
+    property bool _wasDark: dark
+    property string _wasPalette: palette
+    function _changesSong() {
+        const same = _wasDark === dark && _wasPalette === palette
+        _wasDark = dark
+        _wasPalette = palette
+        return same && motion.songFade > 0
+    }
+    on_PChanged: _paint.take(_p, _changesSong())
+    Component.onCompleted: { _paint.take(_p, false); trio.take(_trioNow, false) }
+    readonly property QtObject _paint: QtObject {
+        id: paint
+        property bool crossing: false
+        function take(world, animate) {
+            crossing = animate
+            for (const key in world)
+                paint[key] = world[key]
+            crossing = false
+        }
+        property color bg
+        property color surface1
+        property color surface2
+        property color surface3
+        property color controlBorder
+        property color text
+        property color textSecondary
+        property color textTertiary
+        property color textDisabled
+        property color accent
+        property color accentHover
+        property color accentInk
+        property color accentFill
+        property color accentFillHover
+        property color accentFillInk
+        property color blendA
+        property color blendB
+        property color blendInk
+        property color blendText
+        property color danger
+        property color satin
+        property color satinHover
+        property color glassTint
+        property color glassSolid
+        property color lightA
+        property color lightB
+        property color lightPop
+        Behavior on bg { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on surface1 { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on surface2 { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on surface3 { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on controlBorder { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on accent { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on accentHover { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on accentFill { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on accentFillHover { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on blendA { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on blendB { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on blendText { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on satin { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on satinHover { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on glassTint { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on glassSolid { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on lightA { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on lightB { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on lightPop { enabled: paint.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+    }
+    readonly property color bg:        _paint.bg
+    readonly property color surface1:  _paint.surface1   // sidebar, panels
+    readonly property color surface2:  _paint.surface2   // cards, rows on hover
+    readonly property color surface3:  _paint.surface3   // pressed, segmented track
     readonly property color hairline:  dark ? Qt.rgba(1, 1, 1, 0.07) : Qt.rgba(0, 0, 0, 0.08)   // dividers only (decorative)
     // Edges that identify a control: >= 3:1 (WCAG 1.4.11) on bg and surface1/2/3, both modes.
-    readonly property color controlBorder: highContrast ? textSecondary : _p.controlBorder
+    readonly property color controlBorder: highContrast ? textSecondary : _paint.controlBorder
     readonly property color scrim:     Qt.rgba(0, 0, 0, dark ? 0.55 : 0.32)
 
-    readonly property color text:          _p.text            // velo: 17.3:1 / 17.2:1 on bg
-    readonly property color textSecondary: _p.textSecondary   // velo: 8.6:1 / 7.3:1
-    readonly property color textTertiary:  _p.textTertiary    // velo: 6.2:1 / 5.6:1 (>= 4.6 on every surface, surface3 included)
-    readonly property color textDisabled:  _p.textDisabled    // decorative only
+    readonly property color text:          _paint.text
+    readonly property color textSecondary: _paint.textSecondary
+    readonly property color textTertiary:  _paint.textTertiary
+    readonly property color textDisabled:  _paint.textDisabled    // decorative only
 
-    // Accent (velo: a cooler, bluer green than Spotify's #1ED760, so we never wear their dress).
-    // Usable as text too: >= 4.5:1 on every surface in both modes, and on accentSoft.
-    readonly property color accent:        _p.accent          // fills, toggles, sliders, selected text
-    readonly property color accentHover:   _p.accentHover
-    readonly property color accentInk:     _p.accentInk       // text/icons on accent (>= 4.5:1)
+    // The colour that stands out, readable as small text on every surface and on accentSoft.
+    readonly property color accent:        _paint.accent
+    readonly property color accentHover:   _paint.accentHover
+    readonly property color accentInk:     _paint.accentInk       // text/icons on accent (>= 4.5:1)
     readonly property color accentSoft:    Qt.rgba(accent.r, accent.g, accent.b, dark ? 0.14 : 0.10)
-    // Three roles per preset (palettes.js; scripts/check_contrast.py enforces them): two colours
-    // that melt into each other (blendA, blendB) and one that stands out (accent).
-    //  - accentFill: the accent as a surface (play disc, progress, toggles, primary button). In
-    //    light mode it is the vivid tone; `accent` stays the darker one that reads as small text.
-    //  - accent belongs to what sounds or what you press. Selection, placeholders and decoration
-    //    use the blends: selection (wash), blendText (its ink), blendA -> blendB (tiles, lava).
-    readonly property color accentFill:      _p.accentFill      // >= 3:1 on every surface
-    readonly property color accentFillHover: _p.accentFillHover
-    readonly property color accentFillInk:   _p.accentFillInk   // >= 4.5:1 on accentFill
-    readonly property color blendA:          _p.blendA
-    readonly property color blendB:          _p.blendB
-    readonly property color blendInk:        _p.blendInk        // >= 4.5:1 on blendA, blendB and between
-    readonly property color blendText:       _p.blendText       // >= 4.5:1 on every surface and on selection
-    readonly property color selection:       Qt.rgba(blendA.r, blendA.g, blendA.b, dark ? 0.22 : 0.12)
-    readonly property color danger:        _p.danger
+    // The same colour as a surface (play disc, progress, toggles, primary button): in light mode
+    // the vivid tone, while `accent` stays the darker one that reads as small text.
+    readonly property color accentFill:      _paint.accentFill      // >= 3:1 on every surface
+    readonly property color accentFillHover: _paint.accentFillHover
+    readonly property color accentFillInk:   _paint.accentFillInk   // >= 4.5:1 on accentFill
+    readonly property color blendA:          _paint.blendA
+    readonly property color blendB:          _paint.blendB
+    readonly property color blendInk:        _paint.blendInk        // >= 4.5:1 on blendA, blendB and between
+    readonly property color blendText:       _paint.blendText       // >= 4.5:1 on every surface and on selection
+    readonly property color selection:       Qt.rgba(blendA.r, blendA.g, blendA.b, dark ? 0.20 : 0.12)
+    readonly property color danger:        _paint.danger
     readonly property color focusRing:     highContrast ? text : accent
+
+    // The light behind the app (glass/LavaLamp) and the light inside the controls (glass/GlassLens):
+    // hue and saturation only, the shaders scale them. page / open: how far it may go under page text
+    // and where only glass lies over it (luminance: a ceiling in dark mode, a floor in light).
+    readonly property QtObject light: QtObject {
+        readonly property color a: theme._paint.lightA
+        readonly property color b: theme._paint.lightB
+        readonly property color pop: theme._paint.lightPop
+        readonly property real gold: Trio.goldness(a, b)
+        readonly property real page: theme.dark ? Trio.LIGHT_PAGE.dark : Trio.LIGHT_PAGE.light
+        readonly property real open: theme.dark ? Trio.LIGHT_OPEN.dark : Trio.LIGHT_OPEN.light
+    }
 
     // ---------------------------------------------------- cover world (Now Playing)
     // Defaults approximate referencias/ref_01 (teal) until the first track arrives.
@@ -155,13 +241,36 @@ QtObject {
         readonly property color toolActiveInk: theme.tintUi ? inkDeep : theme.dark ? theme.bg : theme.text
     }
 
-    // Three colours for the Now Playing world, from the playing cover: `a` and `b` blend (halo,
-    // aura, spectrum), `pop` stands out (play disc, progress, beats) with `ink` on it. The cover's
-    // own colours first, then the app's accent (theme/trio.js). Without «Teñir la interfaz» they
-    // are the preset's three, made readable on the cover's veil.
-    readonly property var trio: tintUi
-        ? Trio.of({ base: cover.base, glow: cover.glow, colors: cover.colors, veil: cover.veil }, accentFill, dark)
-        : Trio.of({ base: blendA, glow: blendB, colors: [], veil: cover.veil }, accentFill, dark)
+    // The same trio on the Now Playing room: `a` and `b` blend (halo, aura, spectrum), `pop` stands
+    // out (play disc, progress, beats) with `ink` on it, made readable on the cover's veil. Without
+    // «Teñir la interfaz» they are the preset's three. It crosses over with the rest of the app.
+    readonly property var _trioNow: tintUi
+        ? Trio.of({ base: cover.base, glow: cover.glow, colors: cover.colors, veil: cover.veil }, Palettes.pop(palette), dark)
+        : Trio.of({ base: _p.lightA, glow: _p.lightB, colors: [], veil: cover.veil }, Palettes.pop(palette), dark)
+    // Where `trio` is heading, whole and at once: for who spreads the new colours by itself (FluidScene).
+    readonly property var trioNext: _trioNow
+    property bool _trioWasDark: dark
+    on_TrioNowChanged: {
+        const same = _trioWasDark === dark
+        _trioWasDark = dark
+        trio.take(_trioNow, same && !flipping && motion.songFade > 0)
+    }
+    readonly property QtObject trio: QtObject {
+        id: npTrio
+        property bool crossing: false
+        property color a
+        property color b
+        property color pop
+        property color ink
+        function take(next, animate) {
+            crossing = animate
+            a = next.a; b = next.b; pop = next.pop; ink = next.ink
+            crossing = false
+        }
+        Behavior on a { enabled: npTrio.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on b { enabled: npTrio.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+        Behavior on pop { enabled: npTrio.crossing; ColorAnimation { duration: theme.motion.songFade; easing.type: Easing.InOutSine } }
+    }
 
     // Called from Main.qml when the backend publishes a new palette (strings "#RRGGBB").
     function setCoverPalette(p) {
@@ -184,6 +293,7 @@ QtObject {
             for (let i = 0; i < p.colors.length; ++i)
                 list.push(String(p.colors[i]))
         cover.colors = list
+        _swatches = { base: Qt.color(p.base), glow: Qt.color(p.glow), colors: list }
         const scrim = dark ? p.scrimDarkOpacity : p.scrimLightOpacity
         cover.scrimOpacity = isFinite(scrim) ? Math.max(0, Math.min(1, scrim)) : 0
     }
@@ -297,7 +407,7 @@ QtObject {
         readonly property int playDisc: theme.px(52)
         readonly property int coverMin: theme.px(200)
         readonly property int coverMax: theme.px(300)
-        readonly property int sidebar: theme.px(232)
+        readonly property int sidebar: theme.px(240)
         readonly property int sidebarCollapsed: theme.px(72)
         // G4: the library sidebar can be resized by dragging its right edge (default `sidebar`).
         // Below `sidebarCompactBelow` its list switches to the compact rows on its own.
@@ -340,6 +450,7 @@ QtObject {
         readonly property int themeFade: theme.performanceMode || !theme.interactionAllowed ? 0 : 280
         readonly property int viewFade: theme.performanceMode || !theme.interactionAllowed ? 0 : 220
         readonly property int coverFade: theme.performanceMode || !theme.interactionAllowed ? 0 : 700
+        readonly property int songFade: theme.performanceMode || !theme.interactionAllowed ? 0 : 900   // the app's colours cross to the next song's
         // U1: interface zoom (Ctrl+Más/Menos/0, Ajustes): the window at the old size crossfades
         // into the new layout. A fade, so Reducir movimiento keeps it; Modo rendimiento drops it.
         readonly property int zoomFade: theme.performanceMode || !theme.interactionAllowed ? 0 : 160
@@ -503,13 +614,77 @@ QtObject {
     readonly property QtObject pill: QtObject {
         readonly property int height: Math.max(theme.px(40), theme.size.minimumHitTarget)
         readonly property int compact: Math.max(theme.px(28), theme.size.minimumHitTarget)   // inside a list header
-        readonly property color fill: wash(theme.dark ? 0.30 : 0.12)
-        readonly property color fillHover: wash(theme.dark ? 0.48 : 0.24)
-        readonly property color border: theme.dark ? Qt.rgba(theme.blendText.r, theme.blendText.g, theme.blendText.b, 0.60) : Qt.rgba(theme.blendA.r, theme.blendA.g, theme.blendA.b, 0.80)
+        readonly property color fill: theme._paint.satin
+        readonly property color fillHover: theme._paint.satinHover
+        readonly property color border: theme.dark ? Qt.rgba(theme.blendText.r, theme.blendText.g, theme.blendText.b, 0.60) : theme.controlBorder
         readonly property color borderHover: theme.dark ? theme.blendText : theme.blendA
         function wash(share) { return Qt.tint(theme.bg, Qt.rgba(theme.blendA.r, theme.blendA.g, theme.blendA.b, share)) }
     }
 
+    // The relief of every button (glass/ButtonBody, shaders/relief.frag): one language, two finishes
+    // (glass / satin). Fills by kind; the shader adds the volume and the light.
+    readonly property QtObject relief: QtObject {
+        readonly property bool drawn: !theme.performanceMode && !theme.glass.effectiveHighContrast
+        readonly property int pad: theme.px(12)          // room for the shadow and the swell
+        readonly property real dropY: 2.5 * theme.zoomFactor
+        readonly property real dropBlur: 7 * theme.zoomFactor
+        readonly property int lightIn: theme.motion.instant * 1.2     // the light gathers under the pointer ...
+        readonly property int lightOut: theme.motion.base             // ... and leaves
+        readonly property int sinkIn: theme.motion.instant * 0.6
+        readonly property int sinkOut: theme.motion.base
+        readonly property int wave: 420
+        readonly property color pearlShade: Qt.rgba(0, 0, 0, theme.dark ? 0.45 : 0.40)   // knobs: a white piece needs a firm shadow
+        // The groove a piece slides in (segmented, switches, tracks).
+        readonly property color groove: theme.g3.glass ? (theme.dark ? Qt.rgba(0, 0, 0, 0.26) : _a(theme.blendA, 0.10))
+                                                       : theme.dark ? theme.surface2 : theme.surface3
+        readonly property color plainHover: Qt.rgba(theme.text.r, theme.text.g, theme.text.b, 0.10)
+        function _a(c, alpha) { return Qt.rgba(c.r, c.g, c.b, alpha) }
+        // end 0 = left / top, 1 = right / bottom of the piece
+        function fill(kind, end) {
+            const glass = theme.g3.glass
+            switch (kind) {
+            case "primary": {
+                const top = Qt.tint(theme.accentFill, Qt.rgba(1, 1, 1, theme.dark ? 0.12 : 0.06))
+                return _a(end ? theme.accentFill : top, glass ? Math.max(0.94, theme.g3.primaryAlpha) : 1)
+            }
+            case "chosen": return end ? theme.blendB : theme.blendA
+            case "well": return _a(theme.accent, theme.dark ? 0.15 : 0.11)
+            case "ghost": return glass ? theme.g3.controlHover : theme.pill.fill
+            case "field": return groove
+            case "tile": return glass ? _a(theme.g3.controlFill, theme.g3.controlFill.a * 0.75) : theme.surface2
+            default: return glass ? theme.g3.controlFill : theme.pill.fill
+            }
+        }
+        readonly property real sheetLight: theme.dark ? 0.42 - 0.22 * theme.light.gold : 0.30   // of the song's light behind the right-hand sheet
+        // Few edges burn at once: only what is on, or what matters most. The rest wait for the pointer.
+        function glow(kind) { return kind === "primary" || kind === "chosen" || kind === "well" ? 1 : kind === "tile" ? 0.12 : 0.30 }
+        // The section in force in the sidebar: the two blending colours as light, not as paint.
+        function section(end) { return _a(end ? theme.blendB : theme.blendA, (theme.dark ? 0.42 : 0.16) * (end ? 0.55 : 1)) }
+        function shade(kind) {
+            if (kind === "ghost" || kind === "well" || kind === "field") return theme.library.clearPaint
+            if (kind === "tile") return theme.dark ? Qt.rgba(0, 0, 0, 0.18) : _a(theme.blendA, 0.10)
+            if (kind === "primary") return _a(theme.accentFill, theme.dark ? 0.34 : 0.36)
+            if (kind === "chosen") return _a(theme.blendA, theme.dark ? 0.42 : 0.34)
+            return theme.dark ? Qt.rgba(0, 0, 0, theme.g3.glass ? 0.30 : 0.42) : _a(theme.blendA, 0.20)
+        }
+        function rim(kind) {
+            return kind === "primary" ? theme.accentFill : kind === "chosen" ? theme.blendText
+                 : theme.glass.effectiveHighContrast ? theme.controlBorder : theme.pill.border
+        }
+    }
+    // The icons' own motion (motion/LiveGlyph): once per action, 150-350 ms.
+    readonly property QtObject live: QtObject {
+        readonly property int cross: 340 * theme.motion.scale
+        readonly property int turn: 340 * theme.motion.scale
+        readonly property int beat: 340 * theme.motion.scale
+        readonly property int fill: 260 * theme.motion.scale
+        readonly property int waves: 280 * theme.motion.scale
+        readonly property int back: 240 * theme.motion.scale
+        readonly property real lean: 3 * theme.zoomFactor
+        readonly property real systole: 0.80
+        readonly property real diastole: 1.26
+        readonly property real overshoot: 1.7
+    }
     readonly property QtObject button: QtObject {
         readonly property var height: ({ sm: Math.max(theme.px(32), theme.size.minimumHitTarget),
                                          md: Math.max(theme.size.titleBar, theme.size.minimumHitTarget),
@@ -735,7 +910,7 @@ QtObject {
         readonly property int gridArtStep: theme.space.xl             // grid cards grow in steps: art decodes per step, not per pixel of a resize
         readonly property int heroCompactWidth: theme.px(620)         // narrower page headers: smaller art and play disc
         readonly property int heroCompactCover: theme.px(128)
-        readonly property real heroWash: theme.dark ? 0.30 : 0.18     // strength of the cover's colours behind a page header
+        readonly property real heroWash: theme.dark ? 0.16 : 0.14     // strength of the song's light behind a page header
         readonly property real heroTitleLines: 1.8                    // page titles longer than this many hero lines use type.display
         readonly property int skeletonRows: 6                         // static placeholder rows while a list first loads
         readonly property color contextMenuShadow: Qt.rgba(0, 0, 0, theme.elevation.popover.alpha)
@@ -814,7 +989,7 @@ QtObject {
     // Queue panel docked at the right of the library (it narrows the page, never covers the
     // player bar) and its row editing: drag handle, insertion line, the row being dragged.
     readonly property QtObject queue: QtObject {
-        readonly property int width: theme.panel.queueWidth
+        readonly property int width: theme.frame.panel
         readonly property int inset: theme.space.sm                         // gap to the window edge and to the player bar
         readonly property real coverAlpha: 0.88                              // over Now Playing: the cover veil, nearly opaque
         readonly property int handleWidth: theme.icon.sm + theme.space.sm    // drag handle column
@@ -832,7 +1007,7 @@ QtObject {
     // --- T5 --- «Reproduciendo» side panel of the library (cover, lyrics card, credits, next in
     // queue). It takes the queue's column (same width and gap), so opening the queue replaces it.
     readonly property QtObject sidePanel: QtObject {
-        readonly property int width: theme.queue.width
+        readonly property int width: theme.frame.panel
         readonly property int lyricsHeight: theme.px(340)       // lyrics card, fixed height
         readonly property int lyricSize: theme.type.heading     // lyric lines in the card (Now Playing uses type.lyric)
         readonly property int creditsRows: 3                    // contributors shown before «Mostrar todo»
@@ -840,6 +1015,182 @@ QtObject {
     }
 
     // --- G4 --- Drag handles on the edges of the sidebar and the queue panel (resize).
+    // The frame of the library: three floating sheets (sidebar, right panel, player bar) around the
+    // page. What gives way as the window narrows, in this order: the right panel (panelMax ->
+    // panelMin), the sidebar (a rail of covers under pageComfort of page), the right panel (closed
+    // under resize.minPage). The page never does.
+    readonly property QtObject frame: QtObject {
+        id: frame
+        property real window: 1100                       // the window's width; the library view sets it
+        readonly property int margin: theme.px(8)        // from the window to a sheet, and between sheets
+        readonly property int gutter: theme.px(20)       // between a sheet and the page
+        readonly property int radius: theme.px(20)
+        readonly property int pad: theme.px(8)           // inside a sheet; what lies there is radius - pad round
+        readonly property int innerRadius: radius - pad
+        readonly property int panelMax: theme.px(340)
+        readonly property int panelMin: theme.px(288)
+        readonly property int panel: Math.round(Math.max(panelMin, Math.min(panelMax, window * 0.273)))
+        readonly property int pageComfort: theme.px(440)
+        readonly property int rail: margin + 2 * theme.px(6) + 3 * theme.windowControls.trafficDiameter + 2 * theme.windowControls.trafficGap
+        readonly property int railSnap: theme.px(150)    // dragged narrower than this, the sidebar folds
+        readonly property int drawer: theme.px(272)      // the whole library over the page, from the rail
+        readonly property int navRow: theme.px(40)
+        readonly property int entryArt: theme.px(44)
+        readonly property int entryRow: theme.px(56)
+        readonly property int bar: theme.px(76)
+        readonly property int barPlay: theme.px(44)
+        readonly property int barSeekMin: theme.px(260)  // the progress keeps at least this; tools fold into «Más»
+        readonly property int barSeekMax: theme.px(560)
+        readonly property int lightsX: Math.round(theme.stage.edge + (theme.stage.dock - 3 * theme.windowControls.trafficDiameter - 2 * theme.windowControls.trafficGap) / 2)
+        readonly property int lightsY: theme.px(24)
+        readonly property int strip: theme.size.titleBar - margin + theme.space.xs   // the window controls' row inside the sidebar
+    }
+    // --- Escenario --- The library as one deep room: no panels, no bars. The page runs from edge to
+    // edge; over it float the dock (left), the island (bottom) and two small pieces of glass (top).
+    readonly property QtObject stage: QtObject {
+        id: stage
+        readonly property int edge: theme.px(16)                 // from the window to a floating piece
+        readonly property int dock: theme.px(72)                 // the side bar put away: a column of pieces
+        readonly property int dockTop: theme.px(50)              // under the window controls
+        readonly property int dockRadius: theme.px(26)
+        readonly property int tile: theme.px(44)                 // one piece of the bar
+        readonly property int tileRadius: theme.px(14)
+        readonly property int tilePitch: theme.px(50)
+        readonly property int railPad: (dock - tile) / 2
+        readonly property int railGroup: theme.px(14)            // room of the short line between groups
+        readonly property int footTile: theme.px(36)
+        readonly property int footTileShort: theme.px(32)
+        readonly property int footRadius: theme.px(13)
+        readonly property int railShort: theme.px(560)           // a bar shorter than this takes smaller pieces at its foot
+        property real side: dock                                 // its width now (Library writes it: dock … drawer)
+        readonly property int searchRest: theme.px(230)
+        readonly property int searchOpen: theme.px(440)
+        readonly property int drawer: theme.px(300)              // the bar open: names, filters, order
+        readonly property int pageMin: theme.px(560)             // with less than this left, it opens over the page
+        readonly property int gap: theme.px(28)                  // from the dock to the page's text
+        readonly property real left: edge + side + gap           // where the page's text begins
+        readonly property int right: theme.px(28)
+        readonly property int strip: theme.px(60)                // height the top pieces take
+        readonly property int stripY: theme.px(14)
+        readonly property int veil: theme.px(96)                 // the ceiling's shade over what scrolls under it
+        readonly property int floorVeil: theme.px(44)            // its shade begins this much over the island
+        readonly property int drawerMs: 420 * theme.motion.scale
+
+        // The island: at rest and grown with a view inside.
+        readonly property int islandGap: theme.px(16)            // from the window's foot
+        readonly property int islandRadius: theme.px(28)
+        readonly property int islandRest: theme.px(920)
+        readonly property int islandTight: theme.px(470)         // narrower than this, shuffle and repeat go to «…»
+        readonly property int islandH: theme.px(86)
+        readonly property int islandLine: theme.px(32)           // axis of its buttons, from its top
+        readonly property int islandRail: theme.px(68)           // axis of the progress
+        readonly property int islandBreath: theme.px(5)          // it rises this much under the pointer
+        readonly property int islandGroup: theme.px(18)          // between its groups
+        readonly property int islandGap2: theme.px(4)            // between the extras
+        readonly property int islandEnd: theme.px(14)
+        readonly property int islandFxH: theme.px(214)
+        readonly property int islandView: theme.px(980)
+        readonly property int islandViewH: theme.px(380)         // of what it shows inside
+        readonly property int islandArt: theme.px(48)
+        readonly property int islandCover: theme.px(236)
+        readonly property int islandDevicesH: theme.px(156)
+        readonly property int islandLyric: theme.px(26)
+        readonly property int islandPad: theme.px(10)
+        readonly property int islandHold: 520                    // ms it stays open after the pointer leaves
+        readonly property var islandSpring: ({ spring: 3.4, damping: 0.36 })
+        readonly property int reserve: islandH + 2 * islandGap    // pages end above this
+
+        // Liquid glass over the page.
+        readonly property real frost: 13 * theme.zoomFactor
+        readonly property real bend: 26 * theme.zoomFactor
+        readonly property real bevel: 20 * theme.zoomFactor
+        readonly property real cap: theme.dark ? 0.27 : 0.80
+        readonly property real tint: theme.dark ? 0.34 : 0.52
+        readonly property real captureScale: 0.5
+        readonly property color shadow: Qt.rgba(0, 0, 0, theme.dark ? 0.62 : 0.22)
+
+        // The lamp.
+        readonly property int lampScale: 8
+        readonly property real lampOpen: theme.dark ? 0.24 : 0.46
+        readonly property int lampMove: 900 * theme.motion.scale
+        readonly property int lampRise: 1200 * theme.motion.scale
+        readonly property real readingDim: 0.42                  // the light goes down this much while reading a list
+
+        // Type.
+        readonly property int shout: theme.px(128)
+        readonly property int shoutMin: theme.px(40)
+        readonly property real shoutShare: 0.126                 // of the window's height, at most
+        readonly property int shelf: theme.px(30)
+        readonly property real tight: -0.042
+        function fit(advanceAt100, width, tall) { return Math.max(shoutMin, Math.min(shout, Math.floor(tall * shoutShare), Math.floor(100 * width / Math.max(1, advanceAt100)))) }
+
+        readonly property int card: theme.px(184)
+        // The arc of covers.
+        readonly property real arcRatio: 0.785                   // each cover to the one before it
+        readonly property int arcGap: theme.px(20)
+        readonly property var arcSpring: ({ spring: 2.6, damping: 0.42 })
+        readonly property int arcEnter: 760 * theme.motion.scale
+        readonly property int arcStep: 48 * theme.motion.scale
+        readonly property real parallax: theme.motion.scale > 0 ? 1 : 0
+        readonly property int parallaxFar: theme.px(5)
+        readonly property int parallaxNear: theme.px(20)
+        // Inicio's ring: the places from the front backwards, in heroes (x aside, base over the floor,
+        // size), how dark each stands and how much it turns to the middle.
+        readonly property var ring: ({ x: [0, 0.74, 1.12, 0.84, 0.56, 0.34], base: [0, 0.02, 0.05, 0.62, 0.66, 0.5],
+                                       size: [1, 0.62, 0.40, 0.27, 0.30, 0.3], shade: [0, 0.18, 0.34, 0.46, 0.56, 0.7], turn: [0, 20, 28, -12, -6, 0] })
+        // The same with room to spare: one more plane at each side.
+        readonly property int setGrand: theme.px(1400)
+        readonly property var ringGrand: ({ x: [0, 0.78, 1.26, 1.52, 1.10, 0.66, 0.36], base: [0, 0.02, 0.05, 0.08, 0.66, 0.72, 0.5],
+                                            size: [1, 0.62, 0.44, 0.30, 0.28, 0.32, 0.3], shade: [0, 0.16, 0.30, 0.42, 0.50, 0.56, 0.7], turn: [0, 20, 26, 30, -12, -6, 0] })
+        readonly property int pool: 12                           // pieces the ring may hold
+        readonly property int heroMax: theme.px(480)
+        readonly property int setWide: theme.px(880)             // a page narrower or lower than this keeps the essential
+        readonly property int setTall: theme.px(500)
+        readonly property real recordOut: 0.29                   // the record out of its sleeve, in heroes
+        readonly property real recordRoom: 0.14
+        readonly property int recordShow: 620 * theme.motion.scale
+        readonly property int recordHide: 160 * theme.motion.scale
+        readonly property int recordTurn: 9000                   // ms per turn
+        readonly property int orbTurn: 26000
+        readonly property int dustTurn: 90000
+        readonly property real breath: 0.012
+        readonly property int guest: theme.px(120)
+        readonly property int fanCount: 4
+        readonly property real fanTurn: 5
+        readonly property int wingsMs: 900 * theme.motion.scale
+        readonly property int titleSwap: 420 * theme.motion.scale
+        readonly property int lyricSwap: 460 * theme.motion.scale
+        // Your artists' drops in a box of 1.5 x 1: x, y, radius.
+        readonly property var drops: [[1.18, 0.34, 0.27], [0.66, 0.52, 0.21], [1.06, 0.80, 0.155], [0.36, 0.24, 0.135], [0.24, 0.74, 0.12]]
+        readonly property var lookSpring: ({ spring: 1.6, damping: 0.42 })
+        readonly property real tilt: 9                           // degrees a cover turns to the pointer
+
+        // The list page: the sleeve stands at the left, the songs run at the right.
+        readonly property int splitAt: theme.px(640)
+        readonly property int sleeveMax: theme.px(480)
+        readonly property real sleeveShare: 0.34
+        readonly property int sleeveGap: theme.px(36)
+        readonly property int foldedTitle: theme.px(20)
+        readonly property int sleeveRadius: theme.px(18)
+
+        readonly property int titleTop: theme.px(54)
+        function titleRise(tall) { return Math.min(shout, Math.floor(tall * shoutShare)) }
+        function deckTop(tall) { return titleTop + Math.round(titleRise(tall) * 1.06) + theme.px(48) }
+        function contentWidth(windowWidth, inset) { return Math.max(0, windowWidth - left - right - inset) }
+        // Where the sleeve of a list stands, known before its page exists: the cover flies there.
+        function sleeve(windowWidth, windowHeight, inset) {
+            const wide = contentWidth(windowWidth, inset), top = deckTop(windowHeight)
+            const side = wide < splitAt ? 0 : Math.round(Math.min(sleeveMax, wide * sleeveShare, windowHeight - top - reserve))
+            return Qt.rect(left, top, side, side)
+        }
+
+        // Its cover travels from where it was to the front.
+        readonly property int travel: 620 * theme.motion.scale
+        readonly property int leave: 150
+        readonly property int arrive: 460
+        readonly property real recede: 0.955                     // the page left behind sinks into the room
+        readonly property real approach: 1.035                   // the one that comes starts nearer
+    }
     readonly property QtObject resize: QtObject {
         readonly property int handle: theme.px(6)                    // grab strip, centered on the edge
         readonly property int line: theme.stroke.focus               // indicator shown on hover / drag
@@ -921,7 +1272,6 @@ QtObject {
         readonly property int quickTile: theme.size.trackRow            // tile height = its art
         readonly property int quickWideWidth: theme.size.sidebar * 3    // 4 columns above, 2 below
         readonly property int topTracksShown: 5
-        readonly property int quickCount: 8                             // "Acceso rápido" tiles shown
         readonly property color likedFrom: theme.blendA                 // Liked Songs tile: the preset's two blends
         readonly property color likedTo: theme.blendB
         readonly property color likedInk: theme.blendInk
@@ -1056,14 +1406,6 @@ QtObject {
 
     // H1
     readonly property QtObject h1: QtObject {
-        readonly property int greetingTitle: theme.px(44)
-        readonly property real greetingTitleLines: 1.6
-        readonly property int greetingSubtitle: theme.type.title
-        readonly property int greetingTitleRise: theme.px(14)
-        readonly property int greetingPhraseRise: theme.px(9)
-        readonly property int greetingEnter: 420 * theme.motion.scale
-        readonly property int greetingPhraseEnter: 380 * theme.motion.scale
-        readonly property int greetingStep: 75 * theme.motion.scale
         readonly property int shelfStart: 140 * theme.motion.scale
         readonly property int shelfStep: 45 * theme.motion.scale
         readonly property int shelfEnter: 360 * theme.motion.scale
@@ -1155,11 +1497,11 @@ QtObject {
         readonly property int indexBar: theme.px(3)
         readonly property real knobStretch: 1.3            // pressed switch knob widens, then springs
         readonly property int washHeight: theme.px(440)
-        readonly property var wash: ({ dawn: "#2B4C8F", morning: "#F2A65E", afternoon: "#8FA2A6", night: "#1C5E78" })
-        // Per slot and mode: the most each wash can show with textTertiary, textSecondary and accent
-        // still >= 4.6:1 over it in every preset (light grounds take less of the deep washes).
-        readonly property var washAlpha: theme.dark ? ({ dawn: 0.30, morning: 0.14, afternoon: 0.14, night: 0.28 })
-                                                    : ({ dawn: 0.09, morning: 0.20, afternoon: 0.14, night: 0.09 })
+        // The greeting's wash takes the two colours of the light (no hue of its own).
+        readonly property var wash: ({ dawn: theme.light.a, morning: theme.light.b, afternoon: theme.light.b, night: theme.light.a })
+        // The most each may show with textTertiary, textSecondary and accent still >= 4.5:1 over it.
+        readonly property var washAlpha: theme.dark ? ({ dawn: 0.10, morning: 0.08, afternoon: 0.08, night: 0.10 })
+                                                    : ({ dawn: 0.14, morning: 0.12, afternoon: 0.12, night: 0.14 })
         readonly property int washFade: theme.performanceMode || !theme.interactionAllowed ? 0 : 900
         readonly property int peekLift: theme.px(6)
         readonly property real peekPlayFrom: 0.5
@@ -1289,8 +1631,8 @@ QtObject {
             && theme.playing && !theme.pauseEffectsInBackground
 
         readonly property var _opt: theme.dark ? Palettes.glass.dark : Palettes.glass.light
-        readonly property color baseTint: Qt.color(theme._p.glassTint)
-        readonly property color solidFill: Qt.color(theme._p.glassSolid)
+        readonly property color baseTint: theme._paint.glassTint
+        readonly property color solidFill: theme._paint.glassSolid
         readonly property real captureScale: 0.35
 
         readonly property real backdropSaturation: _opt.saturation
@@ -1304,8 +1646,8 @@ QtObject {
 
         readonly property int radiusSm: theme.px(14)
         readonly property int radiusMd: theme.px(18)
-        readonly property int radiusLg: theme.px(22)
-        readonly property int chromeInset: theme.px(10)
+        readonly property int radiusLg: theme.frame.radius
+        readonly property int chromeInset: theme.frame.margin
         readonly property int scrollHeaderThreshold: theme.px(64)
         readonly property real borderWidth: theme.stroke.hairline
 
@@ -1537,7 +1879,7 @@ QtObject {
 
         // Cover halo (motion/BeatGlow): a soft shadow in the cover's own colour that breathes
         // with the bass. Opacity + scale only (one SDF quad, fixed blur).
-        readonly property color glowColor: theme.dark ? theme.cover.glow : theme.cover.base
+        readonly property color glowColor: theme.light.a   // the same light as the rest of the app
         readonly property real glowRest: theme.dark ? 0.22 : 0.16      // alpha while still (music paused, motion off)
         readonly property real glowPeak: theme.dark ? 0.62 : 0.42      // alpha at full bass
         readonly property real glowBreath: 0.05                         // extra scale at full bass
@@ -1621,7 +1963,7 @@ QtObject {
         readonly property color controlFill: Qt.rgba(1, 1, 1, _opt.control)
         readonly property color controlHover: Qt.rgba(1, 1, 1, _opt.controlHover)
         readonly property color sheen: Qt.rgba(1, 1, 1, _opt.sheen)        // light catch at the top
-        readonly property color edge: theme.dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.10)
+        readonly property color edge: theme.dark ? Qt.rgba(1, 1, 1, 0.06) : Qt.rgba(0, 0, 0, 0.07)
         readonly property real primaryAlpha: _opt.primary
         readonly property color primaryFill: Qt.rgba(theme.accentFill.r, theme.accentFill.g, theme.accentFill.b, primaryAlpha)
 
@@ -1643,6 +1985,32 @@ QtObject {
         onLiveChanged: if (!live) restingBands = Backend.Visualizer.bands
         readonly property real spectrumCrest: 0.70
         readonly property real spectrumBase: 0.20
+    }
+
+    // The player bar's reactives (library/barviz/BarReactive.qml).
+    readonly property QtObject barViz: QtObject {
+        readonly property int swap: 300 * theme.motion.scale     // ms from one mode to the next
+        readonly property real wake: 0.45                        // s to light up with the music ...
+        readonly property real settle: 1.1                       // ... and to come to rest without it
+        readonly property real fade: 0.32                        // s: how fast the last hit dies then
+        readonly property real hush: 1.6                         // s of silence that count as a pause
+        readonly property real follow: 0.075                     // s the light takes to catch the thumb after a jump
+        readonly property real tugMax: 3                         // widths/s
+        readonly property int reach: theme.px(74)                // how high over the rail there is light
+        readonly property int railInset: theme.px(60)            // where the rail is, unless the host says
+        readonly property int railFoot: theme.px(18)
+        readonly property real unplayed: 0.36                    // light of what is left of the song
+        // Luminance the light may reach under texts, and under the buttons' white glyphs. By day
+        // it is the least it must leave.
+        readonly property real inkBound: theme.dark ? 0.045 : 0.66
+        readonly property real buttonBound: theme.dark ? 0.15 : 0.40
+        readonly property real vividA: theme.dark ? 3.4 : 2.2    // how far each colour goes to its pure hue
+        readonly property real vividB: theme.dark ? 2.1 : 1.7
+        readonly property real vividPop: theme.dark ? 1.4 : 1.0
+        readonly property int tileHeight: theme.px(64)           // a sample in Ajustes
+        readonly property int tileMin: theme.px(150)
+        readonly property int tileMax: theme.px(260)
+        readonly property real tileDetail: 0.62
     }
 
     // G5a
@@ -1667,7 +2035,7 @@ QtObject {
         readonly property real grow: 0.08           // hover swell per side, x the height ...
         readonly property int maxGrow: theme.px(6)  // ... and never more than this
         readonly property real hoverScale: 1.04     // the host while pointed at ...
-        readonly property real pressScale: 1.08     // ... and pressed (capped by maxGrow per side)
+        readonly property real pressScale: 0.94     // ... and pressed: it sinks and springs back
         readonly property real rimLight: theme.dark ? 0.55 : 0.85
         readonly property real pressLight: theme.dark ? 0.16 : 0.30
         readonly property real pressLightSize: 0.9  // press light radius, x the glass's long side
@@ -1687,10 +2055,8 @@ QtObject {
         readonly property real epsilon: 0.002
         // G5a-2: glass that shows at a glance.
         readonly property real restStrength: 0.6    // a resting glass control shows its bent, lit rim
-        // Ambient pools of colour behind everything (GlassBackdrop): something to bend. Their
-        // luminance is bounded so every text token keeps >= 4.5:1 over them, also under the cover
-        // wash (worst text 4.57:1 over every hue and preset; .orquestar/tareas/G5a2-ambient-check.py).
-        readonly property real ambientLum: theme.dark ? 0.013 : 0.88
+        // Luminance bound of the light under page text (Theme.light.page; kept under its old name).
+        readonly property real ambientLum: theme.light.page
         readonly property real ambientSat: theme.dark ? 0.85 : 0.70
         function relLum(c) {
             const f = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
@@ -1715,7 +2081,7 @@ QtObject {
         // Library chrome (sidebar, player bar) over a quiet backdrop (no cover bloom, only bg +
         // ambient, both bounded): far less tint, so the ambient shows through the frost. With a
         // cover bloom behind it keeps G3's tint (check_contrast.py, glass.chrome).
-        readonly property real quietChrome: theme.dark ? 0.50 : 0.55
+        readonly property real quietChrome: theme.dark ? 0.63 + 0.06 * theme.light.gold : 0.55
         readonly property real chromeSaturation: 1.5   // docs (Card): the face saturates 1.5x
         // G5a-3: Liquid Glass slider (docs: Slider). A white pill at rest (restFrost 1) that clears
         // into a lens bending the track while held (refraction 37 of 120 units, dispersion 0.12,
@@ -1743,8 +2109,8 @@ QtObject {
         readonly property real sheenAlpha: 0.55
         readonly property real playedDim: 0.72      // played part under the sheen (ink tracks): the band reads brighter
         readonly property real track: 4 * theme.zoomFactor
-        // G5a-4: the window's lava lamp (GlassBackdrop, shaders/lava.frag). Its tones keep
-        // ambientLum (the shader clamps every pixel to it too), so text stays >= 4.5:1.
+        // The light behind the window (glass/LavaLamp, shaders/lava.frag): the song's two colours
+        // drifting and melting, bright at their hearts, falling to the ground.
         readonly property int lavaScale: 8                 // drawn at 1/8 of the window, scaled up
         readonly property real lavaAmount: 1.0
         readonly property int lavaPeriod: 180000           // one full loop; blobs turn 1-3 times in it

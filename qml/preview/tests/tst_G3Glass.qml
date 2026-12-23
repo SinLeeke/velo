@@ -115,9 +115,7 @@ TestCase {
         const lib = makeLibrary()
         const side = findChild(lib, "sidebarGlassSurface")
         const bar = findChild(lib, "playerBarGlassSurface")
-        compare(side.material, "chrome")
-        compare(bar.material, "chrome")
-        tryVerify(() => side.overLava)     // G5a-4: tint over the live lava lamp
+        tryVerify(() => side.clear && bar.clear)     // liquid glass over the page
         wait(600)
         const img = grabImage(lib)
         const p = side.mapToItem(lib, 0, 0)
@@ -135,28 +133,28 @@ TestCase {
     function test_glass_controls() {
         setGlass(true)
         const chip = createTemporaryObject(chipComponent, test)
-        const sheen = findChild(chip, "glassSheenCatch").parent
-        verify(sheen.visible)
-        compare(sheen.rest, "frost")
+        // One body, two finishes (ButtonBody): a lens with Glass, a satin piece without it, and a
+        // plain bordered pill in Modo rendimiento.
+        const relief = () => findChild(chip, "buttonRelief")
+        compare(relief().glass, 1)
         Theme.performanceMode = true
         verify(!Theme.g3.glass)
-        verify(!sheen.visible)
+        tryVerify(() => relief() === null)
         Theme.performanceMode = false
         setGlass(false)
-        verify(!sheen.visible)
+        tryVerify(() => relief() !== null && relief().glass === 0)
     }
 
     // B: the search box is centered on the window, whatever the page or the sidebar's width.
-    function test_search_centered_on_window() {
+    function test_search_stays_put_across_pages() {
         const lib = makeLibrary()
         const box = lib.searchBox
-        verify(Math.abs(box.x + box.width / 2 - lib.width / 2) <= 1)
         const before = Qt.rect(box.x, box.y, box.width, box.height)
-        lib.sidebarDragWidth = Theme.size.sidebarMin
+        lib.sidebarOpen = true
         wait(0)
         compare(box.x, before.x)
         compare(box.width, before.width)
-        lib.sidebarDragWidth = -1
+        lib.sidebarOpen = false
         lib.navigate("albums", "", "")
         tryCompare(lib, "pageKind", "albums")
         compare(box.x, before.x)
@@ -164,31 +162,11 @@ TestCase {
     }
 
     // B: the pinned header is flush with the scroller's clip and its title with the page's edge.
-    function test_pinned_header_flush() {
-        setGlass(true)
-        const lib = makeLibrary()
-        wait(600)
-        lib.navigate("liked", "", "")        // G5a-4: Inicio pins nothing
-        tryCompare(lib, "pageKind", "liked")
-        wait(600)
-        lib.syncActiveScroller()
-        const scroller = lib.activeScroller
-        scroller.contentHeight = Math.max(scroller.contentHeight, scroller.height * 4)
-        scroller.contentY = scroller.originY + Theme.glass.scrollHeaderThreshold + 120
-        tryCompare(lib, "scrollHeaderPinned", true)
-        const header = findChild(lib, "pageScrollHeader")
-        const p = scroller.mapToItem(lib, 0, 0)
-        compare(header.x, p.x)
-        compare(header.y, p.y)
-        compare(header.width, scroller.width)
-        const title = findChild(header, "pageScrollHeaderTitle")
-        const page = lib.currentPageItem.mapToItem(lib, 0, 0)
-        verify(Math.abs(title.mapToItem(lib, 0, 0).x - (page.x > p.x ? page.x : p.x + Theme.space.lg)) <= 1)
-    }
 
     // C: hovering a sidebar row shows its play disc; it plays the row's context, or pauses it.
     function test_sidebar_hover_play() {
         const lib = makeLibrary()
+        lib.sidebarOpen = true
         tryVerify(() => findChild(lib, "sidebarEntry1") !== null)
         let row = null, index = 0
         for (; index < 12; ++index) {
@@ -217,10 +195,14 @@ TestCase {
         const tile = findChild(lib, "homeQuickTile0")
         verify(tile)
         tryVerify(() => tile.visible && tile.width > 0)
+        Backend.Player.contextUri = ""
+        tryVerify(() => findChild(tile, "homeQuickPlay") !== null)
         const disc = findChild(tile, "homeQuickPlay")
+        tryCompare(lib.currentPageItem.arc, "moving", false)
+        wait(300)            // the disc comes in with a spring
         mouseMove(tile, tile.width / 4, tile.height / 2)
         tryCompare(disc, "opacity", 1)
         mouseClick(disc)
-        compare(Backend.Library.lastPlayedContext, tile.uri)
+        compare(Backend.Library.lastPlayedContext, tile.entry.uri)
     }
 }

@@ -8,16 +8,40 @@ import "../../theme"
 import "../glass"
 import "../motion"
 import "../controls"
+import "../dj"
 import ".."
 
 // S9/N3: the library sidebar as in Spotifast / the official app. Fixed Inicio / Buscar, then the
 // «Biblioteca» header (search in the library, create playlist, compact view), the kind chips,
 // the sort selector and one list (Library.sidebarItems: playlists, albums, artists, podcasts;
 // pins first, then Settings.librarySort, both applied in Rust).
+// Two states, one bar (`openness` 0-1, the host's animation). Open: names, filters and order. Put
+// away: a column of stacked pieces, as Discord's servers. Every row is the same item in both: its
+// cover stands on the same axis and only its name comes and goes, so nothing is swapped for another.
+// At the foot, always in the same place: the account, the DJ, the theme, Ajustes and open / put away.
 Item {
     id: sidebar
     property Item backdrop: null
-    readonly property int contentInset: Theme.glass.enabled ? Theme.space.sm : 0
+    property bool rail: false
+    property bool floating: false
+    property real openness: rail ? 0 : 1
+    signal railToggled()
+    readonly property alias themeButton: themeButton   // light/dark is born here (Main → ThemeReveal)
+    readonly property int contentInset: Theme.stage.railPad
+    // The inside is laid out at its open width; the glass uncovers it, so nothing reflows.
+    readonly property real inner: Theme.stage.drawer
+    readonly property real fullEntry: inner - 2 * contentInset
+    readonly property real entryWidth: Theme.stage.tile + (fullEntry - Theme.stage.tile) * openness
+    readonly property real wordX: Theme.stage.tile + Theme.space.md          // where the names begin
+    readonly property real wordsShown: Math.max(0, Math.min(1, (openness - 0.35) / 0.5))
+    // Put away, the name of the piece under the pointer comes out at its side (the host draws it).
+    property Item tagItem: null
+    readonly property string tagText: tagItem ? tagItem.tag : ""
+    readonly property real tagY: { void(playlists.contentY); return tagItem ? tagItem.mapToItem(sidebar, 0, tagItem.height / 2).y : 0 }
+    function point(item, on) { if (on) tagItem = item; else if (tagItem === item) tagItem = null }
+    property Item page: null                     // what the glass sees under it
+    property rect region: Qt.rect(0, 0, 0, 0)
+    clip: true
     onContentInsetChanged: Qt.callLater(playlists.positionViewAtBeginning)
     Component.onCompleted: Qt.callLater(playlists.positionViewAtBeginning)
     readonly property alias glassSurface: sidebarGlass
@@ -31,15 +55,20 @@ Item {
         if (event.key === Qt.Key_Space && w && w.activeFocusItem && w.activeFocusItem.activeFocusOnTab)
             event.accepted = true
     }
-    GlassSurface {
+    LiquidGlass {
         id: sidebarGlass
         objectName: "sidebarGlassSurface"
-        visible: Theme.glass.enabled
         anchors.fill: parent
-        material: "chrome"
-        radius: Theme.glass.radiusLg
         backdrop: sidebar.backdrop
+        page: sidebar.page
+        region: sidebar.region
+        at: Qt.point(sidebar.x, sidebar.y)
+        radius: Theme.stage.dockRadius
+        tint: Theme.stage.tint + (sidebar.floating ? 0.26 : 0)
+        shadowed: false                          // clipped here; the host draws it
     }
+    // Swallows the clicks that would reach the page under the drawer.
+    MouseArea { anchors.fill: parent; enabled: sidebar.floating; acceptedButtons: Qt.AllButtons }
     property bool creating: false
     property bool searchOpen: false
 
@@ -48,6 +77,7 @@ Item {
     property bool narrow: false
     readonly property bool userCompact: Backend.Settings.sidebarCompact === true
     readonly property bool compact: narrow || userCompact
+    readonly property real thin: compact ? openness : 0       // compact rows are for names: put away, covers
     readonly property string sortKey: Backend.Settings.librarySort
     function toggleCompact() { Backend.Settings.sidebarCompact = !userCompact }
     function setSort(key) { Backend.Settings.librarySort = key }
@@ -101,9 +131,9 @@ Item {
         searchOpen = false
     }
 
-    // Row metrics: 48 px art in a 64 px row; compact rows are one line of text.
-    readonly property int artSize: Theme.size.trackRow - Theme.space.sm
-    readonly property int rowHeight: compact ? Theme.trackList.compactRow : Theme.size.trackRow + Theme.space.sm
+    // Row metrics: one piece and its gap; compact rows are one line of text.
+    readonly property int artSize: Theme.stage.tile
+    readonly property real rowHeight: Theme.stage.tilePitch + (Theme.trackList.compactRow - Theme.stage.tilePitch) * thin
 
     // S1: the list re-enters (fade + 4 px rise, `fast`, easeOut) when the chip, the sort or the
     // compact view changes, so the new content reads as a new view instead of a jump. Not on
@@ -114,6 +144,7 @@ Item {
         listIn.start()
     }
     onCompactChanged: relist()
+    onRailChanged: { tagItem = null; if (rail) { creating = false; closeSearch() } }
     onSortKeyChanged: relist()
     Connections {
         target: Backend.Library
@@ -125,52 +156,6 @@ Item {
         NumberAnimation { target: listShift; property: "y"; from: Theme.space.xs; to: 0; duration: Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
     }
 
-    // Small text button with a trailing chevron (the sort selector).
-    component SortButton: T.AbstractButton {
-        id: sortControl
-        hoverEnabled: true
-        focusPolicy: Qt.TabFocus
-        implicitHeight: Theme.size.iconButton
-        implicitWidth: sortRow.implicitWidth + 2 * Theme.space.sm
-        Accessible.role: Accessible.Button
-        Accessible.name: text
-        readonly property bool hot: enabled && (hovered || pressed)
-        scale: pressed ? Theme.feel.pressScale : 1
-        Behavior on scale {
-            ScaleAnimator { duration: sortControl.pressed ? Theme.motion.instant : Theme.motion.fast; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-        }
-        background: Rectangle {
-            radius: Theme.radius.md
-            color: Theme.surface2
-            opacity: sortControl.hot ? 1 : 0
-            Behavior on opacity {
-                OpacityAnimator { duration: Math.max(1, sortControl.hot ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
-            }
-            border.width: sortControl.visualFocus ? Theme.stroke.focus : 0
-            border.color: Theme.focusRing
-        }
-        contentItem: Item {
-            Row {
-                id: sortRow
-                anchors.centerIn: parent
-                spacing: Theme.space.xs
-                LibraryLabel {
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: sortControl.text
-                    color: sortControl.hot ? Theme.text : Theme.textSecondary
-                    font.pixelSize: Theme.type.caption
-                    font.weight: Theme.type.semibold
-                }
-                IconImage {
-                    anchors.verticalCenter: parent.verticalCenter
-                    source: Qt.resolvedUrl("../../icons/expand_more.svg")
-                    sourceSize: Qt.size(Theme.icon.sm, Theme.icon.sm)
-                    color: sortControl.hot ? Theme.text : Theme.textSecondary
-                }
-            }
-        }
-    }
-
     // Art slot of a row: the cover (round for artists) or, without one, a soft accent plate with
     // the kind's icon (never an empty square). `liked` draws the «Tus me gusta» gradient tile.
     component EntryArt: Item {
@@ -180,17 +165,21 @@ Item {
         property bool liked: false
         property bool hot: false
         property bool down: false
-        readonly property bool round: kind === "artist"
+        // Put away, all are the same rounded square, which turns rounder under the pointer.
+        readonly property real corner: Theme.stage.tileRadius + ((kind === "artist" ? width / 2 : Theme.radius.md) - Theme.stage.tileRadius) * sidebar.openness
+        property real turn: hot ? 1 : 0
+        Behavior on turn { enabled: Theme.motion.scale > 0; SpringAnimation { spring: Theme.button.spring; damping: Theme.button.damping; epsilon: 0.01 } }
+        readonly property real shape: Math.min(width / 2, corner + (width / 2 - Theme.px(2) - corner) * Math.max(0, turn) * (1 - sidebar.openness))
         LibraryArtwork {
             anchors.fill: parent
             visible: slot.imageUrl !== "" && !slot.liked
             source: visible ? slot.imageUrl : ""
             id: slotArt
-            portrait: slot.round
+            squareRadius: slot.shape
             fallback: sidebar.iconFor(slot.kind)
             GlassLens {
                 anchors.fill: parent
-                visible: slot.imageUrl !== ""
+                visible: slot.imageUrl !== "" && !sidebar.rail
                 radius: slotArt.cornerRadius
                 image: slot.imageUrl
                 imageSize: Qt.size(slotArt.decodeSize(width), slotArt.decodeSize(height))
@@ -203,7 +192,7 @@ Item {
         Rectangle {
             anchors.fill: parent
             visible: slot.imageUrl === "" || slot.liked
-            radius: slot.round ? width / 2 : Theme.radius.sm
+            radius: slot.shape
             color: Theme.selection
             gradient: slot.liked ? likedGradient : null
             Gradient {
@@ -221,65 +210,151 @@ Item {
         }
     }
 
-    // P5b: accent bar that slides to the active section (Inicio / Buscar).
-    Rectangle {
+    // At the bar's own edge: where you are (tall) and what the pointer is on (short).
+    component EdgeMark: Rectangle {
+        property bool here: false
+        property bool near: false
+        x: -sidebar.contentInset
+        anchors.verticalCenter: parent.verticalCenter
+        width: Theme.px(4)
+        height: here ? Theme.px(30) : near ? Theme.px(10) : 0
+        radius: width / 2
+        color: Theme.text
+        visible: height > 0.5
+        Accessible.ignored: true
+        Behavior on height { enabled: Theme.motion.scale > 0; SpringAnimation { spring: Theme.button.spring; damping: Theme.button.damping; epsilon: 0.1 } }
+    }
+    // What sounds carries a drop of the colour that stands out; it swells with the bass.
+    component LiveDrop: Rectangle {
+        property bool on: false
+        width: Theme.px(14); height: width
+        radius: width / 2
+        visible: on && opacity > 0
+        opacity: 1 - sidebar.openness
+        color: Theme.accentFill
+        border.width: Theme.px(2)
+        border.color: Theme.dark ? Theme.bg : Theme.surface1
+        scale: 1 + 0.30 * Theme.v6.bass
+        Accessible.role: Accessible.StaticText
+        Accessible.name: qsTr("Sonando ahora")
+    }
+    component Divider: Rectangle {
+        property real indent: 0                  // x of what holds it, in the bar
+        x: -indent + (Theme.stage.dock - width) / 2 * (1 - sidebar.openness) + sidebar.contentInset * sidebar.openness
+        width: Theme.px(26) + (sidebar.fullEntry - Theme.px(26)) * sidebar.openness
+        height: Theme.px(2)
+        radius: 1
+        color: Theme.text
+        opacity: 0.16 - 0.08 * sidebar.openness
+        Accessible.ignored: true
+    }
+
+    // The window controls' row. With Windows' own buttons (top right) the app signs here instead.
+    IconImage {
+        objectName: "sidebarMark"
+        visible: false
+        x: (Theme.stage.dock - width) / 2
+        y: -height
+
+        source: Qt.resolvedUrl("../../icons/velo_mono.svg")
+        sourceSize: Qt.size(Theme.icon.lg, Theme.icon.lg)
+        color: Theme.text
+        Accessible.ignored: true
+    }
+    // P5b: the light of the section in force; it glides from one to the other.
+    ButtonBody {
         objectName: "sidebarSectionIndicator"
         readonly property Item target: sidebar.currentPage === "home" ? navHome : sidebar.currentPage === "search" ? navSearch : null
         visible: !!target
-        z: 1
         x: fixedNav.x
-        y: target ? fixedNav.y + target.y + (target.height - height) / 2 : fixedNav.y
-        width: Theme.stroke.focus
-        height: Theme.icon.md
-        radius: width / 2
-        color: Theme.blendText
+        y: target ? fixedNav.y + target.y : fixedNav.y
+        width: sidebar.entryWidth
+        height: Theme.stage.tile
+        radius: Theme.stage.tileRadius
+        fillA: Theme.relief.section(0)
+        fillB: Theme.relief.section(1)
+        shade: Theme.library.clearPaint
+        hot: target ? target.hovered : false
         Behavior on y { enabled: Theme.p5b.move; SpringAnimation { spring: 4; damping: 0.4 } }
+    }
+    component NavEntry: LibraryButton {
+        id: navEntry
+        readonly property string tag: text
+        width: sidebar.entryWidth
+        height: Theme.stage.tile
+        ownSelection: false
+        ink: Theme.text
+        leftPadding: 0
+        rightPadding: 0
+        onHoveredChanged: sidebar.point(navEntry, hovered)
+        contentItem: Item {
+            IconImage {
+                x: (Theme.stage.tile - width) / 2
+                anchors.verticalCenter: parent.verticalCenter
+                source: navEntry.iconSource
+                sourceSize: Qt.size(Theme.icon.lg, Theme.icon.lg)
+                color: navEntry.selected ? navEntry.ink : navEntry.hovered ? Theme.text : Theme.textSecondary
+            }
+            LibraryLabel {
+                x: sidebar.wordX
+                anchors.verticalCenter: parent.verticalCenter
+                visible: opacity > 0
+                opacity: sidebar.wordsShown
+                text: navEntry.text
+                color: navEntry.ink
+                font.weight: Theme.type.semibold
+            }
+        }
+        EdgeMark { here: navEntry.selected; near: navEntry.hovered }
     }
     Column {
         id: fixedNav
         x: sidebar.contentInset
         y: sidebar.contentInset
-        width: parent.width - 2 * sidebar.contentInset
-        spacing: Theme.space.xs
-        LibraryButton { id: navHome; width: parent.width; text: qsTr("Inicio"); iconSource: Qt.resolvedUrl("../../icons/home.svg"); selected: sidebar.currentPage === "home"; onClicked: sidebar.navigate("home", "", "") }
+        width: sidebar.fullEntry
+        spacing: Theme.stage.tilePitch - Theme.stage.tile
+        NavEntry { id: navHome; text: qsTr("Inicio"); iconSource: selected ? Qt.resolvedUrl("../../icons/home_fill.svg") : Qt.resolvedUrl("../../icons/home.svg"); selected: sidebar.currentPage === "home"; onClicked: sidebar.navigate("home", "", "") }
         // T3: focuses the search box of the top bar (Library.focusSearch) instead of an empty page.
-        LibraryButton { id: navSearch; objectName: "sidebarSearchButton"; width: parent.width; text: qsTr("Buscar"); iconSource: Qt.resolvedUrl("../../icons/search.svg"); selected: sidebar.currentPage === "search"; onClicked: sidebar.searchRequested() }
-        Item { width: parent.width; height: Theme.space.sm }
-        // «Biblioteca» header: search in the library, create playlist, compact view.
+        NavEntry { id: navSearch; objectName: "sidebarSearchButton"; text: qsTr("Buscar"); iconSource: selected ? Qt.resolvedUrl("../../icons/search_fill.svg") : Qt.resolvedUrl("../../icons/search.svg"); selected: sidebar.currentPage === "search"; onClicked: sidebar.searchRequested() }
+        Item { width: 1; height: Theme.space.xs }
+        Divider { indent: fixedNav.x }
+        // What only the open bar has: it unrolls between the pages and the list.
+        Item {
+            width: parent.width
+            height: Math.max(0, (unrolled.height + Theme.space.xs) * sidebar.openness)
+            clip: sidebar.openness < 1
+            visible: height > 0
+            opacity: sidebar.wordsShown
+            enabled: !sidebar.rail
+        Column {
+        id: unrolled
+        width: parent.width
+        spacing: Theme.space.xs
+        // «Biblioteca» header: search in the library, create playlist, order and view.
         Item {
             width: parent.width
             height: Theme.size.iconButton
-            Row {
-                x: Theme.space.sm
+            LibraryLabel {
+                x: Theme.space.xs
                 anchors.verticalCenter: parent.verticalCenter
-                spacing: Theme.space.sm
-                IconImage {
-                    anchors.verticalCenter: parent.verticalCenter
-                    source: Qt.resolvedUrl("../../icons/library_music.svg")
-                    sourceSize: Qt.size(Theme.icon.md, Theme.icon.md)
-                    color: Theme.textSecondary
-                }
-                LibraryLabel {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.max(0, fixedNav.width - 3 * Theme.size.iconButton - Theme.icon.md - 2 * Theme.space.sm)
-                    text: qsTr("Biblioteca")
-                    font.weight: Theme.type.semibold
-                }
+                width: Math.max(0, libraryTools.x - x - Theme.space.xs)
+                text: qsTr("Biblioteca")
+                font.pixelSize: Theme.type.heading
+                font.weight: Theme.type.bold
             }
-            GlassGroup { members: [searchTool, createTool, compactTool] }
             Row {
+                id: libraryTools
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 IconButton {
                     id: searchTool
-                    glassLensEnabled: false
                     objectName: "sidebarSearchButton"
                     text: qsTr("Buscar en tu biblioteca")
                     iconSource: Qt.resolvedUrl("../../icons/search.svg")
                     iconSize: Theme.icon.sm
                     ink: Theme.textSecondary
                     active: searchField.visible
-                    activeFill: Theme.selection; activeInk: Theme.blendText
+                    activeInk: Theme.blendText
                     onClicked: {
                         if (searchField.visible) sidebar.closeSearch()
                         else { sidebar.searchOpen = true; searchField.forceActiveFocus() }
@@ -287,7 +362,6 @@ Item {
                 }
                 IconButton {
                     id: createTool
-                    glassLensEnabled: false
                     objectName: "sidebarCreateButton"
                     text: qsTr("Crear playlist")
                     iconSource: Qt.resolvedUrl("../../icons/add.svg")
@@ -296,18 +370,15 @@ Item {
                     onClicked: { sidebar.creating = !sidebar.creating; if (sidebar.creating) playlistName.forceActiveFocus() }
                 }
                 IconButton {
-                    id: compactTool
-                    glassLensEnabled: false
-                    objectName: "sidebarCompactButton"
-                    text: sidebar.compact ? qsTr("Mostrar carátulas en la biblioteca") : qsTr("Vista compacta de la biblioteca")
-                    iconSource: Qt.resolvedUrl("../../icons/queue_music.svg")
+                    id: sortButton
+                    objectName: "sidebarSortButton"
+                    text: qsTr("Ordenar por: %1").arg(sidebar.sortLabel(sidebar.sortKey))
+                    iconSource: Qt.resolvedUrl("../../icons/sort.svg")
                     iconSize: Theme.icon.sm
                     ink: Theme.textSecondary
-                    active: sidebar.compact
-                    activeFill: Theme.selection; activeInk: Theme.blendText
-                    enabled: !sidebar.narrow   // G4: forced compact while dragged narrow
-                    Accessible.checkable: true
-                    onClicked: sidebar.toggleCompact()
+                    active: sortMenu.visible
+                    activeInk: Theme.blendText
+                    onClicked: sortMenu.popup(sortButton, sortButton.width - sortMenu.width, sortButton.height + Theme.space.xs)
                 }
             }
         }
@@ -316,7 +387,7 @@ Item {
             id: searchField
             objectName: "sidebarSearchField"
             width: parent.width
-            visible: sidebar.searchOpen || Backend.Library.sidebarQuery !== ""
+            visible: (sidebar.searchOpen || Backend.Library.sidebarQuery !== "")
             leftPadding: Theme.space.md + Theme.icon.sm + Theme.space.sm
             placeholderText: qsTr("Buscar en tu biblioteca")
             onTextEdited: Backend.Library.searchLibrary(text)
@@ -424,8 +495,7 @@ Item {
                     text: qsTr("Quitar el filtro")
                     iconSource: Qt.resolvedUrl("../../icons/close.svg")
                     iconSize: Theme.icon.sm
-                    restFill: Theme.surface2
-                    hoverFill: Theme.surface3
+                    variant: "glass"
                     onClicked: Backend.Library.setSidebarFilter("all")
                 }
                 Repeater {
@@ -443,7 +513,7 @@ Item {
                         objectName: "sidebarChip_" + modelData.kind
                         // Podcasts only when the library could read them (showsStatus).
                         visible: modelData.kind !== "show" || Backend.Library.showsStatus !== "unavailable"
-                        leftPadding: Theme.px(10)       // the three main kinds fit the default sidebar whole
+                        leftPadding: Theme.px(8)        // the four kinds fit the open bar whole
                         rightPadding: leftPadding
                         text: modelData.label
                         selected: Backend.Library.sidebarFilter === modelData.kind
@@ -453,19 +523,7 @@ Item {
                 }
             }
         }
-        Item {
-            width: parent.width
-            height: Theme.size.iconButton
-            SortButton {
-                id: sortButton
-                objectName: "sidebarSortButton"
-                anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter
-                width: Math.min(implicitWidth, parent.width)
-                text: sidebar.sortLabel(sidebar.sortKey)
-                Accessible.name: qsTr("Ordenar por: %1").arg(text)
-                onClicked: sortMenu.popup(sortButton, sortButton.width - sortMenu.width, sortButton.height)
-            }
+        }
         }
     }
     // R3 (P2-8): the same choices as the list's «Clasificar por» (SortMenu.Choice): the label at
@@ -496,6 +554,10 @@ Item {
         SortMenu.Choice { objectName: "sidebarSortRecentAdded"; text: sidebar.sortLabel("recent_added"); selected: sidebar.sortKey === "recent_added"; onTriggered: sidebar.setSort("recent_added") }
         SortMenu.Choice { objectName: "sidebarSortAlphabetical"; text: sidebar.sortLabel("alphabetical"); selected: sidebar.sortKey === "alphabetical"; onTriggered: sidebar.setSort("alphabetical") }
         SortMenu.Choice { objectName: "sidebarSortCreator"; text: sidebar.sortLabel("creator"); selected: sidebar.sortKey === "creator"; onTriggered: sidebar.setSort("creator") }
+        SortMenu.SectionLabel { text: qsTr("Ver como") }
+        // G4: one line per item on its own while the sidebar is dragged narrow.
+        SortMenu.Choice { objectName: "sidebarCompactButton"; text: qsTr("Lista compacta"); selected: sidebar.compact; enabled: !sidebar.narrow; onTriggered: if (!sidebar.compact) sidebar.toggleCompact() }
+        SortMenu.Choice { objectName: "sidebarCoversButton"; text: qsTr("Con carátulas"); selected: !sidebar.compact; enabled: !sidebar.narrow; onTriggered: if (sidebar.compact) sidebar.toggleCompact() }
     }
     // Lookup of a playlist's description for «Editar detalles» (sidebarItems has no such role).
     DelegateModel { id: playlistLookup; model: Backend.Library.playlists; delegate: Item {} }
@@ -530,12 +592,30 @@ Item {
             readonly property bool menuShown: !isDj && playlistMenu.visible && playlistMenu.uri === uri
             // "…" while pointed at, focused or showing its menu; otherwise the pin, if pinned.
             readonly property bool showMore: !isDj && hovered || more.hovered || activeFocus || more.activeFocus || menuShown
-            width: playlists.width - Theme.space.sm
-            height: sidebar.rowHeight
+            // The first one after the pinned opens a new group.
+            readonly property bool groupStart: !pinned && ListView.previousSection !== ListView.section && (index > 0 || sidebar.likedShown)
+            readonly property real groupGap: groupStart ? Theme.stage.railGroup : 0
+            readonly property string tag: shownName
+            width: sidebar.entryWidth
+            height: sidebar.rowHeight + groupGap
+            topPadding: groupGap
+            // Never a piece cut in half: at the ends of the list it shrinks into the room it has left.
+            readonly property real over: Math.max(0, playlists.contentY - y - groupGap)
+            readonly property real under: Math.max(0, y + height - playlists.contentY - playlists.height)
+            readonly property real cutShare: Math.min(1, Math.max(over, under) / sidebar.rowHeight)
+            opacity: 1 - cutShare
+            topInset: groupGap + (sidebar.rowHeight - sidebar.artSize) / 2 * (1 - sidebar.openness)
+            bottomInset: topInset - groupGap
+            leftInset: -Theme.px(6) * sidebar.openness
+            rightInset: leftInset
+            onHoveredChanged: sidebar.point(entry, hovered)
+            Divider { indent: sidebar.contentInset; y: (entry.groupGap - height) / 2; visible: entry.groupStart }
+            EdgeMark { anchors.verticalCenterOffset: entry.groupGap / 2; here: entry.selected; near: entry.hovered }
             text: shownName
             Accessible.name: qsTr("%1, %2").arg(shownName).arg(isDj ? qsTr("Música elegida por el DJ") : sidebar.subtitleFor(kind, creator))
-            leftPadding: sidebar.compact ? Theme.space.md : Theme.space.sm
-            rightPadding: Theme.size.iconButton
+            leftPadding: 0
+            rightPadding: 0
+            toolTip: qsTr("%1 · %2").arg(shownName).arg(isDj ? qsTr("Música elegida por el DJ") : sidebar.subtitleFor(kind, creator))
             selected: !isDj && sidebar.currentPage === kind && sidebar.currentId === objectId
             onClicked: {
                 if (isDj) { if (Backend.Player.djActive) Backend.Actions.djNextSegment(); else Backend.Actions.startDj() }
@@ -571,18 +651,21 @@ Item {
                 else if (playlists.headerItem && playlists.headerItem.visible) playlists.headerItem.forceActiveFocus(Qt.TabFocusReason)
             }
             Keys.onDownPressed: focusRow(index + 1)
-            contentItem: Row {
-                spacing: Theme.space.md
+            contentItem: Item {
                 EntryArt {
                     id: entryArt
-                    hot: entry.hovered || more.hovered
+                    hot: entry.hovered || more.hovered || entry.menuShown
                     down: entry.down
-                    visible: !sidebar.compact
+                    visible: opacity > 0
+                    opacity: 1 - sidebar.thin
                     anchors.verticalCenter: parent.verticalCenter
                     width: sidebar.artSize
                     height: width
+                    scale: 1 - entry.cutShare
+                    transformOrigin: entry.over > 0 ? Item.Bottom : Item.Top
                     kind: entry.isDj ? "dj" : entry.kind
-                    imageUrl: sidebar.compact || entry.isDj ? "" : entry.imageUrl
+                    imageUrl: entry.isDj ? "" : entry.imageUrl
+                    LiveDrop { on: entry.playingHere; x: parent.width - width + Theme.px(4); y: parent.height - height + Theme.px(4) }
                     // G3 (C): play / pause this playlist, album or artist from the row.
                     HoverPlayButton {
                         objectName: "sidebarHoverPlay"
@@ -593,12 +676,15 @@ Item {
                         iconSize: Theme.g3.playRowIcon
                         uri: entry.isDj ? "" : entry.uri
                         name: entry.shownName
-                        shown: entry.hovered || entry.visualFocus || more.hovered
+                        shown: !sidebar.rail && (entry.hovered || entry.visualFocus || more.hovered)
                     }
                 }
                 Column {
+                    x: sidebar.wordX * (1 - sidebar.thin) + Theme.space.xs * sidebar.thin
+                    visible: opacity > 0
+                    opacity: sidebar.wordsShown
                     anchors.verticalCenter: parent.verticalCenter
-                    width: entry.availableWidth - (sidebar.compact ? 0 : sidebar.artSize + parent.spacing)
+                    width: Math.max(0, sidebar.fullEntry - x - Theme.size.iconButton + Theme.space.sm)
                     spacing: Theme.space.xxs
                     LibraryLabel {
                         width: parent.width
@@ -690,7 +776,7 @@ Item {
                 anchors.right: parent.right
                 anchors.rightMargin: (Theme.size.iconButton - Theme.icon.sm) / 2
                 anchors.verticalCenter: parent.verticalCenter
-                visible: entry.pinned && sidebar.compact
+                visible: entry.pinned && sidebar.compact && !sidebar.rail
                 // Crossfades with the "…" below (same timing, inverted).
                 opacity: entry.showMore ? 0 : 1
                 Behavior on opacity {
@@ -709,12 +795,13 @@ Item {
                 focusPolicy: Qt.NoFocus
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
+                anchors.verticalCenterOffset: entry.groupGap / 2
                 // Fades with the row's hover (opacity only): in at `instant`, out at `fast`.
                 opacity: entry.showMore ? 1 : 0
                 Behavior on opacity {
                     OpacityAnimator { duration: Math.max(1, entry.showMore ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
                 }
-                visible: !entry.isDj
+                visible: !entry.isDj && !sidebar.rail
                 text: qsTr("Más opciones para %1").arg(entry.name)
                 iconSource: Qt.resolvedUrl("../../icons/more_horiz.svg")
                 iconSize: Theme.icon.sm
@@ -794,27 +881,40 @@ Item {
     ListView {
         id: playlists
         objectName: "sidebarPlaylists"
-        x: sidebar.contentInset
+        // As wide as the bar: its marks reach the edge.
         anchors.top: fixedNav.bottom
         anchors.topMargin: Theme.space.xs
-        anchors.bottom: account.top
-        anchors.bottomMargin: Theme.space.md
-        width: parent.width - 2 * sidebar.contentInset
+        anchors.bottom: foot.top
+        width: sidebar.inner
+        leftMargin: sidebar.contentInset
+        contentX: -sidebar.contentInset
+        flickableDirection: Flickable.VerticalFlick
+        section.property: "pinned"               // only to know where the pinned end
         clip: true
         reuseItems: true
         model: entries
         boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: LibraryScrollBar {}
+        ScrollBar.vertical: LibraryScrollBar { visible: sidebar.openness === 1 && size < 1 }
         transform: Translate { id: listShift }
         // «Tus me gusta» heads the list (it is not part of sidebarItems), pinned as in Spotify.
         header: LibraryButton {
             id: liked
             objectName: "sidebarLiked"
-            width: playlists.width - Theme.space.sm
+            readonly property string tag: text
+            width: sidebar.entryWidth
+            readonly property real cutShare: Math.max(0, Math.min(1, (playlists.contentY - y) / Math.max(1, height)))
+            opacity: 1 - cutShare
+            topInset: (sidebar.rowHeight - sidebar.artSize) / 2 * (1 - sidebar.openness)
+            bottomInset: topInset
+            leftInset: -Theme.px(6) * sidebar.openness
+            rightInset: leftInset
+            onHoveredChanged: sidebar.point(liked, hovered)
+            EdgeMark { here: liked.selected; near: liked.hovered }
             height: sidebar.likedShown ? sidebar.rowHeight : 0
             visible: sidebar.likedShown
             text: qsTr("Tus me gusta")
-            leftPadding: sidebar.compact ? Theme.space.md : Theme.space.sm
+            leftPadding: 0
+            rightPadding: 0
             selected: sidebar.currentPage === "liked"
             onClicked: sidebar.navigate("liked", "", "")
             onActiveFocusChanged: if (activeFocus) playlists.positionViewAtBeginning()
@@ -833,18 +933,26 @@ Item {
                 const row = playlists.itemAtIndex(0)
                 if (row) row.forceActiveFocus(Qt.TabFocusReason)
             }
-            contentItem: Row {
-                spacing: Theme.space.md
+            contentItem: Item {
                 EntryArt {
-                    visible: !sidebar.compact
+                    visible: opacity > 0
+                    opacity: 1 - sidebar.thin
+                    hot: liked.hovered
+                    down: liked.down
                     anchors.verticalCenter: parent.verticalCenter
                     width: sidebar.artSize
                     height: width
+                    scale: 1 - liked.cutShare
+                    transformOrigin: Item.Bottom
                     liked: true
+                    LiveDrop { on: /:collection$/.test(Backend.Player.contextUri); x: parent.width - width + Theme.px(4); y: parent.height - height + Theme.px(4) }
                 }
                 Column {
+                    x: sidebar.wordX * (1 - sidebar.thin) + Theme.space.xs * sidebar.thin
+                    visible: opacity > 0
+                    opacity: sidebar.wordsShown
                     anchors.verticalCenter: parent.verticalCenter
-                    width: liked.availableWidth - (sidebar.compact ? 0 : sidebar.artSize + parent.spacing)
+                    width: Math.max(0, sidebar.fullEntry - x)
                     spacing: Theme.space.xxs
                     LibraryLabel { width: parent.width; text: liked.text; color: liked.selected ? Theme.blendText : Theme.text; font.weight: Theme.type.medium }
                     Row {
@@ -862,9 +970,53 @@ Item {
             }
         }
         footer: Column {
-            width: playlists.width - Theme.space.sm
-            topPadding: Theme.space.sm
+            width: sidebar.fullEntry
             spacing: Theme.space.sm
+            // The last piece: make a new one.
+            LibraryButton {
+                id: maker
+                objectName: "sidebarCreateTile"
+                readonly property string tag: text
+                width: sidebar.entryWidth
+                height: sidebar.rowHeight + Theme.stage.railGroup
+                topPadding: Theme.stage.railGroup
+                visible: Backend.Library.sidebarQuery === "" && sidebar.sidebarStatus !== "loading"
+                readonly property real cutShare: Math.max(0, Math.min(1, ((parent ? parent.y : 0) + y + height - playlists.contentY - playlists.height) / sidebar.rowHeight))
+                opacity: 1 - cutShare
+                text: qsTr("Crear playlist")
+                leftPadding: 0; rightPadding: 0
+                topInset: Theme.stage.railGroup
+                leftInset: -Theme.px(6) * sidebar.openness
+                rightInset: leftInset
+                onHoveredChanged: sidebar.point(maker, hovered)
+                onClicked: { if (sidebar.rail) sidebar.railToggled(); sidebar.creating = true; playlistName.forceActiveFocus() }
+                Divider { indent: sidebar.contentInset; y: (Theme.stage.railGroup - height) / 2 }
+                contentItem: Item {
+                    ButtonBody {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: sidebar.artSize; height: width
+                        scale: 1 - maker.cutShare
+                        transformOrigin: Item.Top
+                        radius: maker.hovered && sidebar.rail ? width / 2 - Theme.px(2) : Theme.stage.tileRadius
+                        kind: "secondary"
+                        hot: maker.hovered
+                        IconImage {
+                            anchors.centerIn: parent
+                            source: Qt.resolvedUrl("../../icons/add.svg")
+                            sourceSize: Qt.size(Theme.icon.lg, Theme.icon.lg)
+                            color: Theme.accent
+                        }
+                    }
+                    LibraryLabel {
+                        x: sidebar.wordX
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: opacity > 0
+                        opacity: sidebar.wordsShown
+                        text: maker.text
+                        font.weight: Theme.type.medium
+                    }
+                }
+            }
             // Loading: a quiet skeleton (static plates, no shimmer: nothing runs while it waits).
             Repeater {
                 model: sidebar.sidebarStatus === "loading" && entries.items.count === 0 ? Theme.library.skeletonRows : 0
@@ -902,38 +1054,118 @@ Item {
             }
         }
     }
-    LibraryButton {
-        id: account
-        objectName: "accountMenuButton"
-        x: sidebar.contentInset
+    // ---- the foot. A block of its own under the list: who you are, and one row of equal buttons.
+    // Put away, the same five pieces stand in a column on the bar's axis; each one slides from its
+    // place in the row to its place in the column.
+    Item {
+        id: foot
+        objectName: "sidebarFoot"
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: sidebar.contentInset
-        width: parent.width - 2 * sidebar.contentInset
-        text: Backend.Account.displayName !== "" ? Backend.Account.displayName : qsTr("Mi cuenta")
-        Accessible.name: qsTr("Cuenta de %1").arg(text)
-        contentItem: Row {
-            spacing: Theme.space.sm
-            LibraryArtwork {
-                objectName: "sidebarAvatar"
-                anchors.verticalCenter: parent.verticalCenter
-                width: Theme.size.iconButton - Theme.space.sm
-                height: width
-                portrait: true
-                source: Backend.Account.avatarUrl
-                fallback: Qt.resolvedUrl("../../icons/person.svg")
+        width: sidebar.inner
+        readonly property real t: sidebar.openness
+        readonly property int piece: sidebar.height < Theme.stage.railShort ? Theme.stage.footTileShort : Theme.stage.footTile
+        readonly property int gap: Theme.px(3)
+        readonly property real head: Theme.space.md
+        readonly property int count: tools.length + 1
+        readonly property var tools: Backend.Player.djAvailable ? [djTool, themeButton, settingsButton, foldButton] : [themeButton, settingsButton, foldButton]
+        readonly property real column: head + count * (piece + gap) - gap + Theme.px(10)
+        readonly property real block: head + Theme.stage.tile + Theme.space.sm + Theme.stage.footTile + sidebar.contentInset
+        readonly property real rowGap: Theme.space.sm
+        readonly property real slot: (sidebar.fullEntry - (tools.length - 1) * rowGap) / tools.length
+        height: column + (block - column) * t
+        function px(i) { return (Theme.stage.dock - piece) / 2 * (1 - t) + (sidebar.contentInset + i * (slot + rowGap)) * t }
+        function py(i) { return (head + (i + 1) * (piece + gap)) * (1 - t) + (head + Theme.stage.tile + Theme.space.sm) * t }
+        Divider { y: Theme.px(3) }
+        LibraryButton {
+            id: account
+            objectName: "accountMenuButton"
+            readonly property string tag: text
+            readonly property real avatar: foot.piece + (Theme.stage.tile - Theme.space.sm - foot.piece) * foot.t
+            x: (Theme.stage.dock - foot.piece) / 2 * (1 - foot.t) + sidebar.contentInset * foot.t
+            y: foot.head
+            width: foot.piece + (sidebar.fullEntry - foot.piece) * foot.t
+            height: foot.piece + (Theme.stage.tile - foot.piece) * foot.t
+            leftPadding: 0; rightPadding: 0
+            leftInset: -Theme.px(6) * foot.t
+            rightInset: leftInset
+            onHoveredChanged: sidebar.point(account, hovered)
+            text: Backend.Account.displayName !== "" ? Backend.Account.displayName : qsTr("Mi cuenta")
+            Accessible.name: qsTr("Cuenta de %1").arg(text)
+            contentItem: Item {
+                LibraryArtwork {
+                    objectName: "sidebarAvatar"
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: account.avatar
+                    height: width
+                    portrait: true
+                    source: Backend.Account.avatarUrl
+                    fallback: Qt.resolvedUrl("../../icons/person.svg")
+                }
+                LibraryLabel {
+                    x: account.avatar + Theme.space.md
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: opacity > 0
+                    opacity: sidebar.wordsShown
+                    width: Math.max(0, sidebar.fullEntry - x)
+                    text: account.text; font.weight: Theme.type.semibold
+                }
             }
-            LibraryLabel {
-                anchors.verticalCenter: parent.verticalCenter
-                width: account.availableWidth - Theme.size.iconButton
-                text: account.text; font.weight: Theme.type.semibold
-            }
+            onClicked: accountMenu.open()   // anchored above the button (x/y), not at the pointer
         }
-        onClicked: accountMenu.open()   // anchored above the button (x/y), not at the pointer
+        component FootButton: IconButton {
+            id: footButton
+            property int order: foot.tools.indexOf(footButton)
+            readonly property string tag: text
+            glassLensEnabled: false
+            variant: "glass"
+            x: foot.px(order); y: foot.py(order)
+            width: foot.piece + (foot.slot - foot.piece) * foot.t
+            height: foot.piece + (Theme.stage.footTile - foot.piece) * foot.t
+            fillRadius: Theme.stage.footRadius
+            toolTip: sidebar.rail ? "" : text
+            onHoveredChanged: sidebar.point(footButton, hovered)
+        }
+        DjPanel { id: djPanel }
+        FootButton {
+            id: djTool
+            objectName: "sidebarDjButton"
+            visible: Backend.Player.djAvailable
+            text: Backend.Player.djActive ? qsTr("DJ: cambiar de onda o pedirle algo") : qsTr("DJ: que elija por ti o pídele algo")
+            iconSource: Backend.Player.djActive ? Qt.resolvedUrl("../../icons/record_voice_over_fill.svg") : Qt.resolvedUrl("../../icons/record_voice_over.svg")
+            active: Backend.Player.djActive
+            activeInk: Theme.accent
+            onClicked: djPanel.toggleFrom(djTool, true)
+        }
+        FootButton {
+            id: themeButton
+            objectName: "themeButton"
+            text: Theme.dark ? qsTr("Usar tema claro") : qsTr("Usar tema oscuro")
+            iconSource: Theme.dark ? Qt.resolvedUrl("../../icons/light_mode.svg") : Qt.resolvedUrl("../../icons/dark_mode.svg")
+            // Main.qml photographs the window and crossfades to the new theme (A1).
+            onClicked: Backend.Settings.theme = Theme.dark ? "light" : "dark"
+        }
+        FootButton {
+            id: settingsButton
+            objectName: "openSettingsButton"
+            text: qsTr("Ajustes")
+            iconSource: Qt.resolvedUrl("../../icons/tune.svg")
+            active: sidebar.currentPage === "settings"
+            activeInk: Theme.accent
+            onClicked: sidebar.settingsRequested()
+        }
+        FootButton {
+            id: foldButton
+            objectName: "sidebarFoldButton"
+            text: sidebar.rail ? qsTr("Abrir la biblioteca (Ctrl+B)") : qsTr("Guardar la barra (Ctrl+B)")
+            iconSource: Qt.resolvedUrl("../../icons/right_panel_open.svg")
+            flipIcon: !sidebar.rail
+            onClicked: { sidebar.tagItem = null; sidebar.railToggled() }
+        }
     }
     readonly property alias accountMenu: accountMenu
     LibraryMenu {
         id: accountMenu; objectName: "accountMenu"; seedActions: false
-        x: sidebar.contentInset; y: account.y - height - Theme.space.sm
+        x: sidebar.contentInset; y: foot.y + account.y - height - Theme.space.sm
         transformOrigin: Popup.BottomLeft
         Action { text: qsTr("Ver perfil"); icon.source: Qt.resolvedUrl("../../icons/account_circle.svg"); onTriggered: sidebar.navigate("profile", "me", "") }
         Action { text: qsTr("Cerrar sesión"); icon.source: Qt.resolvedUrl("../../icons/logout.svg"); onTriggered: signOutDialog.open() }

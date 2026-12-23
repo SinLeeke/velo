@@ -65,18 +65,31 @@ FocusScope {
         magnify: Theme.g5.slideMagnify
     }
 
-    Rectangle {
+    // A groove with one raised piece in it: the choice in force, in the two blending colours.
+    Item {
         id: track
         anchors.fill: parent
         implicitWidth: row.implicitWidth + 2 * Theme.space.xs
-        radius: Theme.radius.segment
-        color: Theme.dark ? Theme.surface2 : Theme.surface3
-        border.width: root.activeFocus && !root.mouseFocus ? Theme.stroke.focus : 0
-        border.color: Theme.focusRing
+        readonly property real radius: height / 2
+        ButtonBody {
+            anchors.fill: parent
+            kind: "well"
+            fillA: Theme.relief.groove
+            fillB: fillA
+            rim: Theme.controlBorder
+        }
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            visible: root.activeFocus && !root.mouseFocus
+            color: Theme.library.clearPaint
+            border.width: Theme.stroke.focus
+            border.color: Theme.focusRing
+        }
 
         // One selected pill under the labels, with a lens only while travelling.
         property bool armed: false
-        readonly property Item selectedSeg: root.currentIndex >= 0 ? repeater.itemAt(root.currentIndex) : null
+        readonly property Item selectedSeg: root.currentIndex >= 0 && root.currentIndex < repeater.count ? repeater.itemAt(root.currentIndex) : null
         Rectangle {
             id: pill
             visible: track.selectedSeg !== null
@@ -87,10 +100,9 @@ FocusScope {
             y: row.y
             width: targetWidth
             height: row.height
-            radius: Theme.radius.segmentInner
-            color: Theme.dark ? Theme.surface3 : Theme.surface1
-            border.width: Theme.stroke.hairline
-            border.color: Theme.controlBorder
+            radius: height / 2
+            color: Theme.library.clearPaint
+            ButtonBody { anchors.fill: parent; kind: "chosen" }
             Behavior on glassX {
                 enabled: track.armed && Theme.g5.lens
                 SpringAnimation {
@@ -138,7 +150,7 @@ FocusScope {
 
                     width: label.implicitWidth + 2 * Theme.space.lg
                     height: row.height
-                    radius: Theme.radius.segmentInner
+                    radius: height / 2
                     // The selected fill is the sliding pill above; segments only show hover.
                     color: !selected && mouse.containsMouse ? Theme.hairline : Theme.library.clearPaint
 
@@ -155,7 +167,7 @@ FocusScope {
                         font.family: Theme.family
                         font.pixelSize: Theme.type.body
                         font.weight: seg.selected ? Theme.type.semibold : Theme.type.medium
-                        color: seg.selected ? Theme.text : Theme.textSecondary
+                        color: seg.selected ? Theme.blendInk : Theme.textSecondary
                         Accessible.ignored: true
                     }
 

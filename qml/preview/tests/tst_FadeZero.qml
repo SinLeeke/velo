@@ -22,7 +22,7 @@ Item {
             compare(Theme.motion.fast, 0)
             toggle.toggle()
             verify(toggle.checked)
-            const onTrack = toggle.background.children[1]
+            const onTrack = findChild(toggle, "toggleOn")
             tryCompare(onTrack, "opacity", 1, 500)
             toggle.toggle()
             tryCompare(onTrack, "opacity", 0, 500)
