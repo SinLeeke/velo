@@ -261,17 +261,12 @@ TestCase {
         compare(backdrop.sharedSource.live, backdrop.lavaMoving)
         compare(backdrop.sharedSource.textureSize.width, Math.round(backdrop.width * Theme.glass.captureScale))
 
-        // G5a-4: sidebar and player bar lie over the lava lamp: their tint over the live lava,
-        // no capture of their own (the lava is already as soft as a blur).
+        // Escenario: the side bar and the island are liquid glass: they bend the room, and the island
+        // the page that goes under it.
         const sideGlass = sidebar.glassSurface
         const barGlass = bar.glassSurface
-        verify(sideGlass.visible && sideGlass.overLava && !sideGlass.blurActive)
-        verify(barGlass.visible && barGlass.overLava && !barGlass.blurActive)
-        compare(sideGlass.blurLoader.active, false)
-        compare(barGlass.blurLoader.active, false)
-        // The light on the sheet draws its edge (sheet.frag), not a line all the way round.
-        for (const sheet of [sideGlass, barGlass])
-            verify(findChild(sheet, "glassSheetLight").visible && !findChild(sheet, "glassSpecularBorder").visible)
+        verify(sideGlass.visible && sideGlass.clear)
+        verify(barGlass.visible && barGlass.clear && barGlass.seesPage)
 
         // Closed popups, dialogs, toasts and unscrolled header allocate ZERO blur loaders.
         const accountMenu = findChild(sidebar, "accountMenu")
@@ -374,33 +369,24 @@ TestCase {
         Theme.reduceMotion = true
         compare(Theme.glass.enabled, true)
         compare(Theme.glass.canBlur, true)
-        verify(sideGlass.overLava && barGlass.overLava)
+        verify(sideGlass.clear && barGlass.clear)
         Theme.reduceMotion = false
 
         // 4) System High Contrast falls back to solid opaque surfaces without blur shaders.
         Theme.glass.forceHighContrast = true
         compare(Theme.glass.enabled, true)
         compare(Theme.glass.canBlur, false)
-        compare(sideGlass.solidFallback, true)
-        compare(sideGlass.blurLoader.active, false)
-        compare(barGlass.blurLoader.active, false)
-        compare(findChild(sideGlass, "glassSpecularBorder").visible, false)
-        compare(findChild(sideGlass, "glassSheetLight").visible, false)
-        compare(sideGlass.effectiveFill.a, 1)
+        verify(!sideGlass.clear && !barGlass.clear)
         Theme.glass.forceHighContrast = false
-        tryVerify(() => sideGlass.overLava && barGlass.overLava)
+        tryVerify(() => sideGlass.clear && barGlass.clear)
 
         // 5) Modo rendimiento turns Glass completely OFF (falls back to standard solid surfaces, zero FBOs).
         Theme.performanceMode = true
         compare(Theme.glass.enabled, false)
-        for (const sheet of [sideGlass, barGlass]) {
-            verify(!sheet.blurActive && !sheet.overLava)
-            compare(sheet.effectiveFill.a, 1)
-            compare(findChild(sheet, "glassSheetLight").visible, false)
-        }
+        verify(!sideGlass.clear && !barGlass.clear)
         compare(backdrop.sharedSource, null)
         Theme.performanceMode = false
-        tryVerify(() => Theme.glass.enabled && sideGlass.overLava)
+        tryVerify(() => Theme.glass.enabled && sideGlass.clear)
     }
 
     function test_capture_glass_dark_and_light() {

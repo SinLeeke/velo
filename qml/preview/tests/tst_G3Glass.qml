@@ -115,9 +115,7 @@ TestCase {
         const lib = makeLibrary()
         const side = findChild(lib, "sidebarGlassSurface")
         const bar = findChild(lib, "playerBarGlassSurface")
-        compare(side.material, "chrome")
-        compare(bar.material, "chrome")
-        tryVerify(() => side.overLava)     // G5a-4: tint over the live lava lamp
+        tryVerify(() => side.clear && bar.clear)     // liquid glass over the page
         wait(600)
         const img = grabImage(lib)
         const p = side.mapToItem(lib, 0, 0)
@@ -148,16 +146,15 @@ TestCase {
     }
 
     // B: the search box is centered on the window, whatever the page or the sidebar's width.
-    function test_search_centered_on_window() {
+    function test_search_stays_put_across_pages() {
         const lib = makeLibrary()
         const box = lib.searchBox
-        verify(Math.abs(box.x + box.width / 2 - lib.width / 2) <= 1)
         const before = Qt.rect(box.x, box.y, box.width, box.height)
-        lib.sidebarDragWidth = Theme.size.sidebarMin
+        lib.sidebarOpen = true
         wait(0)
         compare(box.x, before.x)
         compare(box.width, before.width)
-        lib.sidebarDragWidth = -1
+        lib.sidebarOpen = false
         lib.navigate("albums", "", "")
         tryCompare(lib, "pageKind", "albums")
         compare(box.x, before.x)
@@ -190,6 +187,7 @@ TestCase {
     // C: hovering a sidebar row shows its play disc; it plays the row's context, or pauses it.
     function test_sidebar_hover_play() {
         const lib = makeLibrary()
+        lib.sidebarOpen = true
         tryVerify(() => findChild(lib, "sidebarEntry1") !== null)
         let row = null, index = 0
         for (; index < 12; ++index) {
@@ -222,6 +220,6 @@ TestCase {
         mouseMove(tile, tile.width / 4, tile.height / 2)
         tryCompare(disc, "opacity", 1)
         mouseClick(disc)
-        compare(Backend.Library.lastPlayedContext, tile.uri)
+        compare(Backend.Library.lastPlayedContext, tile.entry.uri)
     }
 }

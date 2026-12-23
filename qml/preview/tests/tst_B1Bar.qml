@@ -48,18 +48,17 @@ TestCase {
 
     function test_wide_bar_keeps_everyday_buttons_and_moves_the_rest() {
         const bar = make(1440)
-        for (const name of ["playerBarLyrics", "playerBarQueue", "playerBarDevices", "playerBarDj", "playerBarVolume", "playerBarMore"])
+        for (const name of ["playerBarLyrics", "playerBarQueue", "playerBarDevices", "playerBarEffects", "playerBarMix", "playerBarVolume", "playerBarMore"])
             verify(findChild(bar, name).visible, name)
         verify(!findChild(bar, "playerBarOutput").visible)
-        verify(!findChild(bar, "playerBarMix").visible)
+        verify(!findChild(bar, "playerBarDj").visible, "the DJ is started from the side bar")
+        Backend.Player.djActive = true
+        verify(findChild(bar, "playerBarDj").visible)
+        Backend.Player.djActive = false
         for (const name of ["playerBarLyricsItem", "playerBarQueueItem", "playerBarDevicesItem"])
             verify(!findChild(bar, name).shown, name)
-        for (const name of ["playerBarMixItem", "playerBarSidePanel", "playerBarOutputItem"])
+        for (const name of ["playerBarSidePanel", "playerBarOutputItem"])
             verify(findChild(bar, name).shown, name)
-        // Mixear on is a mode: it shows on the bar and leaves the menu.
-        Backend.Library.mixPlaying = true
-        verify(findChild(bar, "playerBarMix").visible)
-        verify(!findChild(bar, "playerBarMixItem").shown)
     }
 
     function test_heart_follows_the_title() {
@@ -93,7 +92,7 @@ TestCase {
                             ["playerBarDevices", "playerBarDevicesItem"], ["playerBarMix", "playerBarMixItem"]])
             verify(findChild(bar, pair[0]).visible !== findChild(bar, pair[1]).shown, pair[0])
         if (data.w === 860)
-            verify(findChild(bar, "playerBarLyricsItem").shown, "Letra is the first to fall into «Más»")
+            verify(findChild(bar, "playerBarMixItem").shown && !findChild(bar, "playerBarLyricsItem").shown, "Mezclar is the first to fall into «Más», Letra the last")
     }
 
     function test_more_menu_by_keyboard_and_output_panel() {

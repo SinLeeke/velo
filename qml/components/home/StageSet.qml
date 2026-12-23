@@ -13,12 +13,16 @@ import "../library"
 // hides behind the island.
 Item {
     id: set
-    property real rightInset: 0
     property bool effectsAllowed: true
     property bool atTop: true
     property bool artistsKnown: false
     property bool playlistsKnown: false
-    property var pageTop: 0
+    property real pageTop: 0
+    // The strip over the page: what is free between Atrás/Adelante and the resting search, and where
+    // the search begins now (it grows while in use).
+    property real stripFrom: Theme.stage.left
+    property real stripTo: width
+    property real stripNow: stripTo
     signal opened(Item piece, string kind, string objectId)
     signal navigate(string kind, string itemId)
     signal viewRequested(string view)
@@ -201,13 +205,14 @@ Item {
     Row {
         id: choice
         objectName: "stageChoice"
-        readonly property real room: set.width - set.rightInset - Theme.stage.right - Theme.stage.searchRest - Theme.stage.left - Theme.px(76) - 2 * Theme.space.md
+        readonly property real start: set.stripFrom + Theme.space.lg
+        readonly property real room: set.stripTo - Theme.space.lg - start
         readonly property bool inStrip: implicitWidth <= room
-        readonly property real start: Theme.stage.left + Theme.px(76) + Theme.space.md
         x: inStrip ? Math.max(start, Math.min(start + room - width, set.axis - width / 2)) : set.axis - width / 2
         y: (inStrip ? Theme.stage.stripY : Theme.stage.strip - Theme.px(6)) + (Theme.size.iconButton - height) / 2
         spacing: Theme.px(18)
-        opacity: 1 - Math.min(1, Math.max(0, set.pageTop / Theme.px(60)))
+        opacity: Math.min(1 - Math.min(1, Math.max(0, set.pageTop / Theme.px(60))), inStrip ? Math.max(0, Math.min(1, (set.stripNow - x - width) / Theme.space.md)) : 1)
+        enabled: opacity > 0.5
         visible: opacity > 0 && set.count > 0
         Repeater {
             model: [

@@ -20,6 +20,9 @@ Item {
     // ---- the stage (Library.qml): the page runs from edge to edge and says where its light goes.
     readonly property bool stageAware: true
     property real rightInset: 0
+    property real stripFrom: Theme.stage.left
+    property real stripTo: width
+    property real stripNow: stripTo
     readonly property real contentWidth: Theme.stage.contentWidth(width, 0)
     signal viewRequested(string view)               // the island opens on its lyrics or its queue
     readonly property bool onStage: stageSet.count > 0
@@ -411,7 +414,9 @@ Item {
                 width: page.width
                 height: page.height - content.spacing - Theme.px(4)
                 visible: count > 0
-                rightInset: page.rightInset
+                stripFrom: page.stripFrom
+                stripTo: page.stripTo
+                stripNow: page.stripNow
                 effectsAllowed: page.effectsAllowed
                 atTop: page.scrolled < Theme.px(8)
                 pageTop: page.scrolled

@@ -671,7 +671,7 @@ Item {
         }
     }
     // Contrato para el trabajador del perfil: ruta profile/me, sin abrir tracks anteriores.
-    Component { id: homePage; HomePage { onViewRequested: view => player.toggleView(view); onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner); onQueueRequested: player.toggleView("queue"); rightInset: root.rightInset; onCoverOpened: (piece, kind, itemId, owner) => root.openFromCover(piece, kind, itemId, owner) } }
+    Component { id: homePage; HomePage { onViewRequested: view => player.toggleView(view); onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner); onQueueRequested: player.toggleView("queue"); rightInset: root.rightInset; stripFrom: navigation.x + navigation.width; stripTo: root.searchRight - Theme.stage.searchRest; stripNow: searchBox.x; onCoverOpened: (piece, kind, itemId, owner) => root.openFromCover(piece, kind, itemId, owner) } }
     Component { id: trackPage; TrackListPage { rightInset: root.rightInset; stripInset: navigation.x + navigation.width + Theme.space.sm; arrivingArt: travel.art; sleeveHidden: travel.running; onAddToPlaylistRequested: uri => root.addToPlaylistRequested(uri); onProfileRequested: userId => root.navigate("profile", userId, "") } }
     Component { id: profilePage; ProfilePage { onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner) } }
     Component { id: searchPage; SearchPage { onQuerySubmitted: query => root.rememberQuery(query); onAddToPlaylistRequested: uri => root.addToPlaylistRequested(uri); onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner) } }

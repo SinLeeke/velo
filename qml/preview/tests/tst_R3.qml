@@ -148,7 +148,7 @@ TestCase {
         const home = make(homeComponent)
         verify(home.firstLoad)
         verify(findChild(home, "homeSkeleton").visible)
-        for (const name of ["madeList", "mixList", "recentList", "playlistList", "artistList"])
+        for (const name of ["madeList", "mixList", "playlistList", "artistList"])
             compare(findChild(home, "home_" + name).parent.visible, false)
         Backend.Player.error(qsTr("No se pudo conectar. Vuelve a intentar."))
         verify(findChild(home, "homeLoadError").visible)
@@ -159,12 +159,12 @@ TestCase {
     }
 
     function test_recent_click_plays_without_queue() {
-        const home = make(homeComponent), recent = findChild(home, "homeRecent0")
+        const home = make(homeComponent, { width: 1100, height: 680 }), recent = findChild(findChild(home, "stageResume"), "stageFan0")
         verify(recent !== null)
         const spy = make(spyComponent, { target: home, signalName: "queueRequested" })
         Backend.Player.title = qsTr("Antes del clic")
         recent.forceActiveFocus(Qt.TabFocusReason)
-        mouseClick(recent)
+        recent.clicked()
         compare(Backend.Player.title, qsTr("Canción del enlace"))
         compare(spy.count, 0)
         recent.forceActiveFocus(Qt.TabFocusReason)

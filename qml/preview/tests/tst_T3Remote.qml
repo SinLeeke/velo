@@ -38,11 +38,11 @@ TestCase {
         compare(strip.height, Theme.remoteStrip.height)
         compare(lib.bottomReserve, alone + Theme.remoteStrip.height)
         const bar = findChild(lib, "libraryPlayerBar")
-        compare(bar.mapToItem(lib, 0, bar.height).y, lib.height - Theme.remoteStrip.height)
+        compare(bar.mapToItem(lib, 0, bar.height).y, lib.height - Theme.remoteStrip.height - Theme.stage.islandGap)
         Backend.Player.remote = false
         tryCompare(strip, "visible", false)
         compare(lib.bottomReserve, alone)
-        compare(bar.mapToItem(lib, 0, bar.height).y, lib.height)
+        compare(bar.mapToItem(lib, 0, bar.height).y, lib.height - Theme.stage.islandGap)
     }
 
     function test_hidden_without_session() {

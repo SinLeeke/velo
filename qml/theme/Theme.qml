@@ -1094,7 +1094,6 @@ QtObject {
         // The arc of covers.
         readonly property real arcRatio: 0.785                   // each cover to the one before it
         readonly property int arcGap: theme.px(20)
-        readonly property real arcTurn: 26                       // degrees the wings turn to the middle
         readonly property var arcSpring: ({ spring: 2.6, damping: 0.42 })
         readonly property int arcEnter: 760 * theme.motion.scale
         readonly property int arcStep: 48 * theme.motion.scale
@@ -1239,7 +1238,6 @@ QtObject {
         readonly property int quickTile: theme.size.trackRow            // tile height = its art
         readonly property int quickWideWidth: theme.size.sidebar * 3    // 4 columns above, 2 below
         readonly property int topTracksShown: 5
-        readonly property int quickCount: 8                             // "Acceso rápido" tiles shown
         readonly property color likedFrom: theme.blendA                 // Liked Songs tile: the preset's two blends
         readonly property color likedTo: theme.blendB
         readonly property color likedInk: theme.blendInk
@@ -1374,14 +1372,6 @@ QtObject {
 
     // H1
     readonly property QtObject h1: QtObject {
-        readonly property int greetingTitle: theme.px(44)
-        readonly property real greetingTitleLines: 1.6
-        readonly property int greetingSubtitle: theme.type.title
-        readonly property int greetingTitleRise: theme.px(14)
-        readonly property int greetingPhraseRise: theme.px(9)
-        readonly property int greetingEnter: 420 * theme.motion.scale
-        readonly property int greetingPhraseEnter: 380 * theme.motion.scale
-        readonly property int greetingStep: 75 * theme.motion.scale
         readonly property int shelfStart: 140 * theme.motion.scale
         readonly property int shelfStep: 45 * theme.motion.scale
         readonly property int shelfEnter: 360 * theme.motion.scale

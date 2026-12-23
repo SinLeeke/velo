@@ -47,19 +47,17 @@ TestCase {
 
     function test_field_sits_in_the_top_bar() {
         const library = makeLibrary()
-        library.width = 1400       // narrower windows trade box width for clear room beside Atrás / Adelante
+        library.width = 1400
+        wait(0)
         const box = library.searchBox
         const field = box.field
         verify(field.visible)
         compare(field.objectName, "librarySearchField")
         compare(field.Accessible.role, Accessible.ComboBox)
         verify(field.Accessible.name !== "")
-        // Inside the title strip, centered on the window when there is room (G3: stable across pages).
-        verify(box.y >= 0 && box.y + box.height <= Theme.size.titleBar, "inside the title strip")
-        compare(box.width, Theme.searchBox.maxWidth)
-        verify(Math.abs(box.x + box.width / 2 - library.width / 2) <= 1 || box.x === box.minX, "centered on the window, or pushed by its left neighbours")
-        const settings = findChild(library, "openSettingsButton")
-        verify(box.x + box.width <= settings.mapToItem(library, 0, 0).x, "clear of the buttons at the right")
+        // In the strip, at its right end, on one line with Atrás / Adelante.
+        verify(box.y >= 0 && box.y + box.height <= Theme.stage.strip, "inside the strip")
+        fuzzyCompare(box.x + box.width, library.searchRight, 1)
         verify(box.x >= library.searchLeftBare - 1, "clear of Atrás / Adelante")
     }
 
@@ -67,15 +65,13 @@ TestCase {
         Backend.Settings.windowControls = "windows"
         const library = makeLibrary()
         library.width = Theme.size.windowMinWidth
-        library.sidebarDragWidth = Theme.size.sidebarMax     // widest sidebar the page allows
+        library.sidebarOpen = true
         wait(0)
         const box = library.searchBox
-        const settings = findChild(library, "openSettingsButton")
         verify(box.width >= Theme.size.iconButton, "still a usable target")
-        verify(box.width <= Theme.searchBox.maxWidth)
-        verify(box.x + box.width <= settings.mapToItem(library, 0, 0).x, "never under the settings button")
+        verify(box.x + box.width <= library.searchRight + 1, "never under the window's buttons")
         verify(box.x >= library.searchLeftBare - Theme.searchBox.gap, "never under Atrás / Adelante")
-        library.sidebarDragWidth = -1
+        library.sidebarOpen = false
     }
 
     function test_typing_opens_suggestions_without_navigating() {

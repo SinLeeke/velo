@@ -57,20 +57,16 @@ TestCase {
         const heart = findChild(info, "trackInfoHeart")
         verify(heart.x + heart.width <= info.moreButton.x)
     }
-    function test_lyrics_button_toggles_setting_and_opens_panel() {
+    function test_lyrics_button_opens_them_in_the_island() {
         const bar = make(barComponent)
         const button = findChild(bar, "playerBarLyrics")
         verify(button !== null)
-        let opened = 0
-        bar.sidePanelToggled.connect(() => opened++)
-        Backend.Settings.showLyrics = false
         button.clicked()
-        compare(Backend.Settings.showLyrics, true)
+        compare(bar.view, "lyrics")
         compare(button.active, true)
-        compare(opened, 1)
         button.clicked()
-        compare(Backend.Settings.showLyrics, false)
-        compare(opened, 1)
+        compare(bar.view, "")
+        compare(button.active, false)
     }
     function test_side_panel_header_uses_context_title() {
         const panel = make(panelComponent)

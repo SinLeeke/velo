@@ -72,7 +72,7 @@ Item {
         function consider(item) {
             if (!item.visible || item.width <= 0 || item.height <= 0) return
             const p = item.mapToItem(view, 0, 0)
-            if (p.y < view.height && p.y + item.height > 0 && p.x < view.width && p.x + item.width > 0)
+            if (p.y < view.height && p.y + item.height > 0.5 && p.x < view.width && p.x + item.width > 0)
                 rows.push({ item: item, x: p.x, y: p.y })
         }
         for (const child of view.contentItem.children) {

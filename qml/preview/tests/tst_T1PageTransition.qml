@@ -61,8 +61,8 @@ TestCase {
         const host = home.parent
         const entryX = []
         const exitX = []
-        host.enteringChanged.connect(() => { if (host.entering) entryX.push(host.x) })
-        host.swapRequested.connect(() => exitX.push(host.x))
+        host.enteringChanged.connect(() => { if (host.entering) entryX.push(host.scale - 1) })
+        host.swapRequested.connect(() => exitX.push(host.scale - 1))
         verify(Theme.pageTransition.exitMs + Theme.pageTransition.enterMs <= 280)
         lib.navigate("liked", "", "")
         compare(lib.currentPageItem, home)
