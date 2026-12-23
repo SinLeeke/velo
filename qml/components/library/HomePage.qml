@@ -681,37 +681,20 @@ Item {
                 width: parent.width
                 spacing: Theme.space.md
                 visible: recList.count > 0
-                property bool expanded: false
-                readonly property int shown: expanded ? recList.count : Math.min(recList.count, Theme.home.topTracksShown)
                 transform: Translate { id: recShift }
                 ShelfEntrance { id: recEntrance; item: recSection; shift: recShift }
-                SectionHeading { text: qsTr("Recomendado para ti") }
-                TextMetrics { id: recNumber; text: "00"; font.family: Theme.family; font.pixelSize: Theme.type.body; font.features: Theme.tabularFeatures }
-                ListView {
+                SectionHeading { z: 1; text: qsTr("Recomendado para ti") }
+                BillCrate {
                     id: recList
+                    objectName: "home_recList"
                     width: parent.width
-                    height: parent.shown * Theme.size.trackRow
-                    interactive: false
-                    clip: true
-                    reuseItems: true
+                    height: implicitHeight
+                    place: content.y + recSection.y + y - page.scrolled
+                    tall: page.height
+                    effectsAllowed: page.effectsAllowed
                     model: Backend.Library.recommendedTracks
-                    delegate: TrackRow {
-                        id: recRow
-                        width: recList.width - Theme.space.sm
-                        visible: index < recList.parent.shown
-                        numberWidth: Math.ceil(recNumber.advanceWidth)
-                        titleWidth: Math.max(0, width - 2 * Theme.trackList.rowInset - numberWidth - Theme.trackList.rowArt
-                                    - Theme.trackList.trailingWidth - 5 * Theme.space.md)
-                        albumWidth: 0
-                        addedWidth: 0
-                        onActiveFocusChanged: if (activeFocus) viewport.revealItem(recRow)
-                        playAction: i => Backend.Library.playRecommendedTrack(i)
-                    }
-                }
-                LibraryButton {
-                    visible: recList.count > Theme.home.topTracksShown
-                    text: parent.expanded ? qsTr("Ver menos") : qsTr("Ver más canciones")
-                    onClicked: parent.expanded = !parent.expanded
+                    count: Backend.Library.recommendedTracks ? Backend.Library.recommendedTracks.count : 0
+                    onFocused: piece => viewport.revealItem(piece)
                 }
             }
         }
