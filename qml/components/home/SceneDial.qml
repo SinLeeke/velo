@@ -39,11 +39,11 @@ FocusScope {
     onCountChanged: if (!touched || tuned >= count) tuned = Math.max(0, Math.floor((count - 1) / 2))
     readonly property Item station: count > tuned && tuned >= 0 ? list.itemAt(tuned) : null
     readonly property url light: station ? station.imageUrl : ""
-    readonly property rect lampSpot: Qt.rect(start + tuned * pitch - from - big * 2.4, crown - big * 0.72, big * 4.8, big * 1.6)
+    readonly property rect lampSpot: Qt.rect(start + tuned * pitch - from - big * 1.9, crown - big * 0.62, big * 3.8, big * 1.3)
     property real aim: tuned
     property real now: aim
     Behavior on now { enabled: dial.effectsAllowed; SpringAnimation { spring: Theme.scenes.dialSpring.spring; damping: Theme.scenes.dialSpring.damping; epsilon: 0.0008 } }
-    readonly property real locked: Math.max(0, 1 - 3.2 * Math.abs(now - Math.round(now)))
+    readonly property real locked: Math.max(0, Math.min(1, 1.7 - 4.4 * Math.abs(now - Math.round(now))))
     readonly property int nearest: Math.max(0, Math.min(count - 1, Math.round(now)))
     readonly property bool moving: now !== aim || pulse.running || arrive.running
     function tune(index) { touched = true; tuned = Math.max(0, Math.min(count - 1, index)); aim = Qt.binding(() => dial.tuned) }

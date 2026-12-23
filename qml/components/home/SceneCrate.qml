@@ -62,7 +62,7 @@ FocusScope {
     }
     property real roll: first
     property real look: current
-    property real up: entrance >= 1 ? 1 : 0
+    property real up: entrance >= 0.62 ? 1 : 0
     Behavior on roll { enabled: crate.effectsAllowed; SpringAnimation { spring: Theme.scenes.crateSpring.spring; damping: Theme.scenes.crateSpring.damping; epsilon: 0.001 } }
     Behavior on look { enabled: crate.effectsAllowed; SpringAnimation { spring: Theme.scenes.crateSpring.spring; damping: Theme.scenes.crateSpring.damping; epsilon: 0.001 } }
     Behavior on up { enabled: crate.effectsAllowed; SpringAnimation { spring: Theme.scenes.crateSpring.spring; damping: 0.30; epsilon: 0.001 } }

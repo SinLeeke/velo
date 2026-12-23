@@ -508,7 +508,7 @@ Item {
                 topPadding: Theme.scenes.air
                 spacing: Theme.scenes.titleGap
                 visible: Backend.Library.forYouAvailable && mixList.count > 0
-                SceneLight { page: page; section: mixSection; art: mixList.light; level: 1.3; spot: Qt.rect(mixList.lampSpot.x, mixList.y + mixList.lampSpot.y, mixList.lampSpot.width, mixList.lampSpot.height) }
+                SceneLight { page: page; section: mixSection; art: mixList.light; level: 0.95; spot: Qt.rect(mixList.lampSpot.x, mixList.y + mixList.lampSpot.y, mixList.lampSpot.width, mixList.lampSpot.height) }
                 SectionHeading { text: qsTr("Radios para ti") }
                 SceneDial {
                     id: mixList
