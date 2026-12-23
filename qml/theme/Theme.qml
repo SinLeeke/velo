@@ -2149,4 +2149,56 @@ QtObject {
         readonly property int haloRoom: 10
         readonly property int reflection: 16
     }
+
+    // Escenas de luz: «Proyector» y «Materia» (scenes/BeamScene, MatterScene, LightPointer).
+    readonly property QtObject lights: QtObject {
+        // The pointer: two followers with mass (rad/s, damping ratio) and the air it drags along.
+        readonly property real lightTurn: 15
+        readonly property real lightRatio: 0.42
+        readonly property real heavyTurn: 8.5
+        readonly property real heavyRatio: 0.34
+        readonly property real pushTurn: 9
+        readonly property real pushRatio: 0.40
+        readonly property real shove: 0.10             // px it drags the air per px/s ...
+        readonly property real shoveMost: 170          // ... and never more than this
+        readonly property real fastAt: 1500            // px/s that count as a full stir
+        readonly property real heatRise: 0.06          // seconds
+        readonly property real heatTau: 0.42
+        readonly property real nearTau: 0.22
+        readonly property real still: 0.004
+        // «Proyector»: the lens on the rim of the cover (its seat) and its beam (its aim). Radians from
+        // the top, clockwise; distances in sides of the cover.
+        readonly property real seatMid: 0.86           // the cover alone in the middle of the room ...
+        readonly property real seatSide: 1.10          // ... or with the lyrics at its side
+        readonly property real aimMid: 1.12
+        readonly property real aimSide: 1.76
+        readonly property real seatMost: 2.20          // below are the title and the controls
+        readonly property real rimMost: 0.62
+        readonly property real lensOut: 0.055          // how far it looks out
+        readonly property real seatTurn: 6.5           // rad/s; the glass is light, its beam is not
+        readonly property real seatRatio: 0.62
+        readonly property real aimTurn: 5.4
+        readonly property real aimRatio: 0.40
+        readonly property real swaySeat: 0.10
+        readonly property real swayAim: 0.16
+        readonly property real leanAim: 0.30
+        readonly property real patience: 3.2           // s without moving before it goes back to its own
+        readonly property real takeTau: 0.10
+        readonly property real leaveTau: 1.1
+        readonly property real throwRest: 1.55
+        readonly property real throwLeast: 0.55
+        readonly property real throwMost: 2.6
+        readonly property real throwTau: 0.22
+        readonly property real fanMost: 0.70
+        readonly property real fanLeast: 0.30
+        readonly property real fanNarrow: 0.14         // it closes as it aims farther
+        readonly property real fanIris: 0.40
+        readonly property real irisRest: 0.42
+        readonly property real irisKick: 0.55
+        readonly property real irisBass: 0.18
+        readonly property real irisHeat: 0.35
+        readonly property real irisTurn: 24
+        readonly property real irisRatio: 0.45
+        readonly property real stirFlow: 0.10          // turns/s the haze drifts while stirred
+    }
 }
