@@ -32,7 +32,8 @@ void main() {
     vec2 p = (px - art.xy - art.zw * 0.5) / (art.w * 0.5);      // -1..1 over the portrait
     vec2 uv = p * 0.5 + 0.5;
     vec3 ta, tb;
-    if (hasArt > 0.5) tonesOf(source, lod, ta, tb);
+    float lum = 0.3;
+    if (hasArt > 0.5) tonesOf(source, lod, ta, tb, lum);
     else { ta = toneOf(lightA.rgb); tb = toneOf(lightB.rgb); }
     float across = smoothstep(-1.1, 1.1, p.x);
     vec3 tone = mix(ta, tb, across);
@@ -49,7 +50,8 @@ void main() {
     // One spotlight from the ceiling, opening on its way down.
     float open = 0.34 + 0.27 * (p.y + 1.9), off = abs(p.x - 0.05 * p.y);
     float rays = smoothstep(open + 0.30, open - 0.16, off) * (0.75 + 0.5 * smoothstep(open - 0.30, open, off)) * smoothstep(1.0, -0.9, p.y) * dark;
-    vec3 back = tone * (haze * 0.50 * air + rays * beams * 0.20 * air) * lit * (1.0 + 0.45 * pulse) * ends;
+    vec3 back = tone * (haze * 0.50 * air + rays * beams * 0.20 * air) * lit * (1.0 + 0.45 * pulse) * ends
+        * mix(0.42, 1.0, smoothstep(0.03, 0.22, lum)) * mix(1.0, 0.55, smoothstep(0.45, 0.85, lum) * dark);      // a dark photo keeps its night
 
     // The figure.
     vec4 fig = vec4(0.0);
@@ -65,11 +67,12 @@ void main() {
             // Towards the edge only what is bright holds on (what is dark, on paper).
             float holds = mix(1.0 - l, l, dark);
             body *= mix(smoothstep(0.05, 0.55, holds + body * 0.75), 1.0, smoothstep(0.45, 0.95, body));
-            body *= smoothstep(1.0, 0.90, max(in_.x, in_.y));
+            body *= smoothstep(1.0, 0.70, max(in_.x, in_.y)) * smoothstep(-0.98, -0.48, p.y + wob * 0.5);
             // Lit: a deep curve and the two lights raking the sides. Waiting: its own colour, dim.
             vec3 deep = mix(face, face * face * (3.0 - 2.0 * face), 0.55);
             float rim = smoothstep(0.15, 0.95, length(p * vec2(1.0, 0.7)));
             vec3 shown = deep * mix(vec3(1.0), 0.35 + tone * 1.05, rim * 0.80) + tone * l * rim * 0.28;
+            shown *= mix(1.0, 0.74, smoothstep(0.45, 0.85, lum) * dark);       // and a white one does not blind
             vec3 shade = mix(mix(vec3(0.86), tone, 0.35) * (0.55 + 0.45 * l), tone * pow(l, 1.35) * 0.62 + tone * 0.018, dark);
             fig = vec4(mix(shade, shown, lit), 1.0) * body * mix(mix(0.55, 0.78, dark), 1.0, lit);
         }

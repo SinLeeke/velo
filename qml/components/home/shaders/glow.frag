@@ -29,8 +29,9 @@ layout(binding = 2) uniform sampler2D other;
 void main() {
     vec2 px = qt_TexCoord0 * itemSize;
     vec3 a0 = toneOf(lightA.rgb), b0 = toneOf(lightB.rgb), a1 = a0, b1 = b0;
-    if (hasA > 0.5 && turn < 0.999) tonesOf(source, lodA, a0, b0);
-    if (hasB > 0.5 && turn > 0.001) tonesOf(other, lodB, a1, b1);
+    float lum;
+    if (hasA > 0.5 && turn < 0.999) tonesOf(source, lodA, a0, b0, lum);
+    if (hasB > 0.5 && turn > 0.001) tonesOf(other, lodB, a1, b1, lum);
     vec3 a = mix(a0, a1, turn), b = mix(b0, b1, turn);
     vec2 p = (px - center * itemSize) / reach;
     float air = 0.74 + 0.52 * smoke(p * 1.3 + 3.0);

@@ -94,10 +94,10 @@ Item {
                 sourceComponent: BillStand {
                     index: slot.index
                     song: slot.model
-                    digit: songs.tallest * Theme.bill.numbers[slot.index]
+                    digit: songs.tallest * (Theme.bill.numbers[slot.index] || 0.4)
                     sleeve: slot.index === 0 ? songs.tallest * 0.80 : Math.min(digit * 0.60, slot.box.w * 0.70)
                     floorY: songs.floorY
-                    back: songs.tallest * Theme.bill.bases[slot.index]
+                    back: songs.tallest * (Theme.bill.bases[slot.index] || 0)
                     effectsAllowed: songs.effectsAllowed
                     near: songs.loaded && songs.near
                     seen: songs.seen
@@ -150,11 +150,10 @@ Item {
             id: grid
             x: -Theme.trackList.rowInset
             width: parent.width + Theme.trackList.rowInset
-            columns: songs.columns
-            rows: Math.ceil(songs.shown / columns)
+            rows: Math.max(1, Math.ceil(songs.shown / songs.columns))
             flow: Grid.TopToBottom
             columnSpacing: Theme.space.lg
-            readonly property real cell: (width - (columns - 1) * columnSpacing) / columns
+            readonly property real cell: (width - (songs.columns - 1) * columnSpacing) / songs.columns
             Repeater {
                 model: songs.model
                 delegate: Loader {

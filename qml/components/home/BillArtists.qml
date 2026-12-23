@@ -25,7 +25,7 @@ Item {
     readonly property real textWidth: Math.max(0, width - inset - tail)
     readonly property real side: Math.min(height * 0.98, textWidth * 0.52)
     readonly property real namesWidth: count > 1 ? textWidth * Theme.bill.namesShare : textWidth * 0.66
-    readonly property real middle: width - tail - side * (count > 2 ? 0.68 : 0.52)
+    readonly property real middle: width - tail - side * (count > 2 ? 0.64 : 0.52)
     readonly property bool near: place < tall + Theme.bill.near && place + height > -Theme.bill.near
     readonly property bool seen: place < tall && place + height > 0
     property int lit: 0
@@ -179,6 +179,8 @@ Item {
         onClicked: mouse => {
             const index = under(mouse.x, mouse.y)
             if (index < 0) return
+            const name = bill.named[index]
+            if (name) name.forceActiveFocus(Qt.MouseFocusReason)      // the keyboard goes on from here
             if (mouse.button === Qt.RightButton) { bill.lit = index; bill.openMenu(index, stand, mouse.x, mouse.y) }
             else if (index !== bill.litIndex) bill.lit = index
             else bill.opened(bill.people[index].objectId)
@@ -202,15 +204,17 @@ Item {
         visible: bill.near && bill.count > 1
     }
     FontMetrics { id: measure; font.family: Theme.family; font.pixelSize: 100; font.weight: Font.Black; font.letterSpacing: -4 }
-    // The first name as large as it fits, in one line or broken in two, whichever shouts louder.
+    // The first name as large as it fits, in one line or broken in two, whichever shouts louder. The
+    // others keep their size: it takes only the height they leave.
     readonly property var headline: {
         const name = count > 0 ? people[0].name : "", wide = namesWidth - Theme.px(30), tallest = Math.min(Theme.bill.headline, height * 0.36)
-        const one = Math.min(tallest, 100 * wide / Math.max(1, measure.advanceWidth(name) * 1.02))
+        const spare = height - lower.implicitHeight - 2 * names.spacing
+        const one = Math.min(tallest, spare / 1.1, 100 * wide / Math.max(1, measure.advanceWidth(name) * 1.02))
         let best = { text: name, size: one, low: false }
         const words = name.split(" ")
         for (let i = 1; i < words.length; ++i) {
             const a = words.slice(0, i).join(" "), b = words.slice(i).join(" ")
-            const size = Math.min(tallest * 0.74, 100 * wide / Math.max(1, Math.max(measure.advanceWidth(a), measure.advanceWidth(b)) * 1.02))
+            const size = Math.min(tallest * 0.74, spare / 2.2, 100 * wide / Math.max(1, Math.max(measure.advanceWidth(a), measure.advanceWidth(b)) * 1.02))
             if (size > best.size * 1.12) best = { text: a + "\n" + b, size: size, low: measure.advanceWidth(b) >= measure.advanceWidth(a) }
         }
         return { text: best.text, low: best.low, size: Math.floor(Math.max(Theme.px(34), best.size)) }
@@ -312,25 +316,30 @@ Item {
             opacity: bill.part(0.10, 0.45)
             transform: Translate { y: (1 - first.opacity) * Theme.px(40) }
         }
-        Repeater {
-            model: Theme.bill.tiers
-            delegate: Flow {
-                id: tier
-                required property int index
-                required property var modelData
-                readonly property real size: Math.round(Math.max(Theme.type.body, bill.height * modelData.size))
-                visible: bill.count > modelData.from
-                width: names.width
-                spacing: Math.round(size * 0.55)
-                opacity: bill.part(0.22 + 0.09 * index, 0.45)
-                transform: Translate { y: (1 - tier.opacity) * Theme.px(28) }
-                Repeater {
-                    model: Math.max(0, Math.min(bill.count, tier.modelData.to) - tier.modelData.from)
-                    delegate: Name {
-                        id: other
-                        required property int modelData
-                        index: tier.modelData.from + modelData
-                        size: tier.size
+        Column {
+            id: lower
+            width: parent.width
+            spacing: names.spacing
+            Repeater {
+                model: Theme.bill.tiers
+                delegate: Flow {
+                    id: tier
+                    required property int index
+                    required property var modelData
+                    readonly property real size: Math.round(Math.max(Theme.type.body, bill.height * modelData.size))
+                    visible: bill.count > modelData.from
+                    width: names.width
+                    spacing: Math.round(size * 0.55)
+                    opacity: bill.part(0.22 + 0.09 * index, 0.45)
+                    transform: Translate { y: (1 - tier.opacity) * Theme.px(28) }
+                    Repeater {
+                        model: Math.max(0, Math.min(bill.count, tier.modelData.to) - tier.modelData.from)
+                        delegate: Name {
+                            id: other
+                            required property int modelData
+                            index: tier.modelData.from + modelData
+                            size: tier.size
+                        }
                     }
                 }
             }

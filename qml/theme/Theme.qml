@@ -1467,7 +1467,6 @@ QtObject {
         readonly property var flipSpring: ({ spring: 2.2, damping: 0.44 })
         readonly property int crateDepth: 18           // sleeves drawn behind the first
         readonly property int pull: theme.px(46)       // a sleeve comes up this much under the pointer
-        readonly property int rulerH: theme.px(44)
         readonly property int told: 1700               // ms «En la cola» stays
     }
 
