@@ -11,8 +11,8 @@ use velo_player::LoadTarget;
 
 use super::{
     Env,
-    images::Generation,
-    rows::{THUMB_PX, file_url, image_of},
+    images::{Generation, cover_file},
+    rows::{file_url, image_of},
 };
 
 pub const HOME_ROLES: [&str; 4] = [
@@ -411,14 +411,13 @@ impl HomeCtl {
             let this = self.clone();
             let permits = permits.clone();
             self.env.rt.spawn(async move {
-                use velo_domain::CoverArtService;
                 let Ok(_permit) = permits.acquire_owned().await else {
                     return;
                 };
                 if this.images[model].current() != generation {
                     return;
                 }
-                let Ok(path) = this.env.covers.thumbnail(&url, THUMB_PX).await else {
+                let Some(path) = cover_file(&this.env.covers, &url).await else {
                     return;
                 };
                 let _inner = this.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -763,6 +762,68 @@ mod tests {
         );
         assert!(top_uris(&recent, -1).is_none());
         assert!(top_uris(&recent, 4).is_none());
+    }
+
+    #[test]
+    fn home_models_publish_high_resolution_covers_from_largest_spotify_image() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let (_dir, env) = super::super::test_env(&rt);
+            let server = MockServer::start().await;
+            let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_fn(640, 640, |x, y| {
+                image::Rgb([(x % 256) as u8, (y % 256) as u8, 60])
+            }));
+            let mut png = std::io::Cursor::new(Vec::new());
+            img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+            Mock::given(path("/640"))
+                .respond_with(ResponseTemplate::new(200).set_body_bytes(png.into_inner()))
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            let mut p = playlist("p1", "Uno");
+            p.images = vec![
+                velo_domain::ImageRef {
+                    url: format!("{}/64", server.uri()),
+                    width: Some(64),
+                    height: Some(64),
+                },
+                velo_domain::ImageRef {
+                    url: format!("{}/300", server.uri()),
+                    width: Some(300),
+                    height: Some(300),
+                },
+                velo_domain::ImageRef {
+                    url: format!("{}/640", server.uri()),
+                    width: Some(640),
+                    height: Some(640),
+                },
+            ];
+            let ctl = HomeCtl::new(&env, &super::super::player::PlayerCtl::for_test(&env));
+            let mut view = ctl.view.subscribe();
+            ctl.set_playlists("juan".into(), vec![p]);
+            let file = tokio::time::timeout(Duration::from_secs(4), async {
+                loop {
+                    let url = view
+                        .borrow_and_update()
+                        .models[1]
+                        .get(1)
+                        .and_then(|row| row["imageUrl"].as_str())
+                        .unwrap_or_default()
+                        .to_string();
+                    if !url.is_empty() {
+                        return url;
+                    }
+                    view.changed().await.unwrap();
+                }
+            })
+            .await
+            .unwrap();
+            let path = url::Url::parse(&file).unwrap().to_file_path().unwrap();
+            let decoded = image::open(&path).unwrap();
+            assert_eq!(decoded.width(), 600);
+            server.verify().await;
+        });
     }
 
     #[test]

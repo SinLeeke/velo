@@ -30,10 +30,17 @@ Item {
     readonly property int frontIndex: count > 0 ? ((front % count) + count) % count : 0
     readonly property var frontPiece: count > 0 ? cast[frontIndex] : null
     readonly property bool moving: position !== front || entry.running || out.running || leave.running
-    // Pictures are asked for once at the largest size seen, not at every step of a resize.
-    property real decodeSide: Theme.px(256)
-    onHeroChanged: if (hero > decodeSide) decodeSide = Math.ceil(hero / Theme.px(96)) * Theme.px(96)
-    Component.onCompleted: heroChanged()
+    // Quantized decode tiers follow each cover's real plane size without thrashing on resize
+    // or spending hero-sized textures on small distant covers.
+    function quantizeDecode(px) {
+        const step = Math.max(32, Theme.px(64))
+        return Math.max(step, Math.ceil(px / step) * step)
+    }
+    readonly property real heroDecode: quantizeDecode(hero)
+    readonly property real nearDecode: quantizeDecode(hero * places.size[1])
+    readonly property real farDecode: quantizeDecode(hero * places.size[2])
+    readonly property real decodeSide: heroDecode
+    Component.onCompleted: syncRecord()
     // Where the light goes with it: the front, drawn aside while the ring turns.
     readonly property real sway: Math.max(-1, Math.min(1, front - position)) * hero * 0.7
     readonly property real recordOut: Theme.stage.recordOut * hero
@@ -53,8 +60,14 @@ Item {
         return list[i] + (list[j] - list[i]) * f * f * (3 - 2 * f) * 0.5 + (list[j] - list[i]) * f * 0.5
     }
 
+    property bool snapping: false
+    function snapPosition() {
+        snapping = true
+        position = Qt.binding(() => front)
+        snapping = false
+    }
     Behavior on position {
-        enabled: ring.effectsAllowed && !drag.active
+        enabled: ring.effectsAllowed && !drag.active && !ring.snapping
         SpringAnimation { spring: Theme.stage.arcSpring.spring; damping: Theme.stage.arcSpring.damping; epsilon: 0.0015 }
     }
     // They walk in from the dark, the front one first.
@@ -69,16 +82,22 @@ Item {
     readonly property alias leaving: leave.running
     function swap(how) {
         change = how
-        if (!effectsAllowed || Theme.stage.arcEnter <= 0) { change(); return }
+        if (!effectsAllowed || Theme.stage.arcEnter <= 0) { change(); snapPosition(); return }
         entry.stop()
         leave.restart()
     }
     SequentialAnimation {
         id: leave
         NumberAnimation { target: ring; property: "stay"; to: 0; duration: Theme.stage.recordHide; easing.type: Easing.InCubic }
-        ScriptAction { script: { ring.entrance = 0; ring.stay = 1; ring.change(); ring.enter() } }
+        ScriptAction { script: { ring.entrance = 0; ring.stay = 1; ring.change(); ring.snapPosition(); ring.enter() } }
     }
-    onEffectsAllowedChanged: if (!effectsAllowed) { if (leave.running) { leave.stop(); change() } entry.stop(); entrance = 1; stay = 1 }
+    onEffectsAllowedChanged: {
+        if (!effectsAllowed) {
+            if (leave.running) { leave.stop(); if (change) change(); snapPosition() }
+            entry.stop(); entrance = 1; stay = 1
+        }
+        syncRecord()
+    }
 
     DragHandler {
         id: drag
@@ -105,45 +124,79 @@ Item {
         }
     }
 
-    // ---- the record of the one in front: it slides out once the piece has arrived.
+    // ---- the record of the one in front: parented inside its sleeve (z: -1) so it always stays
+    // behind its own cover and never detaches or passes over another piece during fast turns.
     readonly property bool sleeved: frontPiece !== null && frontPiece.kind !== "artist"
-    property real drawn: sleeved && Math.abs(position - front) < 0.12 && entrance === 1 ? 1 : 0
-    Behavior on drawn { enabled: ring.effectsAllowed; NumberAnimation { id: out; duration: ring.drawn > 0.5 ? Theme.stage.recordHide : Theme.stage.recordShow; easing.type: Easing.OutCubic } }
-    Item {
-        id: record
-        objectName: "stageRecord"
-        z: 95.5
-        width: ring.hero * 0.95
-        height: width
-        x: ring.middle - width / 2 + ring.recordOut * ring.drawn - ring.look * Theme.stage.parallaxNear
-        y: ring.floorAt - (ring.hero + height) / 2
-        visible: ring.drawn > 0.01 && ring.entrance > 0.5
-        opacity: ring.stay
-        Image {
-            id: label
-            visible: false
-            source: ring.frontPiece && ring.frontPiece.kind !== "liked" ? ring.frontPiece.imageUrl : ""
-            sourceSize: Qt.size(Theme.px(160), Theme.px(160))
-            fillMode: Image.PreserveAspectCrop
-            asynchronous: true
-            mipmap: true
-        }
-        ShaderEffect {
-            id: disc
-            anchors.fill: parent
-            property var source: label
-            property real spin: 0
-            property real pulse: Theme.v6.bass
-            property real hasArt: label.status === Image.Ready ? 1 : 0
-            property real side: width * Screen.devicePixelRatio
-            property color lightA: Theme.light.a
-            property color lightB: Theme.light.b
-            fragmentShader: Qt.resolvedUrl("../glass/shaders/disc.frag.qsb")
-            readonly property bool turns: record.visible && ring.effectsAllowed && Theme.v6.live && Backend.Player.isPlaying
-            // It stops where it is and goes on from there.
-            FrameAnimation { running: disc.turns; onTriggered: disc.spin = (disc.spin + 2 * Math.PI * frameTime * 1000 / Theme.stage.recordTurn) % (2 * Math.PI) }
-        }
+    readonly property bool settled: !drag.active && entrance === 1 && stay === 1
+        && !entry.running && !leave.running && Math.abs(position - front) < 0.12
+    property int recordOwner: -1
+    property string recordUri: ""
+    readonly property Item ownerPiece: recordOwner >= 0 && recordOwner < count && recordOwner < pieces.count
+        ? pieces.itemAt(recordOwner) : null
+    readonly property var ownerEntry: recordOwner >= 0 && recordOwner < count ? cast[recordOwner] : null
+    readonly property bool ownerMatches: ownerEntry !== null && ownerEntry.kind !== "artist"
+        && String(ownerEntry.uri || "") === recordUri
+    readonly property bool wantRecord: sleeved && settled && recordOwner === frontIndex && ownerMatches
+    property real drawn: 0
+    NumberAnimation {
+        id: out
+        target: ring
+        property: "drawn"
+        easing.type: Easing.OutCubic
+        onFinished: if (ring.drawn <= 0.01) ring.syncRecord()
     }
+    function syncRecord() {
+        const frontEntry = frontPiece
+        const frontUri = frontEntry ? String(frontEntry.uri || "") : ""
+        // If the piece that owned the record was replaced or removed from the cast, tuck at once.
+        if (recordOwner >= 0 && !ownerMatches) {
+            out.stop()
+            drawn = 0
+            recordOwner = -1
+            recordUri = ""
+        }
+        // Only hand the vinyl to the new front cover once it is fully tucked behind the old one.
+        if (drawn <= 0.01 && (recordOwner !== frontIndex || recordUri !== frontUri)) {
+            if (frontEntry && frontEntry.kind !== "artist") {
+                recordOwner = frontIndex
+                recordUri = frontUri
+            } else {
+                recordOwner = -1
+                recordUri = ""
+            }
+        }
+        const goal = wantRecord ? 1 : 0
+        if (!effectsAllowed || Theme.stage.recordShow <= 0) {
+            out.stop()
+            drawn = goal
+            if (drawn <= 0.01 && frontEntry && frontEntry.kind !== "artist"
+                    && (recordOwner !== frontIndex || recordUri !== frontUri)) {
+                recordOwner = frontIndex
+                recordUri = frontUri
+                drawn = wantRecord ? 1 : 0
+            }
+            return
+        }
+        if (Math.abs(drawn - goal) < 0.001) {
+            out.stop()
+            drawn = goal
+            return
+        }
+        if (out.running && out.to === goal) return
+        const full = goal > 0.5 ? Theme.stage.recordShow : Theme.stage.recordHide
+        const span = Math.abs(goal - drawn)
+        out.stop()
+        out.from = drawn
+        out.to = goal
+        out.duration = Math.max(1, Math.round(full * span))
+        out.start()
+    }
+    onFrontIndexChanged: syncRecord()
+    onFrontPieceChanged: syncRecord()
+    onSettledChanged: syncRecord()
+    onCastChanged: syncRecord()
+    onCountChanged: syncRecord()
+    onDrawnChanged: if (drawn <= 0.01 && !out.running) syncRecord()
 
     // A click that brought a piece to the front leaves it a moment to be opened by the second one,
     // which falls where the piece was.
@@ -162,6 +215,7 @@ Item {
     Repeater {
         id: pieces
         model: Theme.stage.pool
+        onCountChanged: ring.syncRecord()
         delegate: T.AbstractButton {
             id: piece
             objectName: "homeQuickTile" + index
@@ -177,6 +231,11 @@ Item {
             readonly property real near: present ? ring.at(ring.places.size, away) : 0       // its size, 1 in front
             readonly property bool first: index === ring.frontIndex
             readonly property alias art: art
+            readonly property alias body: body
+            readonly property real pieceDecode: !piece.visible ? ring.farDecode
+                : piece.first || piece.away < 0.75 ? ring.heroDecode
+                : piece.away < 1.75 ? ring.nearDecode
+                : ring.farDecode
             readonly property real come: {
                 const span = Theme.stage.arcEnter + 4 * Theme.stage.arcStep
                 const t = span <= 0 ? 1 : Math.max(0, Math.min(1, (ring.entrance * span - Math.min(4, away) * Theme.stage.arcStep) / Math.max(1, Theme.stage.arcEnter)))
@@ -245,7 +304,7 @@ Item {
                         heart: piece.kind === "liked"
                         portrait: piece.kind === "artist"
                         fallback: piece.kind === "artist" ? Qt.resolvedUrl("../../icons/person.svg") : Qt.resolvedUrl("../../icons/library_music.svg")
-                        decode: ring.decodeSide
+                        decode: piece.pieceDecode
                         lift: Theme.px(12) * piece.rise * (piece.first ? 0.4 : 1)
                         y: -lift
                         shade: ring.at(ring.places.shade, piece.away) * (1 - 0.8 * piece.rise)
@@ -269,13 +328,15 @@ Item {
                         border.color: Theme.focusRing
                     }
                     Loader {
+                        // Keep the play disc wholly inside the cover's bottom-right corner (~4 % side, min 10 px).
+                        readonly property real playInset: Math.max(10, Theme.px(10), Math.round(art.width * 0.04))
                         active: piece.away < 0.6 && piece.present
                         scale: Math.max(0.9, Math.min(1.4, ring.unit))
                         transformOrigin: Item.BottomRight
-                        anchors.right: parent.right
-                        anchors.bottom: parent.bottom
-                        anchors.rightMargin: -Theme.space.md
-                        anchors.bottomMargin: Theme.space.lg + art.lift
+                        anchors.right: art.right
+                        anchors.bottom: art.bottom
+                        anchors.rightMargin: playInset
+                        anchors.bottomMargin: playInset
                         sourceComponent: HoverPlayButton {
                             objectName: "homeQuickPlay"
                             overlayLensEnabled: false
@@ -290,6 +351,44 @@ Item {
                     }
                 }
             }
+        }
+    }
+    Item {
+        id: record
+        objectName: "stageRecord"
+        parent: ring.ownerPiece && ring.ownerPiece.body ? ring.ownerPiece.body : ring
+        z: -1
+        width: ring.hero * 0.95
+        height: width
+        x: (ring.hero - width) / 2 + ring.recordOut * ring.drawn
+        y: (ring.hero - height) / 2 - (ring.ownerPiece ? ring.ownerPiece.art.lift : 0)
+        visible: ring.ownerPiece !== null && ring.ownerPiece.visible && ring.drawn > 0.01 && ring.entrance > 0.5
+        opacity: 1
+        readonly property int labelDecodePx: Math.max(1, Math.ceil(ring.quantizeDecode(ring.hero * 0.38) * Math.max(1, Screen.devicePixelRatio)))
+        Image {
+            id: label
+            visible: false
+            source: ring.ownerEntry && ring.ownerEntry.kind !== "liked" ? ring.ownerEntry.imageUrl : ""
+            sourceSize: Qt.size(record.labelDecodePx, record.labelDecodePx)
+            fillMode: Image.PreserveAspectCrop
+            asynchronous: true
+            mipmap: true
+            smooth: true
+        }
+        ShaderEffect {
+            id: disc
+            anchors.fill: parent
+            property var source: label
+            property real spin: 0
+            property real pulse: Theme.v6.bass
+            property real hasArt: label.status === Image.Ready ? 1 : 0
+            property real side: width * Math.max(1, Screen.devicePixelRatio)
+            property color lightA: Theme.light.a
+            property color lightB: Theme.light.b
+            fragmentShader: Qt.resolvedUrl("../glass/shaders/disc.frag.qsb")
+            readonly property bool turns: record.visible && ring.effectsAllowed && Theme.v6.live && Backend.Player.isPlaying
+            // It stops where it is and goes on from there.
+            FrameAnimation { running: disc.turns; onTriggered: disc.spin = (disc.spin + 2 * Math.PI * frameTime * 1000 / Theme.stage.recordTurn) % (2 * Math.PI) }
         }
     }
     // The name of the piece under the pointer, over it. The one in front has the big title.

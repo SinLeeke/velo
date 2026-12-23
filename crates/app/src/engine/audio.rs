@@ -94,6 +94,8 @@ pub struct AudioCtl {
     /// Volumen que estaba sonando antes de una caída; nunca sustituir mute por 50 %.
     reconnect_volume: Mutex<Option<u8>>,
     preferences: RwLock<Option<Arc<super::prefs::Prefs>>>,
+    /// Último idioma efectivo sincronizado al DJ (permite probar sin carreras globales).
+    dj_language: Mutex<String>,
     /// Mixear por contexto: la playlist marcada pide fundido cruzado.
     mix_context: AtomicBool,
     pub(super) transitions: Arc<velo_domain::Result<TransitionStore>>,
@@ -161,6 +163,7 @@ impl AudioCtl {
             reconnects: Mutex::new(ReconnectBudget::default()),
             reconnect_volume: Mutex::new(None),
             preferences: RwLock::new(None),
+            dj_language: Mutex::new(String::new()),
             mix_context: AtomicBool::new(false),
             transitions: Arc::new(TransitionStore::new()),
             hooks: RwLock::new(Some(EngineHooks::player())),
@@ -188,7 +191,10 @@ impl AudioCtl {
     }
 
     pub fn bind_settings(&self, prefs: Arc<super::prefs::Prefs>) {
-        self.settings_runtime.saved(&prefs.settings());
+        let snapshot = prefs.settings();
+        velo_player::dj::set_state_dir(prefs.config_dir());
+        self.sync_dj_preferences(&snapshot);
+        self.settings_runtime.saved(&snapshot);
         *self.preferences.write().unwrap_or_else(|e| e.into_inner()) = Some(prefs);
     }
 
@@ -220,6 +226,7 @@ impl AudioCtl {
     }
 
     pub fn publish_hot_settings(&self, settings: &velo_domain::Settings) {
+        self.sync_dj_preferences(settings);
         let hooks = *self.hooks.read().unwrap_or_else(|e| e.into_inner());
         if let (Some(hooks), Some(engine)) = (hooks, self.engine()) {
             let generation = self.generation.load(Ordering::SeqCst);
@@ -495,6 +502,7 @@ impl AudioCtl {
             .map(|p| p.settings());
         let hooks = *self.hooks.read().unwrap_or_else(|e| e.into_inner());
         if let Some(settings) = &snapshot {
+            self.sync_dj_preferences(settings);
             if self
                 .settings_runtime
                 .restore_proxy(settings, hooks.is_some())
@@ -674,21 +682,8 @@ impl AudioCtl {
                     let _ = self.errors.send(error.to_string());
                 }
             }
-            if let Some(language) = &state.dj.language {
-                self.remember_dj_language(language);
-            }
             self.state.send_replace(state);
         })
-    }
-
-    /// Se guarda para nombrar bien las voces también antes de que el DJ vuelva a hablar.
-    fn remember_dj_language(&self, language: &str) {
-        let preferences = self.preferences.read().unwrap_or_else(|e| e.into_inner());
-        if let Some(prefs) = preferences.as_ref()
-            && prefs.settings().playback.dj_language != language
-        {
-            prefs.update_settings(|s| s.playback.dj_language = language.to_owned());
-        }
     }
 
     fn with_current_engine(&self, generation: u64, publish: impl FnOnce()) -> bool {
@@ -818,6 +813,24 @@ impl AudioCtl {
             let _ = tokio::time::timeout(EXIT_TIMEOUT, engine.shutdown()).await;
         });
     }
+    /// Mantiene sincronizados la voz y el idioma del DJ en el arranque, cambios en caliente y
+    /// reconexiones (sin depender de que QML haya instanciado `Settings`).
+    fn sync_dj_preferences(&self, settings: &velo_domain::Settings) {
+        velo_player::dj::set_voice_override(settings.playback.dj_voice.parse().ok());
+        let language = velo_player::dj::set_language_override(
+            &settings.playback.dj_language,
+            &settings.appearance.language,
+        );
+        *self.dj_language.lock().unwrap_or_else(|e| e.into_inner()) = language;
+    }
+
+    #[cfg(test)]
+    fn synced_dj_language(&self) -> String {
+        self.dj_language
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
 }
 
 /// Last hot settings pushed to an engine: (generation, eq, output buffer, private session, mix).
@@ -924,20 +937,48 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_language_the_dj_spoke_is_kept_for_the_voice_names() {
+    async fn spotify_narration_never_overwrites_dj_language_and_settings_sync_both_languages() {
         let dir = tempfile::tempdir().unwrap();
         let prefs = super::super::prefs::Prefs::for_test(
             tokio::runtime::Handle::current(),
             dir.path().to_path_buf(),
         );
+        prefs.update_settings(|s| {
+            s.appearance.language = "es".into();
+            s.playback.dj_language.clear();
+        });
         let audio = AudioCtl::new(
             tokio::runtime::Handle::current(),
             broadcast::channel(1).0,
             "Velo",
         );
         audio.bind_settings(prefs.clone());
-        audio.remember_dj_language("en-US");
-        assert_eq!(prefs.settings().playback.dj_language, "en-US");
+        assert!(velo_player::dj::is_spanish(&audio.synced_dj_language()));
+        // Una narración en inglés reportada por el motor jamás pisa `dj_language` (vacío = auto).
+        let mut english = EngineState::default();
+        english.dj.language = Some("en-US".into());
+        assert!(audio.publish_forwarded(0, english.clone(), (0, 0, 0)));
+        assert_eq!(prefs.settings().playback.dj_language, "");
+        assert!(velo_player::dj::is_spanish(&audio.synced_dj_language()));
+
+        // Al cambiar la app a inglés, el idioma del DJ cambia a inglés y una narración en español
+        // tampoco pisa el ajuste.
+        prefs.update_settings(|s| s.appearance.language = "en".into());
+        audio.publish_hot_settings(&prefs.settings());
+        assert!(!velo_player::dj::is_spanish(&audio.synced_dj_language()));
+        let mut spanish = EngineState::default();
+        spanish.dj.language = Some("es-MX".into());
+        assert!(audio.publish_forwarded(0, spanish, (0, 0, 0)));
+        assert_eq!(prefs.settings().playback.dj_language, "");
+        assert!(!velo_player::dj::is_spanish(&audio.synced_dj_language()));
+
+        // Con ajuste manual `dj_language`, este gana sobre el idioma de la app.
+        prefs.update_settings(|s| s.playback.dj_language = "es-CL".into());
+        audio.publish_hot_settings(&prefs.settings());
+        assert_eq!(audio.synced_dj_language(), "es-CL");
+        assert!(audio.publish_forwarded(0, english, (0, 0, 0)));
+        assert_eq!(prefs.settings().playback.dj_language, "es-CL");
+        assert_eq!(audio.synced_dj_language(), "es-CL");
     }
 
     #[tokio::test]

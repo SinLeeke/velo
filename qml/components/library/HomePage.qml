@@ -283,6 +283,8 @@ Item {
         id: viewport
         SmoothWheel { id: viewportWheel; parent: viewport }
         objectName: "homeCardViewport"
+        property bool veloNoDrag: false
+        property bool veloNoDragSubtree: page.scrolled >= Theme.px(30)
         width: page.width
         height: page.height
         contentWidth: width

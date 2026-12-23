@@ -126,6 +126,15 @@ impl ActionsCtl {
         self.env.account.api()
     }
 
+    /// Idioma efectivo del DJ según `dj_language`, el idioma de la app y el del sistema.
+    fn dj_language(&self) -> String {
+        let settings = self.env.prefs.settings();
+        velo_player::dj::expected_language_for(
+            &settings.playback.dj_language,
+            &settings.appearance.language,
+        )
+    }
+
     pub fn request_credits(self: &Arc<Self>, uri: String) {
         let generation = self.credits_generation.fetch_add(1, Ordering::SeqCst) + 1;
         let Some(engine) = self.env.audio.engine() else {
@@ -183,6 +192,11 @@ impl ActionsCtl {
                     return Ok(());
                 }
                 let engine = this.env.audio.engine().ok_or(VeloError::NoActiveDevice)?;
+                let settings = this.env.prefs.settings();
+                velo_player::dj::set_language_override(
+                    &settings.playback.dj_language,
+                    &settings.appearance.language,
+                );
                 this.env.audio.set_chosen_device(None);
                 let result = engine.start_dj().await;
                 if !this.player.playback_current(generation) {
@@ -270,7 +284,7 @@ impl ActionsCtl {
 
     async fn run_dj_request(&self, input: DjRequestInput, generation: u64, playback: u64) {
         let result = self.prepare_dj_request(input).await;
-        let (engine, first_uri, previous_occurrence, announcement) = {
+        let (engine, first_uri, previous_occurrence, announcement, language) = {
             let mut request = self.dj_request.lock().unwrap_or_else(|e| e.into_inner());
             if request.generation != generation {
                 return;
@@ -317,13 +331,19 @@ impl ActionsCtl {
                 plan.label,
                 None,
             );
-            (engine, first_uri, previous_occurrence, plan.announcement)
+            (
+                engine,
+                first_uri,
+                previous_occurrence,
+                plan.announcement,
+                plan.language,
+            )
         };
 
         let Some(phrase) = announcement else { return };
         let Ok(Ok(clip)) = tokio::time::timeout(
             Duration::from_secs(8),
-            velo_player::dj::fetch_phrase_voice(engine.session(), &phrase),
+            velo_player::dj::fetch_phrase_voice_in(engine.session(), &phrase, &language),
         )
         .await
         else {
@@ -350,6 +370,7 @@ impl ActionsCtl {
         if request.generation == generation
             && self.dj_request_playback_current(&engine, playback)
             && first_is_playing(&state.borrow())
+            && velo_player::dj::same_language(&language, &self.dj_language())
         {
             engine.dj_announce(clip);
         }
@@ -372,10 +393,13 @@ impl ActionsCtl {
         let engine = self.env.audio.engine().ok_or_else(|| {
             "La sesión de audio cambió. Vuelve a pedirle música al DJ.".to_owned()
         })?;
+        let language = self.dj_language();
         let result = match input {
-            DjRequestInput::Text(query) => plan_dj_request(&engine, &query).await?,
-            DjRequestInput::Playlist(id) => Some(self.plan_playlist_dj(&engine, &id).await?),
-            DjRequestInput::Mood(mood) => self.plan_mood_dj(&engine, mood).await?,
+            DjRequestInput::Text(query) => plan_dj_request(&engine, &query, &language).await?,
+            DjRequestInput::Playlist(id) => {
+                Some(self.plan_playlist_dj(&engine, &id, &language).await?)
+            }
+            DjRequestInput::Mood(mood) => self.plan_mood_dj(&engine, mood, &language).await?,
         };
         Ok(result.map(|plan| (engine, plan)))
     }
@@ -384,6 +408,7 @@ impl ActionsCtl {
         &self,
         engine: &Engine,
         id: &str,
+        language: &str,
     ) -> std::result::Result<DjRequestPlan, String> {
         use super::sidebar::HistoryReader;
 
@@ -406,7 +431,8 @@ impl ActionsCtl {
         }
         Ok(DjRequestPlan {
             uris: dj_request::track_list(Some(first), station),
-            announcement: Some(format!("Arranco con algo de {name}.")),
+            announcement: Some(dj_request::playlist_announcement_for(language, &name)),
+            language: language.to_owned(),
             label: name,
             radio_start: 1,
         })
@@ -418,6 +444,7 @@ impl ActionsCtl {
         &self,
         engine: &Engine,
         mood: &'static dj_mood::Mood,
+        language: &str,
     ) -> std::result::Result<Option<DjRequestPlan>, String> {
         use super::sidebar::HistoryReader;
         use std::{
@@ -487,11 +514,12 @@ impl ActionsCtl {
         };
         let announcement = dj_request::track_details(engine.session(), first)
             .await
-            .map(|(title, artist)| mood.announcement(&title, &artist, mix));
+            .map(|(title, artist)| mood.announcement_for(language, &title, &artist, mix));
         Ok(Some(DjRequestPlan {
             uris: order,
             label: mood.label.into(),
             announcement,
+            language: language.to_owned(),
             radio_start: usize::from(opening.is_some()),
         }))
     }
@@ -563,14 +591,16 @@ impl ActionsCtl {
             if speaking(&engine) {
                 return;
             }
-            let language =
-                velo_player::dj::expected_language(&this.env.prefs.settings().playback.dj_language);
+            let language = this.dj_language();
             let clip = tokio::time::timeout(
                 Duration::from_secs(8),
                 velo_player::dj::fetch_sample_voice(engine.session(), &language),
             )
             .await;
-            if !current() || speaking(&engine) {
+            if !current()
+                || speaking(&engine)
+                || !velo_player::dj::same_language(&language, &this.dj_language())
+            {
                 return;
             }
             match clip {
@@ -1055,12 +1085,14 @@ struct DjRequestPlan {
     uris: Vec<String>,
     label: String,
     announcement: Option<String>,
+    language: String,
     radio_start: usize,
 }
 
 async fn plan_dj_request(
     engine: &Engine,
     query: &str,
+    language: &str,
 ) -> std::result::Result<Option<DjRequestPlan>, String> {
     let results = catalog::search(engine.session(), query, 0, 10)
         .await
@@ -1094,7 +1126,7 @@ async fn plan_dj_request(
     };
     let (label, announcement) = match details {
         Some((title, artist)) => {
-            let phrase = dj_request::announcement(query, &title, &artist);
+            let phrase = dj_request::announcement_for(language, query, &title, &artist);
             let label = if artist.is_empty() {
                 title
             } else {
@@ -1111,6 +1143,7 @@ async fn plan_dj_request(
         uris,
         label,
         announcement,
+        language: language.to_owned(),
         radio_start: usize::from(track.is_some()),
     }))
 }
@@ -1215,6 +1248,46 @@ mod dj_request_tests {
             );
         }
         assert_eq!(dj_request_seed("otro", &SearchResults::default()), None);
+    }
+
+    #[test]
+    fn dj_language_uses_dj_setting_or_app_language_when_auto() {
+        let rt = super::super::r4b_test_support::runtime();
+        let (_dir, env) = super::super::test_env(&rt);
+        let player = PlayerCtl::for_test(&env);
+        let actions = ActionsCtl::start(&env, &player);
+        // App en español.
+        env.prefs.update_settings(|s| {
+            s.playback.dj_language.clear();
+            s.appearance.language = "es".into();
+        });
+        assert!(velo_player::dj::is_spanish(&actions.dj_language()));
+        // App en inglés.
+        env.prefs.update_settings(|s| {
+            s.playback.dj_language.clear();
+            s.appearance.language = "en".into();
+        });
+        assert!(!velo_player::dj::is_spanish(&actions.dj_language()));
+        // App en «Sistema» sigue el idioma del sistema.
+        env.prefs.update_settings(|s| {
+            s.playback.dj_language.clear();
+            s.appearance.language = "system".into();
+        });
+        assert_eq!(
+            actions.dj_language(),
+            velo_player::dj::resolve_language("", "system", &velo_player::dj::preferred_locale())
+        );
+        // Ajuste manual `dj_language` gana sobre el idioma de la app en ambos sentidos.
+        env.prefs.update_settings(|s| {
+            s.appearance.language = "es".into();
+            s.playback.dj_language = "en-US".into();
+        });
+        assert_eq!(actions.dj_language(), "en-US");
+        env.prefs.update_settings(|s| {
+            s.appearance.language = "en".into();
+            s.playback.dj_language = "es".into();
+        });
+        assert!(velo_player::dj::is_spanish(&actions.dj_language()));
     }
 
     #[test]

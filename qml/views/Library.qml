@@ -71,7 +71,8 @@ Item {
     }
     // The middle of what the page has, between the side bar and the panel at the right.
     readonly property real stageAxis: (width - rightInset + Theme.stage.side) / 2
-    readonly property real titleInset: Theme.size.titleBar
+    readonly property real titleInset: Window.window && "titleBarHeight" in Window.window
+                                       ? Window.window.titleBarHeight : Theme.px(56)
     // Windows-style caption buttons sit at the top right of the title strip; keep clear of them.
     readonly property real chromeTrailing: Backend.Settings.windowControls === "windows" ? 3 * Theme.windowControls.buttonWidth : 0
     property var history: []
@@ -369,10 +370,10 @@ Item {
         property real slide: root.libraryDrawer ? 1 : 0
         Behavior on slide { enabled: Theme.motion.scale > 0; NumberAnimation { duration: Theme.stage.drawerMs; easing.type: Easing.OutQuint } }
         x: Theme.stage.edge
-        y: Theme.stage.dockTop
+        y: root.libraryDrawer ? Theme.stage.strip : Theme.stage.dockTop
         z: root.libraryDrawer || slide > 0 ? 30 : 6
         width: Math.max(root.sideNow, Theme.stage.dock + (Theme.stage.drawer - Theme.stage.dock) * slide)
-        height: root.height - Theme.stage.dockTop - Theme.stage.edge - remoteStrip.reserve
+        height: root.height - y - Theme.stage.edge - remoteStrip.reserve
         openness: Math.max(0, Math.min(1, (width - Theme.stage.dock) / Math.max(1, Theme.stage.drawer - Theme.stage.dock)))
         rail: root.sidebarRail
         floating: root.libraryDrawer
@@ -386,6 +387,7 @@ Item {
     // The drawer closes on a click anywhere else, or with Escape.
     MouseArea {
         anchors.fill: parent
+        anchors.topMargin: root.titleInset
         z: 29
         visible: root.libraryDrawer
         acceptedButtons: Qt.AllButtons
@@ -449,6 +451,8 @@ Item {
     }
     Row {
         id: navigation
+        objectName: "libraryNavigation"
+        property bool veloNoDrag: true
         x: Theme.stage.left
         y: Theme.stage.stripY
         z: 7

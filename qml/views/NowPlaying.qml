@@ -182,6 +182,8 @@ FocusScope {
     // player bar in the library.
     readonly property real queueBottomReserve: bandReserve
     // T8: the title strip's sleep timer stays left of the tool pill (Main → TitleBar).
+    readonly property real titleStripHeight: Window.window && "titleBarHeight" in Window.window
+                                             ? Window.window.titleBarHeight : Theme.px(56)
     readonly property real titleTrailingReserve: width - toolPill.x + Theme.space.md
     readonly property Item themeButton: toolPill.themeButton   // light/dark is born here (Main → ThemeReveal)
 
@@ -326,7 +328,7 @@ FocusScope {
     Item {
         id: backgroundTap
         objectName: "npBackgroundTap"
-        y: Theme.size.titleBar
+        y: root.titleStripHeight
         width: root.contentWidth
         height: root.height - y
         Accessible.role: Accessible.Pane
@@ -378,20 +380,23 @@ FocusScope {
         id: closeButton
         objectName: "npCloseButton"
         z: 2
-        x: Theme.space.lg
-        y: Theme.size.titleBar - Theme.space.sm
-        width: Theme.size.iconButton - Theme.space.xs
+        readonly property bool macControls: Settings.windowControls !== "windows"
+        readonly property real lightsRight: Theme.frame.lightsX
+                                            + 3 * Theme.windowControls.trafficDiameter
+                                            + 2 * Theme.windowControls.trafficGap
+        x: macControls ? lightsRight + Theme.windowControls.trafficGap / 2 + Math.max(32, Theme.space.xxl)
+                       : Theme.space.lg
+        y: Math.round((root.titleStripHeight - height) / 2)
+        width: Math.max(40, Theme.px(40))
         height: width
         text: qsTr("Volver a la biblioteca")
         Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
         Keys.onReturnPressed: clicked()
         Keys.onEnterPressed: clicked()
         NowPlayingToolTip { button: closeButton }
-        // With Windows caption buttons an "X" up here would read as the window's close: a chevron
-        // (Now Playing folds down into the player bar). The macOS-style discs keep ref_01's X.
-        iconSource: Settings.windowControls === "windows" ? Qt.resolvedUrl("../icons/expand_more.svg")
-                                                         : Qt.resolvedUrl("../icons/close.svg")
-        iconSize: Theme.icon.sm
+        // Always a downward chevron (fold back into the library), never an "X" next to window close.
+        iconSource: Qt.resolvedUrl("../icons/expand_more.svg")
+        iconSize: Theme.icon.md
         ink: Theme.cover.ink
         restFill: Theme.cover.pill
         hoverFill: Theme.cover.pillHover
@@ -402,12 +407,13 @@ FocusScope {
 
     ToolPill {
         id: toolPill
+        objectName: "npToolPill"
         pressBlocked: root.pressClosesPopup
         z: 2
         anchors.right: parent.right
         // Clear of the Windows-style caption buttons when that style is chosen.
         anchors.rightMargin: Theme.space.lg + (Settings.windowControls === "windows" ? 3 * Theme.caption.buttonWidth : 0)
-        y: Theme.space.md
+        y: Math.round((root.titleStripHeight - height) / 2)
         opacity: root.topIn
         transform: Translate { y: -(1 - root.topIn) * Theme.motion.npTopDrop }
         lyricsActive: Settings.showLyrics
@@ -488,7 +494,7 @@ FocusScope {
     Item {
         id: leftArea
         x: 0
-        y: Theme.size.titleBar
+        y: root.titleStripHeight
         width: root.rightColumnShown ? Math.round(root.contentWidth * Theme.nowPlaying.leftColumnRatio) : root.contentWidth
         height: root.height - y - root.bandReserve
         transform: Translate { id: columnShift }

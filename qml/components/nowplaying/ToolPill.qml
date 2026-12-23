@@ -11,6 +11,7 @@ import "../../theme"
 // went back to the library (the close disc already does): it now opens the devices popover.
 Rectangle {
     id: root
+    property bool veloNoDrag: true
 
     property bool lyricsActive: true
     // T4: false hides the lyrics button (no reliable playback progress to follow the song).

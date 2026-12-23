@@ -51,7 +51,7 @@ extern "C" void velo_media_window_changed(std::uintptr_t hwnd);
 namespace {
 
 constexpr int kResizeBorder = 6;     // resize band inside the client area, logical px
-constexpr int kDefaultTitleBar = 44; // Theme.size.titleBar, used if the property is missing
+constexpr int kDefaultTitleBar = 56; // Main.titleBarHeight, used if the property is missing
 
 QQuickWindow *rootWindow(QQmlApplicationEngine *engine)
 {
@@ -68,10 +68,12 @@ QQuickWindow *rootWindow(QQmlApplicationEngine *engine)
 // Does this item take clicks, so the title bar must not drag the window over it?
 //   - `property bool veloNoDrag` on the item decides explicitly (true: clicks, false: drag);
 //   - MouseArea that accepts a button; any Qt Quick Controls control except plain containers
-//     (Pane, Page, Frame...); Flickable/ListView; text inputs;
-//   - an item with an enabled TapHandler or DragHandler.
+//     (Pane, Page, Frame...); text inputs;
+//   - an item with an enabled TapHandler, or a compact item with an enabled DragHandler.
+// Full-page Flickables and full-stage DragHandlers (e.g. CoverRing) do not block the title strip,
+// while their own interactive controls inside the strip still do unless `veloNoDragSubtree` is set.
 // HoverHandler and hover-only MouseAreas do not block dragging.
-bool takesClicks(const QQuickItem *item)
+bool takesClicks(const QQuickItem *item, int titleBarLogical)
 {
     const QVariant explicitFlag = item->property("veloNoDrag");
     if (explicitFlag.isValid())
@@ -80,30 +82,35 @@ bool takesClicks(const QQuickItem *item)
         return item->acceptedMouseButtons() != Qt::NoButton;
     if (item->inherits("QQuickControl"))
         return !item->inherits("QQuickPane") && !item->inherits("QQuickContainer");
-    if (item->inherits("QQuickFlickable") || item->inherits("QQuickTextInput")
-        || item->inherits("QQuickTextEdit"))
+    if (item->inherits("QQuickTextInput") || item->inherits("QQuickTextEdit"))
         return true;
+    const bool fullPageOverlay = item->height() > titleBarLogical * 1.5;
     const auto children = item->children();
     for (const QObject *child : children) {
-        if ((child->inherits("QQuickTapHandler") || child->inherits("QQuickDragHandler"))
+        if (child->inherits("QQuickTapHandler") && child->property("enabled").toBool())
+            return true;
+        if (!fullPageOverlay && child->inherits("QQuickDragHandler")
             && child->property("enabled").toBool())
             return true;
     }
     return false;
 }
 
-bool interactiveAt(QQuickItem *item, const QPointF &scenePos)
+bool interactiveAt(QQuickItem *item, const QPointF &scenePos, int titleBarLogical)
 {
     if (!item->isVisible() || !item->isEnabled() || item->opacity() <= 0.0)
+        return false;
+    const QVariant skipSubtree = item->property("veloNoDragSubtree");
+    if (skipSubtree.isValid() && skipSubtree.toBool())
         return false;
     const bool inside = item->contains(item->mapFromScene(scenePos));
     if (item->clip() && !inside)
         return false;
-    if (inside && takesClicks(item))
+    if (inside && takesClicks(item, titleBarLogical))
         return true;
     const auto children = item->childItems();
     for (QQuickItem *child : children) {
-        if (interactiveAt(child, scenePos))
+        if (interactiveAt(child, scenePos, titleBarLogical))
             return true;
     }
     return false;
@@ -316,7 +323,7 @@ private:
             // https://learn.microsoft.com/windows/apps/desktop/modernize/ui/apply-snap-layout-menu
             // QRectF is in QML scene pixels, so zoom/DPI changes need no native constants.
             const QRectF maximize = m_window->property("veloMaximizeButtonRect").toRectF();
-            in.overInteractive = interactiveAt(m_window->contentItem(), scenePos);
+            in.overInteractive = interactiveAt(m_window->contentItem(), scenePos, titleBarLogical);
             if (maximize.contains(scenePos) && (GetWindowLongPtrW(m_hwnd, GWL_STYLE) & WS_MAXIMIZEBOX)) {
                 in.overInteractive = true;
                 // Keep Rust's existing priority for interactive caption items.

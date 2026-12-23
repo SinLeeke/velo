@@ -86,15 +86,43 @@ pub async fn track_details(session: &Session, uri: &str) -> Option<(String, Stri
 }
 
 pub fn announcement(query: &str, title: &str, artist: &str) -> String {
+    announcement_for(&crate::dj::active_language(), query, title, artist)
+}
+
+/// Frase de anuncio de un pedido en el idioma activo del DJ.
+pub fn announcement_for(language: &str, query: &str, title: &str, artist: &str) -> String {
+    let spanish = crate::dj::is_spanish(language);
     let artist = if artist.is_empty() {
-        "artista desconocido"
+        if spanish {
+            "artista desconocido"
+        } else {
+            "unknown artist"
+        }
     } else {
         artist
     };
-    match RandomState::new().hash_one(()) % 3 {
-        0 => format!("Va {title}, de {artist}. Lo que sigue va por ese lado."),
-        1 => format!("Pediste {query}. Arranco con {title} y sigo por ahí."),
-        _ => format!("Sale {title}. Después, más de lo mismo pero distinto."),
+    let pick = RandomState::new().hash_one(()) % 3;
+    if spanish {
+        match pick {
+            0 => format!("Va {title}, de {artist}. Lo que sigue va por ese lado."),
+            1 => format!("Pediste {query}. Arranco con {title} y sigo por ahí."),
+            _ => format!("Sale {title}. Después, más de lo mismo pero distinto."),
+        }
+    } else {
+        match pick {
+            0 => format!("Here is {title}, by {artist}. More like it coming up."),
+            1 => format!("You asked for {query}. Starting with {title} and going from there."),
+            _ => format!("Playing {title}. More with that vibe right after."),
+        }
+    }
+}
+
+/// Frase de inicio del DJ para una playlist en el idioma activo.
+pub fn playlist_announcement_for(language: &str, name: &str) -> String {
+    if crate::dj::is_spanish(language) {
+        format!("Arranco con algo de {name}.")
+    } else {
+        format!("Starting with something from {name}.")
     }
 }
 
@@ -136,5 +164,23 @@ mod tests {
         assert_eq!(seeds.iter().collect::<HashSet<_>>().len(), 5);
         assert_eq!(playlist_seeds(vec![uris[0].clone()], &[]), uris[..1]);
         assert!(playlist_seeds(vec!["spotify:local:a:b:c:1".into()], &[]).is_empty());
+    }
+
+    #[test]
+    fn announcements_follow_the_selected_dj_language() {
+        let es = announcement_for("es-CL", "rock", "Nube", "Iria");
+        assert!(es.contains("Nube"));
+        assert!(!es.contains("Starting with") && !es.contains("Here is") && !es.contains("Playing"));
+        let en = announcement_for("en-US", "rock", "Nube", "Iria");
+        assert!(en.contains("Nube"));
+        assert!(!en.contains("Arranco") && !en.contains("Sale") && !en.contains("Va "));
+        assert_eq!(
+            playlist_announcement_for("es-MX", "Favoritas"),
+            "Arranco con algo de Favoritas."
+        );
+        assert_eq!(
+            playlist_announcement_for("en-US", "Favorites"),
+            "Starting with something from Favorites."
+        );
     }
 }

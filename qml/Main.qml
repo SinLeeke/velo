@@ -15,7 +15,7 @@ Window {
     id: root
 
     // Read by the native chrome.
-    property int titleBarHeight: Theme.size.titleBar   // draggable strip height (logical px)
+    property int titleBarHeight: Theme.px(56)          // draggable strip height (logical px)
     property bool darkChrome: Theme.dark               // dark DWM frame / system menu
     property bool mica: false                          // set by the app when VELO_MICA=1
     property bool closeToTray: Backend.Settings.closeToTray
@@ -355,6 +355,7 @@ Window {
         QueuePanel {
             id: queuePanel
             z: 2
+            anchors.topMargin: Theme.stage.strip
             onCover: root.shownView === "nowplaying"
             // G4: it always ends above the bottom controls: the player bar in the library, the
             // visualizer band's reserve in Now Playing.
@@ -418,7 +419,7 @@ Window {
         }
         UpdateNotice {
             anchors.horizontalCenter: parent.horizontalCenter
-            y: appToast.shown ? appToast.y + appToast.height + Theme.space.sm : Theme.size.titleBar + Theme.space.md
+            y: appToast.shown ? appToast.y + appToast.height + Theme.space.sm : root.titleBarHeight + Theme.space.md
             z: appToast.z
             // The notice glides to/from the slot under the Toast instead of jumping (position only).
             Behavior on y { YAnimator { duration: Theme.motion.base; easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut } }

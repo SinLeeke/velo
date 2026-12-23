@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Templates as T
 import QtQuick.Controls.impl
 import QtQuick.Effects
 import "../../theme"
@@ -7,11 +8,18 @@ import Velo.Backend as Backend
 // Transparent title bar strip laid over the window content.
 // On Windows, dragging, double-click to maximize, Snap and the system menu come from the
 // native hit test (WM_NCHITTEST → HTCAPTION over this strip, crates/app/cpp/window_chrome.cpp).
-// Anything inside the strip that takes clicks stays clickable: MouseArea, Controls, Flickable,
-// or any item declaring `property bool veloNoDrag: true` (e.g. items using only TapHandler).
-// The rest of the strip drags the window, including the area over the content below it.
+// Anything inside the strip that takes clicks stays clickable: MouseArea, Controls, text inputs,
+// or any item declaring `property bool veloNoDrag: true`. Full-page Flickables and full-stage
+// DragHandlers do not block dragging, and `veloNoDragSubtree: true` skips scrolled-under content.
+// The QML drag area below mirrors the same hit test for non-Windows platforms, tests and any
+// client-area press on free points of the strip.
 Item {
     id: bar
+
+    property bool veloNoDrag: false
+    property Item hitTestRoot: null
+    property bool systemMoveEnabled: true
+    signal systemMoveStarted()
 
     property string controlsStyle: "mac"     // "mac" | "windows"
     property color ink: Theme.text           // glyph color for the Windows-style buttons
@@ -39,20 +47,119 @@ Item {
             Backend.Desktop.toggleMaximizeWindow()
     }
 
-    // Fallback for platforms without the native chrome (Linux, later). On Windows the strip is
-    // non-client area, so these handlers never see a press there.
-    DragHandler {
-        enabled: Qt.platform.os !== "windows"
-        target: null
-        onActiveChanged: if (active && bar.window) bar.window.startSystemMove()
+    function beginSystemMove() {
+        systemMoveStarted()
+        if (systemMoveEnabled && window && typeof window.startSystemMove === "function")
+            window.startSystemMove()
     }
-    TapHandler {
-        enabled: Qt.platform.os !== "windows"
-        onDoubleTapped: bar.toggleMaximized()
+
+    // Mirrors takesClicks / interactiveAt in crates/app/cpp/window_chrome.cpp so QML fallback
+    // dragging and automated tests agree with the native hit test.
+    function takesClicks(item) {
+        if (typeof item.veloNoDrag === "boolean")
+            return item.veloNoDrag
+        if (item instanceof MouseArea)
+            return item.acceptedButtons !== Qt.NoButton
+        if (item instanceof T.Control)
+            return !(item instanceof T.Pane) && !(item instanceof T.Container)
+        if (item instanceof TextInput || item instanceof TextEdit)
+            return true
+        const fullPageOverlay = item.height > bar.height * 1.5
+        if (item.resources) {
+            for (let i = 0; i < item.resources.length; ++i) {
+                const r = item.resources[i]
+                if (!r || !r.enabled)
+                    continue
+                if (r instanceof TapHandler)
+                    return true
+                if (!fullPageOverlay && r instanceof DragHandler)
+                    return true
+            }
+        }
+        return false
+    }
+
+    function findInteractiveAt(rootItem, item, scenePos) {
+        if (!item || !item.visible || !item.enabled || item.opacity <= 0)
+            return null
+        if (item.veloNoDragSubtree === true)
+            return null
+        const local = item.mapFromItem(rootItem, scenePos.x, scenePos.y)
+        const inside = item.contains(local)
+        if (item.clip && !inside)
+            return null
+        if (inside && takesClicks(item))
+            return item
+        const kids = item.children
+        for (let i = 0; i < kids.length; ++i) {
+            const hit = findInteractiveAt(rootItem, kids[i], scenePos)
+            if (hit)
+                return hit
+        }
+        return null
+    }
+
+    function dragBlockerAt(x, y) {
+        const rootItem = bar.hitTestRoot || (window && window.contentItem ? window.contentItem : bar.parent)
+        if (!rootItem)
+            return null
+        return findInteractiveAt(rootItem, rootItem, bar.mapToItem(rootItem, x, y))
+    }
+
+    function canDragAt(x, y) {
+        return dragBlockerAt(x, y) === null
+    }
+
+    // Fallback drag and double-click strip; passes presses over interactive items straight through.
+    MouseArea {
+        id: dragArea
+        objectName: "titleBarDragArea"
+        anchors.fill: parent
+        z: -1
+        property bool veloNoDrag: false
+        acceptedButtons: Qt.LeftButton
+        property real pressX: 0
+        property real pressY: 0
+        property bool dragging: false
+        readonly property int dragThreshold: Math.max(2, Theme.px(3))
+
+        function inResizeBorder(mx, my) {
+            const w = bar.window
+            if (!w || w.visibility === Window.Maximized || w.visibility === Window.FullScreen)
+                return false
+            const b = Theme.px(6)
+            return my < b || mx < b || mx >= bar.width - b
+        }
+
+        onPressed: mouse => {
+            dragging = false
+            if (inResizeBorder(mouse.x, mouse.y) || !bar.canDragAt(mouse.x, mouse.y)) {
+                mouse.accepted = false
+                return
+            }
+            pressX = mouse.x
+            pressY = mouse.y
+            mouse.accepted = true
+        }
+        onPositionChanged: mouse => {
+            if (!pressed || dragging)
+                return
+            if (Math.hypot(mouse.x - pressX, mouse.y - pressY) >= dragThreshold) {
+                dragging = true
+                bar.beginSystemMove()
+            }
+        }
+        onReleased: dragging = false
+        onCanceled: dragging = false
+        onDoubleClicked: mouse => {
+            if (!inResizeBorder(mouse.x, mouse.y) && bar.canDragAt(mouse.x, mouse.y))
+                bar.toggleMaximized()
+        }
     }
 
     TrafficLights {
         id: lights
+        objectName: "titleTrafficLights"
         visible: bar.controlsStyle === "mac"
         // Inside the library's sidebar sheet, clear of its corner; centred over the rail when folded.
         x: Theme.frame.lightsX
@@ -61,6 +168,7 @@ Item {
 
     WindowButtons {
         id: buttons
+        objectName: "titleWindowButtons"
         visible: bar.controlsStyle === "windows"
         anchors.right: parent.right
         anchors.top: parent.top

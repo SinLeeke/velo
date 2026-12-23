@@ -30,6 +30,8 @@ pub struct Mood {
     asks: &'static [&'static str],
     /// Lo que dice el DJ; `{}` es «Título, de Artista».
     lines: [&'static str; 3],
+    /// Lo que dice el DJ en inglés cuando corresponde; `{}` es «Title, by Artist».
+    english_lines: [&'static str; 3],
 }
 
 pub static MOODS: [Mood; 7] = [
@@ -70,6 +72,11 @@ pub static MOODS: [Mood; 7] = [
             "Vamos a subir la energía. Arranco con {}.",
             "Hora de moverse. Primero, {}.",
             "Nada de medias tintas. Parto con {}, y de ahí para arriba.",
+        ],
+        english_lines: [
+            "Let's turn the energy up. Starting with {}.",
+            "Time to move. First up, {}.",
+            "Going all in. Kicking off with {}, and building from there.",
         ],
     },
     Mood {
@@ -117,6 +124,11 @@ pub static MOODS: [Mood; 7] = [
             "Suban el volumen. Va {}.",
             "Para bailar desde el primer tema: {}.",
         ],
+        english_lines: [
+            "Party time. Starting with {}.",
+            "Turn it up. Here comes {}.",
+            "Right to the dance floor: {}.",
+        ],
     },
     Mood {
         key: "foco",
@@ -160,6 +172,11 @@ pub static MOODS: [Mood; 7] = [
             "Modo concentración. Parto con {}, y te dejo trabajar.",
             "Algo parejo para que no te distraigas. Va {}.",
             "Tranquilo de fondo, tú a lo tuyo. Empieza {}.",
+        ],
+        english_lines: [
+            "Focus mode. Starting with {}, and letting you work.",
+            "Something steady to keep you in the zone. Here is {}.",
+            "Easy background flow. Starting with {}.",
         ],
     },
     Mood {
@@ -211,6 +228,11 @@ pub static MOODS: [Mood; 7] = [
             "Respira. Te dejo con {}.",
             "Todo más suave desde aquí. Va {}.",
         ],
+        english_lines: [
+            "Let's slow things down. First up, {}.",
+            "Take a breath. Leaving you with {}.",
+            "Keeping it smooth from here. Playing {}.",
+        ],
     },
     Mood {
         key: "romance",
@@ -243,6 +265,11 @@ pub static MOODS: [Mood; 7] = [
             "Esto va con cariño. Empieza {}.",
             "Luces bajas. Suena {}.",
             "Para estar cerca de alguien. Va {}.",
+        ],
+        english_lines: [
+            "Setting a warm mood. Starting with {}.",
+            "Lights down low. Playing {}.",
+            "Something close and tender. Here is {}.",
         ],
     },
     Mood {
@@ -287,6 +314,11 @@ pub static MOODS: [Mood; 7] = [
             "Un rato para uno mismo. Empieza {}.",
             "Sin apuro. Primero, {}.",
         ],
+        english_lines: [
+            "Sometimes you just have to feel it. Starting with {}.",
+            "A quiet moment to yourself. Playing {}.",
+            "No rush here. First up, {}.",
+        ],
     },
     Mood {
         key: "sorpresa",
@@ -301,6 +333,11 @@ pub static MOODS: [Mood; 7] = [
             "Cosas que todavía no has escuchado aquí. Parto con {}.",
             "Confía en mí. Va {}.",
             "Salgamos de lo de siempre. Primero, {}.",
+        ],
+        english_lines: [
+            "Things you haven't heard here yet. Starting with {}.",
+            "Trust me on this one. Playing {}.",
+            "Let's step outside the usual. First up, {}.",
         ],
     },
 ];
@@ -458,6 +495,25 @@ impl Mood {
         };
         self.lines[(mix % 3) as usize].replace("{}", &song)
     }
+
+    /// Frase del ánimo en el idioma activo del DJ.
+    pub fn announcement_for(
+        &self,
+        language: &str,
+        title: &str,
+        artist: &str,
+        mix: u64,
+    ) -> String {
+        if crate::dj::is_spanish(language) {
+            return self.announcement(title, artist, mix);
+        }
+        let song = if artist.is_empty() {
+            title.to_owned()
+        } else {
+            format!("{title}, by {artist}")
+        };
+        self.english_lines[(mix % 3) as usize].replace("{}", &song)
+    }
 }
 
 #[cfg(test)]
@@ -494,6 +550,11 @@ mod tests {
             assert!(mood.energy.0 < mood.energy.1);
             assert!(
                 mood.lines
+                    .iter()
+                    .all(|line| line.matches("{}").count() == 1)
+            );
+            assert!(
+                mood.english_lines
                     .iter()
                     .all(|line| line.matches("{}").count() == 1)
             );
@@ -600,5 +661,13 @@ mod tests {
             "Bajemos un cambio. Primero, Nube, de Iria."
         );
         assert!(mood.announcement("Nube", "", 1).ends_with("Nube."));
+        assert_eq!(
+            mood.announcement_for("es-CL", "Nube", "Iria", 0),
+            "Bajemos un cambio. Primero, Nube, de Iria."
+        );
+        assert_eq!(
+            mood.announcement_for("en-US", "Nube", "Iria", 0),
+            "Let's slow things down. First up, Nube, by Iria."
+        );
     }
 }

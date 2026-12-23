@@ -18,10 +18,11 @@ Item {
     readonly property int status: cover.status
     function decodeSize(side) {
         const step = Theme.library.artDecodeStep
-        return Math.max(step, Math.ceil(side / step) * step) * Screen.devicePixelRatio
+        return Math.ceil(Math.max(step, Math.ceil(side / step) * step) * Math.max(1, Screen.devicePixelRatio))
     }
     Image {
         id: cover
+        objectName: "artworkImage"
         anchors.fill: parent
         visible: false
         source: art.source
@@ -32,6 +33,7 @@ Item {
         sourceSize: Qt.size(art.decodeSize(art.width), art.decodeSize(art.height))
         fillMode: Image.PreserveAspectCrop
         smooth: true
+        mipmap: true
     }
     // fillItem maps the texture at its decoded pixel size; scale it onto the tile.
     readonly property matrix4x4 textureFit: PlanarTransform.fromScale(

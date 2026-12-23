@@ -723,7 +723,7 @@ pub struct PlaybackSettings {
     pub mix_auto: bool,
     /// Voz del DJ: `"auto"` (la que manda Spotify) o una de [`DJ_VOICES`].
     pub dj_voice: String,
-    /// Idioma de la última narración del DJ (vacío hasta que suene una).
+    /// Idioma del DJ: vacío = automático (sigue la app o el sistema), o etiqueta BCP-47.
     pub dj_language: String,
     pub mascot_enabled: bool,
     pub color_theme: String,
@@ -1140,6 +1140,7 @@ impl Settings {
         {
             self.playback.dj_voice = "auto".into();
         }
+        self.playback.dj_language = normalize_dj_language(&self.playback.dj_language);
         if !is_slug(&self.playback.color_theme) {
             self.playback.color_theme = "velo".into();
         }
@@ -1185,6 +1186,28 @@ fn finite_db(db: f32) -> f32 {
     }
 }
 
+/// Normaliza `dj_language`: vacío = automático; acepta etiquetas BCP-47 válidas.
+fn normalize_dj_language(raw: &str) -> String {
+    let trimmed = raw.trim().replace('_', "-");
+    if trimmed.is_empty()
+        || trimmed.len() > 32
+        || trimmed.eq_ignore_ascii_case("auto")
+        || trimmed.eq_ignore_ascii_case("system")
+    {
+        return String::new();
+    }
+    let mut parts = trimmed.split('-');
+    let Some(language) = parts.next() else {
+        return String::new();
+    };
+    let valid = (2..=3).contains(&language.len())
+        && language.bytes().all(|b| b.is_ascii_alphabetic())
+        && parts.all(|part| {
+            (1..=8).contains(&part.len()) && part.bytes().all(|b| b.is_ascii_alphanumeric())
+        });
+    if valid { trimmed } else { String::new() }
+}
+
 /// Shared route generation. HTTP clients replace their connection pool on change.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ProxyRoute {
@@ -1226,6 +1249,12 @@ mod tests {
             names.dedup();
             assert_eq!(names.len(), DJ_VOICES.len(), "{language}");
         }
+        assert_eq!(normalize_dj_language(""), "");
+        assert_eq!(normalize_dj_language("auto"), "");
+        assert_eq!(normalize_dj_language("system"), "");
+        assert_eq!(normalize_dj_language("es_CL"), "es-CL");
+        assert_eq!(normalize_dj_language("en-US"), "en-US");
+        assert_eq!(normalize_dj_language("bad/tag"), "");
     }
 
     #[test]

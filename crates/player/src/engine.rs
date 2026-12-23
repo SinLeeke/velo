@@ -1400,6 +1400,16 @@ impl DjHost for EngineDj {
         let session = self.session();
         async move { dj::fetch_voice(&session.ok_or(DjError::Stopped)?, &narration).await }
     }
+    fn track_details(
+        &self,
+        uri: String,
+    ) -> impl Future<Output = Option<(String, String)>> + Send {
+        let session = self.session();
+        async move {
+            let session = session?;
+            crate::dj_request::track_details(&session, &uri).await
+        }
+    }
     fn load(&self, uris: Vec<String>, play: bool) -> Result<(), DjError> {
         self.engine()?
             .load_dj(uris, play)

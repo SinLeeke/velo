@@ -4,9 +4,7 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
-use velo_domain::{
-    Album, Artist, Device, ImageRef, LyricLine, Lyrics, Playlist, Track, pick_image,
-};
+use velo_domain::{Album, Artist, Device, ImageRef, LyricLine, Lyrics, Playlist, Track};
 
 pub const TRACK_ROLES: &str =
     "trackId,uri,title,artist,album,durationMs,imageUrl,liked,artistId,albumId,addedLabel";
@@ -186,9 +184,88 @@ pub fn release_year(date: &str) -> u32 {
     date.get(..4).and_then(|y| y.parse().ok()).unwrap_or(0)
 }
 
-/// URL of the image to downscale for a row (the smallest one that is at least `THUMB_PX`).
+/// URL de mayor resolución disponible para una portada (640 px o más cuando Spotify la ofrece).
+/// Cuando faltan las dimensiones en metadatos, infiere el tamaño desde la URL de Spotify y
+/// conserva el orden original (mayor primero) en caso de empate.
 pub fn image_of(images: &[ImageRef]) -> Option<String> {
-    pick_image(images, THUMB_PX).map(|i| i.url.clone())
+    images
+        .iter()
+        .enumerate()
+        .filter(|(_, image)| !image.url.is_empty())
+        .max_by_key(|(index, image)| (effective_width(image), std::cmp::Reverse(*index)))
+        .map(|(_, image)| image.url.clone())
+}
+
+fn effective_width(image: &ImageRef) -> u32 {
+    if let Some(width) = image.width.filter(|&w| w > 0) {
+        return width;
+    }
+    if let Some(height) = image.height.filter(|&h| h > 0) {
+        return height;
+    }
+    inferred_spotify_width(&image.url).unwrap_or(0)
+}
+
+fn spotify_image_parts(url: &str) -> Option<(&str, &str)> {
+    let rest = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))?;
+    let (host, path) = rest.split_once('/')?;
+    let path = path.split(['?', '#']).next().unwrap_or(path);
+    Some((host, path))
+}
+
+fn is_spotify_image_host(host: &str) -> bool {
+    host == "i.scdn.co" || (host.starts_with("image-cdn") && host.ends_with(".spotifycdn.com"))
+}
+
+fn inferred_spotify_width(url: &str) -> Option<u32> {
+    let (host, path) = spotify_image_parts(url)?;
+    if host == "mosaic.scdn.co" {
+        let (size, _) = path.split_once('/')?;
+        return size.parse().ok();
+    }
+    if is_spotify_image_host(host) {
+        let id = path.strip_prefix("image/")?;
+        if id.len() == 40 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return match id[..16].to_ascii_lowercase().as_str() {
+                "ab67616d0000b273" | "ab6761610000e5eb" | "ab67706c0000bebc" => Some(640),
+                "ab67616100005174" => Some(320),
+                "ab67616d00001e02" | "ab67706c0000da84" | "ab67706c0000d72c" => Some(300),
+                "ab6761610000f178" => Some(160),
+                "ab67616d00004851" => Some(64),
+                _ => None,
+            };
+        }
+    }
+    None
+}
+
+/// Variante de 640 px para portadas de Spotify recibidas en un tamaño menor
+/// (`mosaic.scdn.co`, `i.scdn.co` e `image-cdn-*.spotifycdn.com`).
+pub fn high_res_url(url: &str) -> Option<String> {
+    let (host, path) = spotify_image_parts(url)?;
+    if host == "mosaic.scdn.co" {
+        let (size, tail) = path.split_once('/')?;
+        if !tail.is_empty() && size.parse::<u32>().is_ok_and(|px| px < 640) {
+            return Some(format!("https://mosaic.scdn.co/640/{tail}"));
+        }
+        return None;
+    }
+    if is_spotify_image_host(host) {
+        let id = path.strip_prefix("image/")?;
+        if id.len() == 40 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            let prefix = id[..16].to_ascii_lowercase();
+            let upgraded = match prefix.as_str() {
+                "ab67616d00004851" | "ab67616d00001e02" => "ab67616d0000b273",
+                "ab6761610000f178" | "ab67616100005174" => "ab6761610000e5eb",
+                "ab67706c0000da84" | "ab67706c0000d72c" => "ab67706c0000bebc",
+                _ => return None,
+            };
+            return Some(format!("https://{host}/image/{upgraded}{}", &id[16..]));
+        }
+    }
+    None
 }
 
 /// `file:///C:/…` URL for QML; empty when the path cannot be expressed as a URL.
@@ -310,7 +387,7 @@ mod tests {
     }
 
     #[test]
-    fn thumbnail_uses_smallest_sufficient_image_and_escapes_local_urls() {
+    fn image_of_picks_highest_resolution_and_escapes_local_urls() {
         let images: Vec<_> = [640, 64, 300]
             .into_iter()
             .map(|width| ImageRef {
@@ -319,12 +396,112 @@ mod tests {
                 height: Some(width),
             })
             .collect();
-        assert_eq!(image_of(&images).as_deref(), Some("300"));
+        assert_eq!(image_of(&images).as_deref(), Some("640"));
+        let larger = [
+            ImageRef {
+                url: "640".into(),
+                width: Some(640),
+                height: Some(640),
+            },
+            ImageRef {
+                url: "1200".into(),
+                width: Some(1200),
+                height: Some(1200),
+            },
+        ];
+        assert_eq!(image_of(&larger).as_deref(), Some("1200"));
         assert_eq!(image_of(&[]), None);
         let p = std::env::temp_dir().join("cover #1.png");
         let u = file_url(&p);
         assert!(u.contains("cover%20%231.png"));
         assert_eq!(url::Url::parse(&u).unwrap().to_file_path().unwrap(), p);
+    }
+
+    #[test]
+    fn spotify_high_res_selection_and_upgrade_cover_mosaic_scdn_and_image_cdn() {
+        let hash = "7ceb483a56fba19fb226c18b";
+        let mosaic_no_dims = [
+            ImageRef {
+                url: format!("https://mosaic.scdn.co/60/ab67616d00001e02{hash}"),
+                width: None,
+                height: None,
+            },
+            ImageRef {
+                url: format!("https://mosaic.scdn.co/640/ab67616d00001e02{hash}"),
+                width: None,
+                height: None,
+            },
+            ImageRef {
+                url: format!("https://mosaic.scdn.co/300/ab67616d00001e02{hash}"),
+                width: None,
+                height: None,
+            },
+        ];
+        assert_eq!(
+            image_of(&mosaic_no_dims).as_deref(),
+            Some(format!("https://mosaic.scdn.co/640/ab67616d00001e02{hash}").as_str())
+        );
+
+        let artist_no_dims = [
+            ImageRef {
+                url: format!("https://i.scdn.co/image/ab6761610000f178{hash}"),
+                width: None,
+                height: None,
+            },
+            ImageRef {
+                url: format!("https://i.scdn.co/image/ab6761610000e5eb{hash}"),
+                width: None,
+                height: None,
+            },
+        ];
+        assert_eq!(
+            image_of(&artist_no_dims).as_deref(),
+            Some(format!("https://i.scdn.co/image/ab6761610000e5eb{hash}").as_str())
+        );
+
+        assert_eq!(
+            high_res_url(&format!("https://mosaic.scdn.co/300/ab67616d00001e02{hash}")).as_deref(),
+            Some(format!("https://mosaic.scdn.co/640/ab67616d00001e02{hash}").as_str())
+        );
+        assert_eq!(
+            high_res_url(&format!("https://mosaic.scdn.co/60/ab67616d00001e02{hash}")).as_deref(),
+            Some(format!("https://mosaic.scdn.co/640/ab67616d00001e02{hash}").as_str())
+        );
+        assert_eq!(
+            high_res_url(&format!("https://mosaic.scdn.co/640/ab67616d00001e02{hash}")),
+            None
+        );
+        assert_eq!(
+            high_res_url(&format!("https://i.scdn.co/image/ab67616d00001e02{hash}")).as_deref(),
+            Some(format!("https://i.scdn.co/image/ab67616d0000b273{hash}").as_str())
+        );
+        assert_eq!(
+            high_res_url(&format!("https://i.scdn.co/image/ab6761610000f178{hash}")).as_deref(),
+            Some(format!("https://i.scdn.co/image/ab6761610000e5eb{hash}").as_str())
+        );
+        assert_eq!(
+            high_res_url(&format!(
+                "https://image-cdn-ak.spotifycdn.com/image/ab67706c0000da84{hash}"
+            ))
+            .as_deref(),
+            Some(
+                format!("https://image-cdn-ak.spotifycdn.com/image/ab67706c0000bebc{hash}").as_str()
+            )
+        );
+        assert_eq!(
+            high_res_url(&format!(
+                "https://image-cdn-fa.spotifycdn.com/image/ab67706c0000d72c{hash}"
+            ))
+            .as_deref(),
+            Some(
+                format!("https://image-cdn-fa.spotifycdn.com/image/ab67706c0000bebc{hash}").as_str()
+            )
+        );
+        assert_eq!(
+            high_res_url(&format!("https://i.scdn.co/image/ab67616d0000b273{hash}")),
+            None
+        );
+        assert_eq!(high_res_url("https://example.invalid/cover.jpg"), None);
     }
 
     #[test]

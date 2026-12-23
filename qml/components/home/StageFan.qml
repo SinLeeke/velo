@@ -22,6 +22,7 @@ Item {
     readonly property int count: Math.min(songs.length, Theme.stage.fanCount)
     readonly property var told: count > 0 ? songs[Math.max(0, Math.min(count - 1, hot))] : null
     readonly property real side: Math.round(Math.max(Theme.px(40), Math.min(height - head.height - foot.height - 2 * Theme.px(10), Theme.px(84) * unit, width * 0.40)))
+    readonly property real decodeStep: Math.max(32, Theme.px(32))
     readonly property real pitch: count > 1 ? Math.min(side * 0.62, (width - side) / (count - 1)) : 0
     Accessible.role: Accessible.List
     Accessible.name: title
@@ -96,7 +97,7 @@ Item {
                 CoverPiece {
                     anchors.fill: parent
                     source: card.song ? card.song.imageUrl : ""
-                    decode: Theme.px(120)
+                    decode: Math.max(fan.decodeStep, Math.ceil(fan.side * (1 - 0.05 * card.index) * 1.06 / fan.decodeStep) * fan.decodeStep)
                     shade: 0.13 * card.index * (1 - card.rise)
                     mirror: card.index === 0 ? 0.0 : 0
                     glow: 0

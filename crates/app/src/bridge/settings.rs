@@ -48,6 +48,7 @@ pub mod ffi {
         #[qproperty(i32, mix_seconds)]
         #[qproperty(bool, mix_auto)]
         #[qproperty(QString, dj_voice)]
+        #[qproperty(QString, dj_language)]
         #[qproperty(bool, mascot_enabled)]
         #[qproperty(QString, color_theme)]
         #[qproperty(QList_QString, dj_voice_ids, READ, CONSTANT)]
@@ -148,6 +149,7 @@ pub struct SettingsRust {
     mix_seconds: i32,
     mix_auto: bool,
     dj_voice: QString,
+    dj_language: QString,
     mascot_enabled: bool,
     color_theme: QString,
     dj_voice_ids: QList<QString>,
@@ -185,7 +187,9 @@ impl Default for SettingsRust {
         let s = prefs.settings();
         // The DJ remembers the last sets here (survives restarts) and obeys the chosen voice.
         velo_player::dj::set_state_dir(prefs.config_dir());
-        apply_dj_voice(&s.playback.dj_voice);
+        apply_dj_preferences(&s);
+        let (dj_voice_names, dj_voice_descriptions) =
+            dj_voice_labels(&s.playback.dj_language, &s.appearance.language);
         Self {
             theme: QString::from(s.appearance.theme.as_str()),
             glass_enabled: s.appearance.glass_enabled,
@@ -218,14 +222,15 @@ impl Default for SettingsRust {
             mix_seconds: s.playback.mix_seconds as i32,
             mix_auto: s.playback.mix_auto,
             dj_voice: QString::from(s.playback.dj_voice.as_str()),
+            dj_language: QString::from(s.playback.dj_language.as_str()),
             mascot_enabled: s.playback.mascot_enabled,
             color_theme: QString::from(s.playback.color_theme.as_str()),
             dj_voice_ids: std::iter::once("auto")
                 .chain(velo_domain::DJ_VOICES.iter().copied())
                 .map(QString::from)
                 .collect(),
-            dj_voice_names: dj_voice_labels(&s.playback.dj_language).0,
-            dj_voice_descriptions: dj_voice_labels(&s.playback.dj_language).1,
+            dj_voice_names,
+            dj_voice_descriptions,
             audio_cache_enabled: s.cache.audio_enabled,
             sidebar_compact: s.appearance.sidebar_compact,
             compact_tracks: s.appearance.compact_tracks,
@@ -262,10 +267,8 @@ pub fn bytes_to_mb(bytes: u64) -> i32 {
     i32::try_from(bytes.div_ceil(1024 * 1024)).unwrap_or(i32::MAX)
 }
 
-/// Nombres y descripciones de las voces según quién habla en el idioma del DJ, en el orden de
-/// `djVoiceIds`.
-fn dj_voice_labels(last_language: &str) -> (QList<QString>, QList<QString>) {
-    let language = velo_player::dj::expected_language(last_language);
+fn dj_voice_label_rows(dj_language: &str, app_language: &str, system_locale: &str) -> (Vec<&'static str>, Vec<&'static str>) {
+    let language = velo_player::dj::resolve_language(dj_language, app_language, system_locale);
     let labels = || {
         velo_domain::DJ_VOICES
             .iter()
@@ -274,18 +277,32 @@ fn dj_voice_labels(last_language: &str) -> (QList<QString>, QList<QString>) {
     (
         std::iter::once("Automática")
             .chain(labels().map(|(name, _)| name))
-            .map(QString::from)
             .collect(),
         std::iter::once("La que elige Spotify")
             .chain(labels().map(|(_, description)| description))
-            .map(QString::from)
             .collect(),
     )
 }
 
-/// «auto» (o un id desconocido) deja la voz que manda Spotify.
-fn apply_dj_voice(voice: &str) {
-    velo_player::dj::set_voice_override(voice.parse().ok());
+/// Nombres y descripciones de las voces según quién habla en el idioma del DJ, en el orden de
+/// `djVoiceIds`.
+fn dj_voice_labels(dj_language: &str, app_language: &str) -> (QList<QString>, QList<QString>) {
+    let system = velo_player::dj::preferred_locale();
+    let (names, descriptions) = dj_voice_label_rows(dj_language, app_language, &system);
+    (
+        names.into_iter().map(QString::from).collect(),
+        descriptions.into_iter().map(QString::from).collect(),
+    )
+}
+
+/// «auto» (o un id desconocido) deja la voz que manda Spotify; el idioma vacío sigue la app o el
+/// sistema.
+fn apply_dj_preferences(settings: &velo_domain::Settings) {
+    velo_player::dj::set_voice_override(settings.playback.dj_voice.parse().ok());
+    velo_player::dj::set_language_override(
+        &settings.playback.dj_language,
+        &settings.appearance.language,
+    );
 }
 
 /// Pushes every QML-visible value to the preferences (they ignore unchanged values).
@@ -326,6 +343,7 @@ fn persist(q: &ffi::Settings) {
         ) as u32;
         s.playback.mix_auto = *q.mix_auto();
         s.playback.dj_voice = q.dj_voice().to_string();
+        s.playback.dj_language = q.dj_language().to_string();
         s.playback.mascot_enabled = *q.mascot_enabled();
         s.playback.color_theme = q.color_theme().to_string();
         s.cache.audio_enabled = *q.audio_cache_enabled();
@@ -359,13 +377,10 @@ fn persist_and_sync(mut q: Pin<&mut ffi::Settings>) {
         return;
     }
     persist(&q);
-    apply_dj_voice(&core().env.prefs.settings().playback.dj_voice);
-    q.as_mut().sync_preferences(&core().env.prefs.settings());
-    core()
-        .env
-        .audio
-        .settings_runtime
-        .saved(&core().env.prefs.settings());
+    let settings = core().env.prefs.settings();
+    apply_dj_preferences(&settings);
+    q.as_mut().sync_preferences(&settings);
+    core().env.audio.settings_runtime.saved(&settings);
 }
 
 impl cxx_qt::Initialize for ffi::Settings {
@@ -402,6 +417,9 @@ impl cxx_qt::Initialize for ffi::Settings {
             .on_dj_voice_changed(persist_and_sync)
             .release();
         self.as_mut()
+            .on_dj_language_changed(persist_and_sync)
+            .release();
+        self.as_mut()
             .on_mascot_enabled_changed(persist_and_sync)
             .release();
         self.as_mut()
@@ -433,7 +451,9 @@ impl cxx_qt::Initialize for ffi::Settings {
             .on_close_to_tray_changed(|q| persist(&q))
             .release();
         self.as_mut().on_theme_changed(|q| persist(&q)).release();
-        self.as_mut().on_language_changed(|q| persist(&q)).release();
+        self.as_mut()
+            .on_language_changed(persist_and_sync)
+            .release();
         self.as_mut()
             .on_reduce_motion_changed(|q| persist(&q))
             .release();
@@ -516,6 +536,8 @@ impl ffi::Settings {
         self.as_mut().rust_mut().refreshing = true;
         self.as_mut().set_check_updates(s.updates.check_updates);
         self.as_mut()
+            .set_language(QString::from(s.appearance.language.as_str()));
+        self.as_mut()
             .set_private_session(s.playback.private_session);
         self.as_mut().set_cover_blur(s.background.cover_blur);
         self.as_mut().set_drift(s.background.drift);
@@ -539,7 +561,10 @@ impl ffi::Settings {
         self.as_mut().set_mix_auto(s.playback.mix_auto);
         self.as_mut()
             .set_dj_voice(QString::from(s.playback.dj_voice.as_str()));
-        let (names, descriptions) = dj_voice_labels(&s.playback.dj_language);
+        self.as_mut()
+            .set_dj_language(QString::from(s.playback.dj_language.as_str()));
+        let (names, descriptions) =
+            dj_voice_labels(&s.playback.dj_language, &s.appearance.language);
         set_ro!(self, dj_voice_names, dj_voice_names_changed, names);
         set_ro!(
             self,
@@ -776,7 +801,7 @@ impl ffi::Settings {
 
 #[cfg(test)]
 mod tests {
-    use super::bytes_to_mb;
+    use super::{bytes_to_mb, dj_voice_label_rows};
 
     #[test]
     fn cache_size_rounds_up_to_whole_megabytes() {
@@ -784,5 +809,18 @@ mod tests {
         assert_eq!(bytes_to_mb(1), 1);
         assert_eq!(bytes_to_mb(1024 * 1024), 1);
         assert_eq!(bytes_to_mb(84 * 1024 * 1024 + 1), 85);
+    }
+
+    #[test]
+    fn voice_labels_follow_app_system_and_manual_dj_language() {
+        // App en español -> Livi; app en inglés -> X.
+        assert_eq!(dj_voice_label_rows("", "es", "en-US").0[1], "Livi");
+        assert_eq!(dj_voice_label_rows("", "en", "es-CL").0[1], "X");
+        // App en «Sistema» -> según sistema.
+        assert_eq!(dj_voice_label_rows("", "system", "es-CL").0[1], "Livi");
+        assert_eq!(dj_voice_label_rows("", "system", "en-US").0[1], "X");
+        // Ajuste manual `dj_language` gana en ambos sentidos.
+        assert_eq!(dj_voice_label_rows("en-US", "es", "es-CL").0[1], "X");
+        assert_eq!(dj_voice_label_rows("es-MX", "en", "en-US").0[1], "Livi");
     }
 }

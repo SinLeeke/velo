@@ -91,23 +91,164 @@ pub fn preferred_locale() -> String {
         .unwrap_or_else(|| "es-MX".into())
 }
 
-/// Idioma en que hablará el DJ: el de su última narración (lo decide Spotify, no Windows); si
-/// aún no sonó ninguna, el del sistema.
-pub fn expected_language(last: &str) -> String {
-    if last.is_empty() {
-        preferred_locale()
-    } else {
-        last.to_owned()
+fn primary_language(locale: &str) -> Option<&str> {
+    let tag = locale.trim().split(['.', '@']).next()?;
+    let lang = tag.split(['-', '_']).next()?;
+    ((2..=3).contains(&lang.len()) && lang.bytes().all(|b| b.is_ascii_alphabetic())).then_some(lang)
+}
+
+/// Indica si la etiqueta corresponde a español.
+pub fn is_spanish(locale: &str) -> bool {
+    primary_language(locale).is_some_and(|lang| lang.eq_ignore_ascii_case("es"))
+}
+
+fn is_english(locale: &str) -> bool {
+    primary_language(locale).is_some_and(|lang| lang.eq_ignore_ascii_case("en"))
+}
+
+/// Compara el idioma principal (p. ej. `es-MX` y `es-CL` son el mismo idioma).
+pub fn same_language(a: &str, b: &str) -> bool {
+    match (primary_language(a), primary_language(b)) {
+        (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+        _ => false,
     }
+}
+
+fn canonical_locale(raw: &str, system: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("auto")
+        || trimmed.eq_ignore_ascii_case("system")
+    {
+        return None;
+    }
+    let tag = locale_tag(trimmed)?;
+    if tag.contains('-') {
+        return Some(tag);
+    }
+    if same_language(&tag, system) && system.contains('-') {
+        return Some(system.to_owned());
+    }
+    if is_spanish(&tag) {
+        Some("es-MX".into())
+    } else if is_english(&tag) {
+        Some("en-US".into())
+    } else {
+        Some(tag)
+    }
+}
+
+/// Idioma efectivo del DJ: prioridad `dj_language` (vacío = automático), luego el idioma de la
+/// app (`appearance.language`) y por último la configuración regional del sistema.
+pub fn resolve_language(dj_language: &str, app_language: &str, system_locale: &str) -> String {
+    let system = locale_tag(system_locale.trim()).unwrap_or_else(|| "es-MX".into());
+    let system = if system.contains('-') {
+        system
+    } else if is_spanish(&system) {
+        "es-MX".into()
+    } else if is_english(&system) {
+        "en-US".into()
+    } else {
+        system
+    };
+    canonical_locale(dj_language, &system)
+        .or_else(|| canonical_locale(app_language, &system))
+        .unwrap_or(system)
+}
+
+/// Idioma en que hablará el DJ: el ajuste `dj_language` si está definido; si está vacío, el
+/// del sistema.
+pub fn expected_language(dj_language: &str) -> String {
+    resolve_language(dj_language, "", &preferred_locale())
+}
+
+/// Idioma en que hablará el DJ teniendo en cuenta también el idioma de la app.
+pub fn expected_language_for(dj_language: &str, app_language: &str) -> String {
+    resolve_language(dj_language, app_language, &preferred_locale())
 }
 
 /// Idioma declarado en la apertura de una narración SSML.
 pub fn narration_locale(ssml: &str) -> Option<String> {
-    let opening = ssml.split_once("<speak")?.1.split_once('>')?.0;
-    let value = opening.split_once("xml:lang")?.1.trim_start();
+    let lower = ssml.to_ascii_lowercase();
+    let start = lower.find("<speak")?;
+    let rest_lower = &lower[start + 6..];
+    let end = rest_lower.find('>')?;
+    let opening_orig = &ssml[start + 6..start + 6 + end];
+    let opening_lower = &rest_lower[..end];
+    let attr = opening_lower
+        .find("xml:lang")
+        .map(|at| at + "xml:lang".len())?;
+    let value = opening_orig[attr..].trim_start();
     let value = value.strip_prefix('=')?.trim_start();
     let quote = value.chars().next().filter(|c| matches!(c, '"' | '\''))?;
     locale_tag(value.strip_prefix(quote)?.split_once(quote)?.0)
+}
+
+/// Indica si la narración de Spotify está declarada en el idioma objetivo.
+pub fn narration_matches_language(narration: &Narration, target: &str) -> bool {
+    narration_locale(&narration.ssml).is_some_and(|locale| same_language(&locale, target))
+}
+
+fn escape_ssml_text(phrase: &str) -> String {
+    phrase
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// Frase propia para presentar una canción cuando Spotify entrega la narración en otro idioma.
+pub fn fallback_intro_phrase(
+    language: &str,
+    title: &str,
+    artist: &str,
+    opening: bool,
+) -> Option<String> {
+    let title = title.trim();
+    if title.is_empty() {
+        return None;
+    }
+    let artist = artist.trim();
+    if is_spanish(language) {
+        let song = if artist.is_empty() {
+            title.to_owned()
+        } else {
+            format!("{title}, de {artist}")
+        };
+        Some(if opening {
+            format!("Arrancamos con {song}.")
+        } else {
+            format!("Ahora suena {song}.")
+        })
+    } else if is_english(language) {
+        let song = if artist.is_empty() {
+            title.to_owned()
+        } else {
+            format!("{title}, by {artist}")
+        };
+        Some(if opening {
+            format!("Starting with {song}.")
+        } else {
+            format!("Up next, {song}.")
+        })
+    } else {
+        None
+    }
+}
+
+fn build_fallback_narration(original: &Narration, language: &str, phrase: &str) -> Narration {
+    let text = escape_ssml_text(phrase);
+    Narration {
+        ssml: format!("<speak xml:lang=\"{language}\">{text}</speak>"),
+        voice: 1,
+        provider: DJ_PROVIDER,
+        sample_rate: OUTPUT_RATE,
+        loudness_db: None,
+        true_peak_db: None,
+        image: original.image.clone(),
+        title: "DJ".into(),
+        artist: "DJ".into(),
+        album: "DJ".into(),
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -408,7 +549,7 @@ async fn fetch_page(session: &Session, url: &str) -> Result<DjBlock, DjError> {
         return Err(DjError::Unavailable);
     }
     let mut headers = HeaderMap::new();
-    if let Ok(locale) = HeaderValue::from_str(&preferred_locale()) {
+    if let Ok(locale) = HeaderValue::from_str(&active_language()) {
         headers.insert(ACCEPT_LANGUAGE, locale);
     }
     let endpoint = url.trim_start_matches("hm:/");
@@ -561,10 +702,39 @@ fn varint(buf: &mut Vec<u8>, mut value: u64) {
 /// en el momento las narraciones que ya había pedido con la voz anterior.
 static CHOSEN_VOICE: LazyLock<watch::Sender<u64>> = LazyLock::new(|| watch::channel(0).0);
 
+/// Idioma efectivo configurado para el DJ (vacío = aún no configurado, usa el del sistema).
+static CHOSEN_LANGUAGE: LazyLock<watch::Sender<String>> =
+    LazyLock::new(|| watch::channel(String::new()).0);
+
 /// `None` = automática. Valores fuera de 1..=40 se ignoran.
 pub fn set_voice_override(voice: Option<u64>) {
     let voice = voice.filter(|v| (1..=40).contains(v)).unwrap_or(0);
     CHOSEN_VOICE.send_if_modified(|current| std::mem::replace(current, voice) != voice);
+}
+
+/// Fija el idioma efectivo del DJ desde los ajustes (`dj_language` vacío = automático) y devuelve
+/// la etiqueta BCP-47 resuelta.
+pub fn set_language_override(dj_language: &str, app_language: &str) -> String {
+    let resolved = resolve_language(dj_language, app_language, &preferred_locale());
+    CHOSEN_LANGUAGE.send_if_modified(|current| {
+        if *current == resolved {
+            false
+        } else {
+            *current = resolved.clone();
+            true
+        }
+    });
+    resolved
+}
+
+/// Idioma activo del DJ en este momento (siempre un tag BCP-47 válido).
+pub fn active_language() -> String {
+    let chosen = CHOSEN_LANGUAGE.borrow();
+    if chosen.is_empty() {
+        resolve_language("", "", &preferred_locale())
+    } else {
+        chosen.clone()
+    }
 }
 
 /// `spotify.narration.proto.TtsRequest`: ssml = 2, audio_format = 3, language = 4,
@@ -573,7 +743,7 @@ pub fn tts_request(narration: &Narration) -> Vec<u8> {
     let mut body = vec![0x12];
     varint(&mut body, narration.ssml.len() as u64);
     body.extend_from_slice(narration.ssml.as_bytes());
-    let language = narration_locale(&narration.ssml).unwrap_or_else(preferred_locale);
+    let language = narration_locale(&narration.ssml).unwrap_or_else(active_language);
     body.push(0x22);
     varint(&mut body, language.len() as u64);
     body.extend_from_slice(language.as_bytes());
@@ -762,19 +932,24 @@ pub async fn fetch_voice_mp3(session: &Session, request: Vec<u8>) -> Result<Byte
     .await
 }
 
-/// Sintetiza una frase de Velo con la misma preferencia de voz que las narraciones de Livi.
+/// Sintetiza una frase de Velo en el idioma activo del DJ y con la preferencia de voz elegida.
 pub async fn fetch_phrase_voice(session: &Session, phrase: &str) -> Result<VoiceClip, DjError> {
-    let text = phrase
-        .replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;");
-    let locale = preferred_locale();
-    let language = if is_spanish(&locale) {
-        locale.as_str()
+    fetch_phrase_voice_in(session, phrase, &active_language()).await
+}
+
+/// Sintetiza una frase de Velo en un idioma específico (`es-*` o `en-*`).
+pub async fn fetch_phrase_voice_in(
+    session: &Session,
+    phrase: &str,
+    language: &str,
+) -> Result<VoiceClip, DjError> {
+    let text = escape_ssml_text(phrase);
+    let resolved = if language.trim().is_empty() {
+        active_language()
     } else {
-        "es-MX"
+        resolve_language(language, "", &active_language())
     };
-    synthesize(session, &text, language).await
+    synthesize(session, &text, &resolved).await
 }
 
 /// La muestra al elegir voz suena en el idioma en que narra el DJ: es la persona que se va a
@@ -784,21 +959,21 @@ pub async fn fetch_sample_voice(session: &Session, language: &str) -> Result<Voi
     synthesize(session, text, &language).await
 }
 
-fn is_spanish(locale: &str) -> bool {
-    locale
-        .split('-')
-        .next()
-        .is_some_and(|lang| lang.eq_ignore_ascii_case("es"))
-}
-
 fn sample_phrase(language: &str) -> (String, &'static str) {
     if is_spanish(language) {
-        (language.to_owned(), "Hola, así sueno yo cuando soy tu DJ.")
+        let locale = if language.contains('-') {
+            language.to_owned()
+        } else {
+            "es-MX".to_owned()
+        };
+        (locale, "Hola, así sueno yo cuando soy tu DJ.")
     } else {
-        (
-            "en-US".to_owned(),
-            "Hi, this is how I sound when I'm your DJ.",
-        )
+        let locale = if is_english(language) && language.contains('-') {
+            language.to_owned()
+        } else {
+            "en-US".to_owned()
+        };
+        (locale, "Hi, this is how I sound when I'm your DJ.")
     }
 }
 
@@ -1022,6 +1197,14 @@ pub(crate) trait DjHost: Send + Sync + 'static {
     fn chosen_voice(&self) -> watch::Receiver<u64> {
         CHOSEN_VOICE.subscribe()
     }
+    /// El idioma efectivo configurado para el DJ y sus cambios.
+    fn chosen_language(&self) -> watch::Receiver<String> {
+        CHOSEN_LANGUAGE.subscribe()
+    }
+    /// Título y artista de una canción para sustituir una presentación en otro idioma.
+    fn track_details(&self, _uri: String) -> impl Future<Output = Option<(String, String)>> + Send {
+        std::future::ready(None)
+    }
 }
 
 /// Aborta la tarea al soltarse (precargas que ya no hacen falta).
@@ -1032,11 +1215,23 @@ impl<T> Drop for Pending<T> {
     }
 }
 
-/// Una narración pedida por adelantado y en qué voz se pidió.
-struct Prefetched {
+#[derive(Clone)]
+struct NarrationSlot {
     narration: Narration,
+    /// URI de la canción presentada (solo para `intro`; un `outro` en otro idioma se omite).
+    intro_uri: Option<String>,
+    /// Primera presentación de un bloque (entrada).
+    opening: bool,
+}
+
+type PreparedVoice = (Narration, Arc<VoiceClip>);
+
+/// Una narración pedida por adelantado, en qué voz y en qué idioma se preparó.
+struct Prefetched {
+    slot: NarrationSlot,
     speaker: Speaker,
-    task: Pending<Result<Arc<VoiceClip>, DjError>>,
+    language: String,
+    task: Pending<Result<Option<PreparedVoice>, DjError>>,
 }
 
 /// El DJ terminó (otra carga, otro dispositivo, motor cerrado o sin más bloques).
@@ -1054,6 +1249,7 @@ struct Dj<H: DjHost> {
     next: Option<Pending<Result<DjBlock, DjError>>>,
     voices: HashMap<String, Prefetched>,
     chosen_voice: watch::Receiver<u64>,
+    chosen_language: watch::Receiver<String>,
     /// En automática, la voz de la primera narración manda en toda la sesión.
     auto_speaker: Option<Speaker>,
     current: Option<String>,
@@ -1070,6 +1266,7 @@ enum Event {
     State(bool),
     Boundary(Option<TrackEndTimerState>),
     Voice,
+    Language,
 }
 
 fn key(uri: &str, kind: &str) -> String {
@@ -1096,6 +1293,7 @@ pub(crate) async fn run<H: DjHost>(
         next: None,
         voices: HashMap::new(),
         chosen_voice: host.chosen_voice(),
+        chosen_language: host.chosen_language(),
         auto_speaker: None,
         current: None,
         armed: None,
@@ -1120,6 +1318,15 @@ impl<H: DjHost> Dj<H> {
         self.host.publish(self.view.clone());
     }
 
+    fn target_language(&self) -> String {
+        let chosen = self.chosen_language.borrow();
+        if chosen.is_empty() {
+            active_language()
+        } else {
+            chosen.clone()
+        }
+    }
+
     async fn main(&mut self) -> Result<(), End> {
         self.publish();
         let mut step = Some(Step::Begin(None));
@@ -1137,6 +1344,7 @@ impl<H: DjHost> Dj<H> {
                     cmd = self.cmds.recv() => Event::Cmd(cmd),
                     changed = self.state.changed() => Event::State(changed.is_ok()),
                     Ok(()) = self.chosen_voice.changed() => Event::Voice,
+                    Ok(()) = self.chosen_language.changed() => Event::Language,
                     boundary = async {
                         match armed {
                             Some((_, rx)) => rx
@@ -1162,34 +1370,91 @@ impl<H: DjHost> Dj<H> {
                     self.revoice();
                     None
                 }
+                Event::Language => {
+                    self.relanguage();
+                    None
+                }
             };
         }
     }
 
-    fn speaker_for(&mut self, narration: &Narration) -> Speaker {
-        Speaker::chosen(*self.chosen_voice.borrow())
-            .unwrap_or_else(|| *self.auto_speaker.get_or_insert(narration.speaker()))
+    fn speaker_for_slot(&mut self, slot: &NarrationSlot, target: &str) -> Speaker {
+        Speaker::chosen(*self.chosen_voice.borrow()).unwrap_or_else(|| {
+            let default = if narration_matches_language(&slot.narration, target) {
+                slot.narration.speaker()
+            } else {
+                Speaker {
+                    voice: 1,
+                    provider: DJ_PROVIDER,
+                }
+            };
+            *self.auto_speaker.get_or_insert(default)
+        })
     }
 
-    /// Pide la narración por adelantado; si ya estaba pedida con otra voz, la rehace.
-    fn prefetch(&mut self, key: String, narration: Option<&Narration>) {
-        let Some(narration) = narration.cloned() else {
+    fn slot_can_talk(&self, narration: Option<&Narration>, is_intro: bool) -> bool {
+        let Some(narration) = narration else {
+            return false;
+        };
+        let target = self.target_language();
+        if narration_matches_language(narration, &target) {
+            return true;
+        }
+        is_intro && (is_spanish(&target) || is_english(&target))
+    }
+
+    /// Pide la narración por adelantado; si ya estaba pedida con otra voz o idioma, la rehace.
+    /// Si llega en otro idioma y no hay frase propia posible, se omite sin llamar al TTS.
+    fn prefetch(&mut self, key: String, slot: Option<NarrationSlot>) {
+        let Some(slot) = slot else {
             return;
         };
-        let speaker = self.speaker_for(&narration);
-        if self.voices.get(&key).is_some_and(|p| p.speaker == speaker) {
+        let language = self.target_language();
+        let native = narration_matches_language(&slot.narration, &language);
+        if !native && (slot.intro_uri.is_none() || !(is_spanish(&language) || is_english(&language)))
+        {
+            self.voices.remove(&key);
+            return;
+        }
+        let speaker = self.speaker_for_slot(&slot, &language);
+        if self
+            .voices
+            .get(&key)
+            .is_some_and(|p| p.speaker == speaker && same_language(&p.language, &language))
+        {
             return;
         }
         let host = self.host.clone();
-        let spoken = narration.clone().spoken_by(speaker);
-        let task = Pending(tokio::spawn(async move {
-            host.fetch_voice(spoken).await.map(Arc::new)
-        }));
+        let task = if native {
+            let spoken = slot.narration.clone().spoken_by(speaker);
+            Pending(tokio::spawn(async move {
+                host.fetch_voice(spoken.clone())
+                    .await
+                    .map(|clip| Some((spoken, Arc::new(clip))))
+            }))
+        } else {
+            let uri = slot.intro_uri.clone().expect("intro con URI");
+            let original = slot.narration.clone();
+            let lang = language.clone();
+            let opening = slot.opening;
+            Pending(tokio::spawn(async move {
+                let Some((title, artist)) = host.track_details(uri).await else {
+                    return Ok(None);
+                };
+                let Some(phrase) = fallback_intro_phrase(&lang, &title, &artist, opening) else {
+                    return Ok(None);
+                };
+                let adapted = build_fallback_narration(&original, &lang, &phrase).spoken_by(speaker);
+                let clip = host.fetch_voice(adapted.clone()).await?;
+                Ok(Some((adapted, Arc::new(clip))))
+            }))
+        };
         self.voices.insert(
             key,
             Prefetched {
-                narration,
+                slot,
                 speaker,
+                language,
                 task,
             },
         );
@@ -1201,24 +1466,37 @@ impl<H: DjHost> Dj<H> {
         let ready: Vec<_> = self
             .voices
             .iter()
-            .map(|(key, p)| (key.clone(), p.narration.clone()))
+            .map(|(key, p)| (key.clone(), p.slot.clone()))
             .collect();
-        for (key, narration) in ready {
-            self.prefetch(key, Some(&narration));
+        for (key, slot) in ready {
+            self.prefetch(key, Some(slot));
+        }
+    }
+
+    /// Cambió el idioma del DJ: descarta voces y bloque adelantado del idioma anterior y rehace
+    /// las precargas de la canción actual.
+    fn relanguage(&mut self) {
+        let target = self.target_language();
+        self.voices
+            .retain(|_, p| same_language(&p.language, &target));
+        self.next = None;
+        self.auto_speaker = None;
+        if let Some(uri) = self.current.clone() {
+            self.prefetch_for_current(&uri);
         }
     }
 
     async fn take_voice(
         &mut self,
         key: &str,
-        narration: Option<&Narration>,
+        slot: Option<&NarrationSlot>,
         wait: Duration,
-    ) -> Option<Arc<VoiceClip>> {
-        narration?;
-        self.prefetch(key.to_owned(), narration);
+    ) -> Option<PreparedVoice> {
+        let slot = slot?;
+        self.prefetch(key.to_owned(), Some(slot.clone()));
         let mut task = self.voices.remove(key)?.task;
         match tokio::time::timeout(wait, &mut task.0).await {
-            Ok(Ok(Ok(clip))) => Some(clip),
+            Ok(Ok(Ok(prepared))) => prepared,
             Ok(Ok(Err(error))) => {
                 self.host.error(error);
                 tracing::debug!(%error, "DJ: narración omitida, sigue la música");
@@ -1267,16 +1545,27 @@ impl<H: DjHost> Dj<H> {
         self.view.section += 1;
         self.publish();
         let first = self.block.tracks.first().cloned().ok_or(End)?;
-        self.prefetch(key(&first.uri, "intro"), first.intro.as_ref());
-        let spoken_by = [pending_outro.as_ref(), first.intro.as_ref()]
-            .map(|narration| narration.map(|n| self.speaker_for(n)));
+        let outro_slot = pending_outro.map(|narration| NarrationSlot {
+            narration,
+            intro_uri: None,
+            opening: false,
+        });
+        let intro_slot = first.intro.clone().map(|narration| NarrationSlot {
+            narration,
+            intro_uri: Some(first.uri.clone()),
+            opening: true,
+        });
+        self.prefetch(key(&first.uri, "intro"), intro_slot.clone());
+        let lang_before = self.target_language();
+        let spoken_by = [outro_slot.as_ref(), intro_slot.as_ref()]
+            .map(|slot| slot.map(|s| self.speaker_for_slot(s, &lang_before)));
         let outro = self
-            .take_voice("pending|outro", pending_outro.as_ref(), FIRST_VOICE_WAIT)
+            .take_voice("pending|outro", outro_slot.as_ref(), FIRST_VOICE_WAIT)
             .await;
         let intro = self
             .take_voice(
                 &key(&first.uri, "intro"),
-                first.intro.as_ref(),
+                intro_slot.as_ref(),
                 FIRST_VOICE_WAIT,
             )
             .await;
@@ -1298,23 +1587,28 @@ impl<H: DjHost> Dj<H> {
             return Err(End);
         }
         self.was_active |= self.state.borrow().active;
-        // La voz pudo cambiar mientras cargaba el bloque o sonaba el cierre: nunca la anterior.
+        // La voz o el idioma pudieron cambiar mientras cargaba el bloque o sonaba el cierre:
+        // nunca usar lo preparado con la voz o el idioma anterior.
         let mut clips = [
-            ("pending|outro".to_owned(), outro, pending_outro.as_ref()),
-            (key(&first.uri, "intro"), intro, first.intro.as_ref()),
+            ("pending|outro".to_owned(), outro, outro_slot.as_ref()),
+            (key(&first.uri, "intro"), intro, intro_slot.as_ref()),
         ];
-        for (at, (key, clip, narration)) in clips.iter_mut().enumerate() {
+        for (at, (key, prepared, slot)) in clips.iter_mut().enumerate() {
             if self.jump_pending {
                 break;
             }
-            let now = narration.map(|n| self.speaker_for(n));
-            let clip = match clip.take() {
-                Some(_) if now != spoken_by[at] => {
-                    self.take_voice(key, *narration, FIRST_VOICE_WAIT).await
-                }
-                clip => clip,
+            let lang_now = self.target_language();
+            let lang_changed = !same_language(&lang_now, &lang_before);
+            if lang_changed {
+                self.auto_speaker = None;
+            }
+            let now = slot.map(|s| self.speaker_for_slot(s, &lang_now));
+            let changed = lang_changed || now != spoken_by[at];
+            let prepared = match prepared.take() {
+                Some(_) if changed => self.take_voice(key, *slot, FIRST_VOICE_WAIT).await,
+                prepared => prepared,
             };
-            self.speak(clip, *narration).await?;
+            self.speak(prepared).await?;
         }
         if std::mem::take(&mut self.jump_pending) {
             return Ok(Some(Step::Jump));
@@ -1416,13 +1710,13 @@ impl<H: DjHost> Dj<H> {
         let has_more = self.next.is_some() || self.block.next_page_url.is_some();
         if let (Some(ended), Some(i)) = (current, index) {
             let track = &self.block.tracks[i];
-            let talk = track.outro.is_some()
+            let talk = self.slot_can_talk(track.outro.as_ref(), false)
                 || (!last
                     && self
                         .block
                         .tracks
                         .get(i + 1)
-                        .is_some_and(|n| n.intro.is_some()));
+                        .is_some_and(|n| self.slot_can_talk(n.intro.as_ref(), true)));
             if self.armed.is_some() && talk {
                 self.armed = None;
                 self.host.pause();
@@ -1482,14 +1776,28 @@ impl<H: DjHost> Dj<H> {
     fn track_started(&mut self, uri: &str) {
         self.current = Some(uri.to_owned());
         self.armed = None;
+        self.prefetch_for_current(uri);
+    }
+
+    fn prefetch_for_current(&mut self, uri: &str) {
         let Some(index) = self.block.index_of(uri) else {
             return;
         };
         let track = self.block.tracks[index].clone();
         let next = self.block.tracks.get(index + 1).cloned();
-        self.prefetch(key(uri, "outro"), track.outro.as_ref());
+        let outro_slot = track.outro.clone().map(|narration| NarrationSlot {
+            narration,
+            intro_uri: None,
+            opening: false,
+        });
+        self.prefetch(key(uri, "outro"), outro_slot);
         if let Some(next) = &next {
-            self.prefetch(key(&next.uri, "intro"), next.intro.as_ref());
+            let intro_slot = next.intro.clone().map(|narration| NarrationSlot {
+                narration,
+                intro_uri: Some(next.uri.clone()),
+                opening: false,
+            });
+            self.prefetch(key(&next.uri, "intro"), intro_slot);
         }
         let more_blocks = next.is_none() && self.block.next_page_url.is_some();
         if more_blocks && self.next.is_none() {
@@ -1500,8 +1808,11 @@ impl<H: DjHost> Dj<H> {
                 })));
             }
         }
-        let talk_after = track.outro.is_some() || next.as_ref().is_some_and(|n| n.intro.is_some());
-        if talk_after || more_blocks {
+        let talk_after = self.slot_can_talk(track.outro.as_ref(), false)
+            || next
+                .as_ref()
+                .is_some_and(|n| self.slot_can_talk(n.intro.as_ref(), true));
+        if (talk_after || more_blocks) && self.armed.is_none() {
             self.armed = self.host.arm(uri).map(|rx| (uri.to_owned(), rx));
         }
     }
@@ -1527,6 +1838,11 @@ impl<H: DjHost> Dj<H> {
             return Err(End);
         };
         let outro = self.block.tracks[index].outro.clone();
+        let outro_slot = outro.clone().map(|narration| NarrationSlot {
+            narration,
+            intro_uri: None,
+            opening: false,
+        });
         if index + 1 == self.block.tracks.len() {
             if outro.is_some() {
                 // El cierre de la última canción suena antes de la presentación del bloque nuevo.
@@ -1537,10 +1853,10 @@ impl<H: DjHost> Dj<H> {
             if self.load_next_block(false).await?.is_some() {
                 return Ok(Some(Step::Begin(outro)));
             }
-            let clip = self
-                .take_voice("pending|outro", outro.as_ref(), VOICE_WAIT)
+            let prepared = self
+                .take_voice("pending|outro", outro_slot.as_ref(), VOICE_WAIT)
                 .await;
-            self.speak(clip, outro.as_ref()).await?;
+            self.speak(prepared).await?;
             return Err(End);
         }
         let following = self
@@ -1553,19 +1869,28 @@ impl<H: DjHost> Dj<H> {
             self.track_started(&ended);
             return Ok(None);
         };
-        let intro = self
+        let intro_slot = self
             .block
             .index_of(&following)
-            .and_then(|i| self.block.tracks[i].intro.clone());
+            .and_then(|i| self.block.tracks[i].intro.clone())
+            .map(|narration| NarrationSlot {
+                narration,
+                intro_uri: Some(following.clone()),
+                opening: false,
+            });
         let outro_clip = self
-            .take_voice(&key(&ended, "outro"), outro.as_ref(), VOICE_WAIT)
+            .take_voice(&key(&ended, "outro"), outro_slot.as_ref(), VOICE_WAIT)
             .await;
-        self.speak(outro_clip, outro.as_ref()).await?;
+        self.speak(outro_clip).await?;
         if !self.jump_pending {
             let intro_clip = self
-                .take_voice(&key(&following, "intro"), intro.as_ref(), VOICE_WAIT)
+                .take_voice(
+                    &key(&following, "intro"),
+                    intro_slot.as_ref(),
+                    VOICE_WAIT,
+                )
                 .await;
-            self.speak(intro_clip, intro.as_ref()).await?;
+            self.speak(intro_clip).await?;
         }
         if std::mem::take(&mut self.jump_pending) {
             return Ok(Some(Step::Jump));
@@ -1578,14 +1903,13 @@ impl<H: DjHost> Dj<H> {
     }
 
     /// Hace sonar una voz y publica sus datos hasta que termina (o se salta).
-    async fn speak(
-        &mut self,
-        clip: Option<Arc<VoiceClip>>,
-        narration: Option<&Narration>,
-    ) -> Result<(), End> {
-        let (Some(clip), Some(narration)) = (clip, narration) else {
+    async fn speak(&mut self, prepared: Option<PreparedVoice>) -> Result<(), End> {
+        let Some((narration, clip)) = prepared else {
             return Ok(());
         };
+        if !narration_matches_language(&narration, &self.target_language()) {
+            return Ok(());
+        }
         if self.was_active && !self.state.borrow().active {
             return Err(End);
         }
@@ -1986,9 +2310,14 @@ mod tests {
         tts_down: bool,
         blocks: Mutex<Vec<DjBlock>>,
         chosen: watch::Sender<u64>,
+        chosen_language: watch::Sender<String>,
         requested: Mutex<Vec<Speaker>>,
+        requested_narrations: Mutex<Vec<Narration>>,
+        details: Mutex<HashMap<String, (String, String)>>,
         /// El usuario elige esta voz justo mientras carga el bloque.
         choose_on_load: Mutex<Option<u64>>,
+        /// El usuario cambia de idioma justo mientras carga el bloque.
+        choose_language_on_load: Mutex<Option<String>>,
     }
 
     impl FakeHost {
@@ -2006,8 +2335,12 @@ mod tests {
                 tts_down,
                 blocks: Mutex::new(Vec::new()),
                 chosen: watch::channel(0).0,
+                chosen_language: watch::channel("es-MX".into()).0,
                 requested: Mutex::new(Vec::new()),
+                requested_narrations: Mutex::new(Vec::new()),
+                details: Mutex::new(HashMap::new()),
                 choose_on_load: Mutex::new(None),
+                choose_language_on_load: Mutex::new(None),
             })
         }
         fn log(&self, entry: impl Into<String>) {
@@ -2015,6 +2348,9 @@ mod tests {
         }
         fn spoken(&self) -> Vec<Speaker> {
             self.requested.lock().unwrap().clone()
+        }
+        fn narrations(&self) -> Vec<Narration> {
+            self.requested_narrations.lock().unwrap().clone()
         }
         fn entries(&self) -> Vec<String> {
             self.log.lock().unwrap().clone()
@@ -2053,6 +2389,16 @@ mod tests {
         fn chosen_voice(&self) -> watch::Receiver<u64> {
             self.chosen.subscribe()
         }
+        fn chosen_language(&self) -> watch::Receiver<String> {
+            self.chosen_language.subscribe()
+        }
+        fn track_details(
+            &self,
+            uri: String,
+        ) -> impl Future<Output = Option<(String, String)>> + Send {
+            let detail = self.details.lock().unwrap().get(&uri).cloned();
+            async move { detail }
+        }
         fn fetch_block(
             &self,
             url: Option<String>,
@@ -2066,14 +2412,22 @@ mod tests {
             narration: Narration,
         ) -> impl Future<Output = Result<VoiceClip, DjError>> + Send {
             self.requested.lock().unwrap().push(narration.speaker());
+            self.requested_narrations
+                .lock()
+                .unwrap()
+                .push(narration.clone());
             let down = self.tts_down;
             async move {
                 if down {
                     return Err(DjError::Tts(503));
                 }
-                let marker = if narration.ssml.contains("Hola") {
+                let marker = if narration.ssml.contains("Hola")
+                    || narration.ssml.contains("Arrancamos")
+                    || narration.ssml.contains("Starting")
+                {
                     0.1
-                } else if narration.ssml.contains("Eso fue") {
+                } else if narration.ssml.contains("Eso fue") || narration.ssml.contains("That was")
+                {
                     0.2
                 } else {
                     0.3
@@ -2086,6 +2440,9 @@ mod tests {
             self.set_track(&uris[0]);
             if let Some(voice) = self.choose_on_load.lock().unwrap().take() {
                 self.chosen.send_replace(voice);
+            }
+            if let Some(language) = self.choose_language_on_load.lock().unwrap().take() {
+                self.chosen_language.send_replace(language);
             }
             Ok(())
         }
@@ -2645,6 +3002,430 @@ mod tests {
         drop(cmds);
         task.await.unwrap();
     }
+
+    #[test]
+    fn dj_language_resolution_prefers_setting_then_app_then_system() {
+        // Ajuste manual `dj_language` gana sobre app y sistema.
+        assert_eq!(resolve_language("es", "en", "en-US"), "es-MX");
+        assert_eq!(resolve_language("es", "en", "es-CL"), "es-CL");
+        assert_eq!(resolve_language("es-AR", "en", "en-US"), "es-AR");
+        assert_eq!(resolve_language("en", "es", "es-CL"), "en-US");
+        assert_eq!(resolve_language("en-GB", "es", "es-CL"), "en-GB");
+        // Vacío (automático): app en español o en inglés gana sobre el sistema.
+        assert_eq!(resolve_language("", "es", "en-US"), "es-MX");
+        assert_eq!(resolve_language("", "es", "es-CL"), "es-CL");
+        assert_eq!(resolve_language("", "en", "es-CL"), "en-US");
+        assert_eq!(resolve_language("", "en", "en-GB"), "en-GB");
+        // App en «Sistema»: cuenta el idioma real del sistema (español o inglés).
+        assert_eq!(resolve_language("", "system", "es-CL"), "es-CL");
+        assert_eq!(resolve_language("", "system", "es"), "es-MX");
+        assert_eq!(resolve_language("", "system", "en-US"), "en-US");
+        assert_eq!(resolve_language("", "system", "en"), "en-US");
+        // Valores equivalentes a automático o inválidos siguen el idioma de la app.
+        assert_eq!(resolve_language("auto", "es", "en-US"), "es-MX");
+        assert_eq!(resolve_language("auto", "en", "es-CL"), "en-US");
+        assert_eq!(resolve_language("invalido/tag", "es", "en-US"), "es-MX");
+        assert_eq!(resolve_language("invalido/tag", "en", "es-CL"), "en-US");
+    }
+
+    fn english_narration_meta(kind: &str, line: &str) -> Value {
+        json!({
+            format!("narration.{kind}.ssml"): format!("<speak xml:lang=\"en-US\">{line}</speak>"),
+            format!("narration.{kind}.voice"): "VOICE1",
+            format!("narration.{kind}.tts_provider"): "SONANTIC_FAST",
+            format!("narration.{kind}.sample_rate"): "44100",
+            format!("narration.{kind}.image"): "https://example.invalid/dj.png",
+            format!("narration.{kind}.artist"): "DJ",
+            format!("narration.{kind}.album_title"): "DJ",
+            format!("narration.{kind}.title"): "Up next",
+        })
+    }
+
+    #[tokio::test]
+    async fn english_narrations_never_play_when_spanish_is_active_using_fallback_or_silence() {
+        // Caso 1: app en español con voz elegida (33) y metadatos: la entrada y el intro entre
+        // canciones salen en español con esa voz y el cierre en inglés se omite sin llamar al TTS.
+        let host = FakeHost::new(false);
+        host.chosen.send_replace(33);
+        host.details
+            .lock()
+            .unwrap()
+            .insert(A.into(), ("Marea".into(), "Lumen".into()));
+        host.details
+            .lock()
+            .unwrap()
+            .insert(C.into(), ("Brisa".into(), "Iria".into()));
+        let block = parse_value(&json!({
+            "metadata": {},
+            "pages": [{
+                "tracks": [
+                    {"uri": A, "metadata": english_narration_meta("intro", "Hey, here is Marea")},
+                    {"uri": B, "metadata": english_narration_meta("outro", "That was great")},
+                    {"uri": C, "metadata": english_narration_meta("intro", "Up next is Brisa")},
+                ],
+            }],
+        }))
+        .unwrap();
+        let (cmds, rx) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(host.clone(), block, rx));
+        until(&host, "voz intro A").await;
+        {
+            let published = host.published.lock().unwrap();
+            let last = published.last().unwrap();
+            assert_eq!(last.language.as_deref(), Some("es-MX"));
+            let speech = last.speech.as_ref().unwrap();
+            assert_eq!(speech.line, "Arrancamos con Marea, de Lumen.");
+            assert_eq!(speech.title, "DJ");
+        }
+        host.end_voice();
+        until(&host, "reanudar").await;
+        host.set_track(B);
+        until(&host, "armar 7ouM").await;
+        host.finish_track(B, Some(C));
+        until(&host, "voz intro C").await;
+        assert!(!host.entries().iter().any(|e| e == "voz outro B"));
+        host.end_voice();
+        until(&host, "reanudar").await;
+        assert!(
+            host.narrations()
+                .iter()
+                .all(|n| narration_matches_language(n, "es-MX")
+                    && n.speaker() == Speaker::chosen(33).unwrap())
+        );
+        drop(cmds);
+        task.await.unwrap();
+
+        // Caso 2: sin metadatos disponibles, la narración en inglés se omite y sigue la música.
+        let silent = FakeHost::new(false);
+        let block = parse_value(&json!({
+            "metadata": {},
+            "pages": [{
+                "tracks": [
+                    {"uri": A, "metadata": english_narration_meta("intro", "Hey, welcome back")},
+                ],
+            }],
+        }))
+        .unwrap();
+        let (cmds, rx) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(silent.clone(), block, rx));
+        until(&silent, "cargar 1 play=true").await;
+        settle().await;
+        assert!(silent.narrations().is_empty());
+        assert!(
+            silent
+                .published
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|s| s.speech.is_none())
+        );
+        drop(cmds);
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn spanish_narrations_never_play_when_english_is_active_using_fallback_or_silence() {
+        // Sentido contrario: app en inglés con narraciones en español de Spotify.
+        let host = FakeHost::new(false);
+        host.chosen_language.send_replace("en-US".into());
+        host.chosen.send_replace(33);
+        host.details
+            .lock()
+            .unwrap()
+            .insert(A.into(), ("Marea".into(), "Lumen".into()));
+        host.details
+            .lock()
+            .unwrap()
+            .insert(C.into(), ("Brisa".into(), "Iria".into()));
+        let block = parse_value(&sample_block()).unwrap();
+        let (cmds, rx) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(host.clone(), block, rx));
+        until(&host, "voz intro A").await;
+        {
+            let published = host.published.lock().unwrap();
+            let last = published.last().unwrap();
+            assert_eq!(last.language.as_deref(), Some("en-US"));
+            let speech = last.speech.as_ref().unwrap();
+            assert_eq!(speech.line, "Starting with Marea, by Lumen.");
+            assert_eq!(speech.title, "DJ");
+        }
+        host.end_voice();
+        until(&host, "reanudar").await;
+        host.set_track(B);
+        until(&host, "armar 7ouM").await;
+        host.finish_track(B, Some(C));
+        until(&host, "voz intro C").await;
+        assert!(!host.entries().iter().any(|e| e == "voz outro B"));
+        host.end_voice();
+        until(&host, "reanudar").await;
+        assert!(
+            host.narrations()
+                .iter()
+                .all(|n| narration_matches_language(n, "en-US")
+                    && n.speaker() == Speaker::chosen(33).unwrap())
+        );
+        drop(cmds);
+        task.await.unwrap();
+
+        // Sin metadatos disponibles, pasa sin hablar en español.
+        let silent = FakeHost::new(false);
+        silent.chosen_language.send_replace("en-US".into());
+        let mut block = parse_value(&sample_block()).unwrap();
+        block.tracks.truncate(1);
+        block.next_page_url = None;
+        let (cmds, rx) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(silent.clone(), block, rx));
+        until(&silent, "cargar 1 play=true").await;
+        settle().await;
+        assert!(silent.narrations().is_empty());
+        assert!(
+            silent
+                .published
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|s| s.speech.is_none())
+        );
+        drop(cmds);
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn changing_language_invalidates_prefetched_voices_and_blocks_in_cache() {
+        // Cambio de inglés a español con locuciones ya preparadas.
+        let host = FakeHost::new(false);
+        host.chosen_language.send_replace("en-US".into());
+        host.chosen.send_replace(33);
+        host.details
+            .lock()
+            .unwrap()
+            .insert(C.into(), ("Brisa".into(), "Iria".into()));
+        let block = parse_value(&json!({
+            "metadata": {},
+            "pages": [{
+                "tracks": [
+                    {"uri": A, "metadata": english_narration_meta("intro", "Starting with A")},
+                    {"uri": B, "metadata": english_narration_meta("outro", "That was B")},
+                    {"uri": C, "metadata": english_narration_meta("intro", "Up next C")},
+                ],
+                "next_page_url": "hm://lexicon-session-provider/next",
+            }],
+        }))
+        .unwrap();
+        let (cmds, rx) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(host.clone(), block, rx));
+        until(&host, "voz intro A").await;
+        host.end_voice();
+        until(&host, "reanudar").await;
+        host.set_track(B);
+        until(&host, "armar 7ouM").await;
+        settle().await;
+        // En inglés se precargaron el cierre de B y la entrada de C.
+        assert_eq!(host.narrations().len(), 3);
+        // El usuario cambia a español antes de que termine B: las precargas en inglés se descartan.
+        host.chosen_language.send_replace("es-MX".into());
+        settle().await;
+        host.finish_track(B, Some(C));
+        until(&host, "voz intro C").await;
+        let last_speech = host
+            .published
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find_map(|s| s.speech.clone())
+            .unwrap();
+        assert_eq!(last_speech.line, "Ahora suena Brisa, de Iria.");
+        assert_eq!(
+            host.narrations().last().unwrap().speaker(),
+            Speaker::chosen(33).unwrap()
+        );
+        assert!(!host.entries().iter().any(|e| e == "voz outro B"));
+        host.end_voice();
+        drop(cmds);
+        task.await.unwrap();
+
+        // Cambio de español a inglés con locuciones ya preparadas.
+        let host = FakeHost::new(false);
+        host.chosen_language.send_replace("es-MX".into());
+        host.chosen.send_replace(33);
+        host.details
+            .lock()
+            .unwrap()
+            .insert(C.into(), ("Brisa".into(), "Iria".into()));
+        let block = parse_value(&sample_block()).unwrap();
+        let (cmds, rx) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(host.clone(), block, rx));
+        until(&host, "voz intro A").await;
+        host.end_voice();
+        until(&host, "reanudar").await;
+        host.set_track(B);
+        until(&host, "armar 7ouM").await;
+        settle().await;
+        assert_eq!(host.narrations().len(), 3);
+        host.chosen_language.send_replace("en-US".into());
+        settle().await;
+        host.finish_track(B, Some(C));
+        until(&host, "voz intro C").await;
+        let last_speech = host
+            .published
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find_map(|s| s.speech.clone())
+            .unwrap();
+        assert_eq!(last_speech.line, "Up next, Brisa, by Iria.");
+        assert_eq!(
+            host.narrations().last().unwrap().speaker(),
+            Speaker::chosen(33).unwrap()
+        );
+        assert!(!host.entries().iter().any(|e| e == "voz outro B"));
+        host.end_voice();
+        drop(cmds);
+        task.await.unwrap();
+
+        // Un bloque adelantado en caché también se descarta y se vuelve a pedir al cambiar de
+        // idioma: al terminar la pista entra el bloque nuevo y no el del idioma anterior.
+        let host = FakeHost::new(false);
+        host.chosen_language.send_replace("en-US".into());
+        let mut next_es = block_starting_with(B, "Hola");
+        next_es.next_page_url = None;
+        let mut next_en = block_starting_with(C, "Starting");
+        next_en.next_page_url = None;
+        host.blocks.lock().unwrap().push(next_es);
+        host.blocks.lock().unwrap().push(next_en);
+        let first = parse_value(&json!({
+            "metadata": {},
+            "pages": [{
+                "tracks": [
+                    {"uri": A, "metadata": english_narration_meta("intro", "Starting with A")},
+                ],
+                "next_page_url": "hm://lexicon-session-provider/next",
+            }],
+        }))
+        .unwrap();
+        let (cmds, rx) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(host.clone(), first, rx));
+        until(&host, "voz intro A").await;
+        host.end_voice();
+        until(&host, "bloque true").await;
+        assert_eq!(
+            host.entries().iter().filter(|e| *e == "bloque true").count(),
+            1
+        );
+        host.chosen_language.send_replace("es-MX".into());
+        for _ in 0..200 {
+            if host.entries().iter().filter(|e| *e == "bloque true").count() >= 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(
+            host.entries().iter().filter(|e| *e == "bloque true").count(),
+            2
+        );
+        host.finish_track(A, None);
+        for _ in 0..200 {
+            if host.entries().iter().filter(|e| *e == "voz intro A").count() >= 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(
+            host.state
+                .borrow()
+                .track
+                .as_ref()
+                .map(|t| t.uri.as_str()),
+            Some(B)
+        );
+        let last_speech = host
+            .published
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find_map(|s| s.speech.clone())
+            .unwrap();
+        assert!(last_speech.line.starts_with("Hola"));
+        host.end_voice();
+        drop(cmds);
+        task.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_language_changed_while_loading_prevents_the_old_language_intro_from_playing() {
+        // Inglés → español mientras carga el bloque.
+        let host = FakeHost::new(false);
+        host.chosen_language.send_replace("en-US".into());
+        *host.choose_language_on_load.lock().unwrap() = Some("es-MX".into());
+        host.details
+            .lock()
+            .unwrap()
+            .insert(A.into(), ("Marea".into(), "Lumen".into()));
+        let block = parse_value(&json!({
+            "metadata": {},
+            "pages": [{
+                "tracks": [
+                    {"uri": A, "metadata": english_narration_meta("intro", "Starting with Marea")},
+                ],
+            }],
+        }))
+        .unwrap();
+        let (cmds, rx) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(host.clone(), block, rx));
+        until(&host, "voz intro A").await;
+        let speech = host
+            .published
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .speech
+            .clone()
+            .unwrap();
+        assert_eq!(speech.line, "Arrancamos con Marea, de Lumen.");
+        assert_eq!(
+            narration_locale(&host.narrations().last().unwrap().ssml).as_deref(),
+            Some("es-MX")
+        );
+        host.end_voice();
+        drop(cmds);
+        task.await.unwrap();
+
+        // Español → inglés mientras carga el bloque.
+        let host = FakeHost::new(false);
+        host.chosen_language.send_replace("es-MX".into());
+        *host.choose_language_on_load.lock().unwrap() = Some("en-US".into());
+        host.details
+            .lock()
+            .unwrap()
+            .insert(A.into(), ("Marea".into(), "Lumen".into()));
+        let mut block = parse_value(&sample_block()).unwrap();
+        block.tracks.truncate(1);
+        block.next_page_url = None;
+        let (cmds, rx) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(host.clone(), block, rx));
+        until(&host, "voz intro A").await;
+        let speech = host
+            .published
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .speech
+            .clone()
+            .unwrap();
+        assert_eq!(speech.line, "Starting with Marea, by Lumen.");
+        assert_eq!(
+            narration_locale(&host.narrations().last().unwrap().ssml).as_deref(),
+            Some("en-US")
+        );
+        host.end_voice();
+        drop(cmds);
+        task.await.unwrap();
+    }
 }
 
 #[cfg(test)]
@@ -2735,6 +3516,7 @@ mod d1_tests {
             next: None,
             voices: HashMap::new(),
             chosen_voice: host.chosen_voice(),
+            chosen_language: host.chosen_language(),
             auto_speaker: None,
             current: Some(uri.into()),
             armed: None,

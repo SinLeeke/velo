@@ -19,18 +19,91 @@ Item {
     property point glossAt: Qt.point(0.5, 0.2)
     property real lift: 0
     property real decode: Theme.px(300)
-    readonly property int status: picture.status
-    readonly property bool ready: picture.status === Image.Ready || picture.status === Image.Error || heart || source.toString() === ""
+    readonly property url wantedSource: piece.heart ? "" : piece.source
+    readonly property int decodePx: Math.max(1, Math.ceil((piece.decode > 0 ? piece.decode : Theme.px(64)) * Math.max(1, Screen.devicePixelRatio)))
+    // Double-buffered hidden images keep the previous texture visible while a larger decode or new
+    // URL loads asynchronously, avoiding any fallback flicker and releasing the old texture on swap.
+    property Item shown: imgA
+    property Item pending: null
+    property bool _ready: false
+    readonly property int status: shown.status
+    readonly property bool ready: shown.status === Image.Ready || (pending === null && shown.status === Image.Error) || heart || source.toString() === ""
+    readonly property size activeSourceSize: shown.sourceSize
+    readonly property size requestedSourceSize: Qt.size(decodePx, decodePx)
+
+    function standby() { return shown === imgA ? imgB : imgA }
+    function commitPending() {
+        if (!pending) return
+        if (pending.status === Image.Ready) {
+            const old = shown
+            shown = pending
+            pending = null
+            old.source = ""
+        } else if (pending.status === Image.Error) {
+            const failed = pending
+            pending = null
+            if (String(failed.source) !== String(shown.source)) shown.source = ""
+            failed.source = ""
+        }
+    }
+    function syncImage() {
+        const want = String(wantedSource)
+        if (want === "") {
+            pending = null
+            imgA.source = ""
+            imgB.source = ""
+            return
+        }
+        if (String(shown.source) === want && shown.sourceSize.width === decodePx && shown.sourceSize.height === decodePx) {
+            if (pending) {
+                const drop = pending
+                pending = null
+                drop.source = ""
+            }
+            return
+        }
+        if (shown.status !== Image.Ready) {
+            if (pending) {
+                const drop = pending
+                pending = null
+                drop.source = ""
+            }
+            shown.source = ""
+            shown.sourceSize = Qt.size(decodePx, decodePx)
+            shown.source = wantedSource
+            return
+        }
+        const next = standby()
+        pending = null
+        next.source = ""
+        next.sourceSize = Qt.size(decodePx, decodePx)
+        pending = next
+        next.source = wantedSource
+        commitPending()
+    }
+    onWantedSourceChanged: if (_ready) syncImage()
+    onDecodePxChanged: if (_ready) syncImage()
+    Component.onCompleted: { _ready = true; syncImage() }
 
     Image {
-        id: picture
+        id: imgA
+        objectName: "coverImageA"
         visible: false
-        source: piece.heart ? "" : piece.source
-        sourceSize: Qt.size(piece.decode * Screen.devicePixelRatio, piece.decode * Screen.devicePixelRatio)
         fillMode: Image.PreserveAspectCrop
         asynchronous: true
         mipmap: true
         smooth: true
+        onStatusChanged: piece.commitPending()
+    }
+    Image {
+        id: imgB
+        objectName: "coverImageB"
+        visible: false
+        fillMode: Image.PreserveAspectCrop
+        asynchronous: true
+        mipmap: true
+        smooth: true
+        onStatusChanged: piece.commitPending()
     }
     ShaderEffect {
         readonly property real side: Math.round(piece.width * 0.34)
@@ -39,7 +112,7 @@ Item {
         width: piece.width + 2 * side
         height: piece.height + side + foot
         visible: piece.width > 0
-        property var source: picture
+        property var source: piece.shown
         property size itemSize: Qt.size(width, height)
         property vector4d art: Qt.vector4d(side, side, piece.width, piece.height)
         property real radius: piece.portrait ? piece.width / 2 : piece.cornerRadius
@@ -48,7 +121,7 @@ Item {
         property real glow: piece.glow
         property real gloss: piece.gloss
         property point glossAt: piece.glossAt
-        property real hasArt: picture.status === Image.Ready && !piece.heart ? 1 : 0
+        property real hasArt: piece.shown.status === Image.Ready && !piece.heart ? 1 : 0
         property real dark: Theme.dark ? 1 : 0
         property real lift: piece.lift
         property color colorA: piece.heart ? Theme.blendA : Theme.surface3
@@ -58,7 +131,7 @@ Item {
     }
     IconImage {
         anchors.centerIn: parent
-        visible: piece.heart || picture.status !== Image.Ready
+        visible: piece.heart || piece.shown.status !== Image.Ready
         source: piece.heart ? Qt.resolvedUrl("../../icons/favorite_fill.svg") : piece.fallback
         sourceSize: Qt.size(Math.round(piece.width * 0.36), Math.round(piece.width * 0.36))
         color: piece.heart ? Theme.blendInk : Theme.textSecondary

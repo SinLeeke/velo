@@ -150,7 +150,7 @@ Item {
     CoverRing {
         id: ring
         property bool touched: false
-        function snap() { if (Math.abs(position - front) > count) position = Qt.binding(() => front) }
+        function snap() { if (entrance === 0 || Math.abs(position - front) > count) snapPosition() }
         objectName: "home_quickGrid"
         anchors.fill: parent
         cast: set.cast
