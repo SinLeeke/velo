@@ -340,13 +340,16 @@ pub fn encoded_user_id(user_id: &str) -> Result<String> {
     Ok(encoded)
 }
 
+/// Artistas que una cuenta escuchó hace poco, si los muestra en su perfil.
+const RECENT_ARTISTS: u32 = 20;
+
 pub async fn user_profile(session: &Session, user_id: &str) -> Result<PublicProfile> {
     let encoded = encoded_user_id(user_id)?;
     let body = tokio::time::timeout(
         super::TIMEOUT,
         session
             .spclient()
-            .get_user_profile(&encoded, Some(0), Some(0)),
+            .get_user_profile(&encoded, Some(0), Some(RECENT_ARTISTS)),
     )
     .await
     .map_err(|_| super::unavailable())?

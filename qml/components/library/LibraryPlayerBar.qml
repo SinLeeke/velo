@@ -67,7 +67,7 @@ Rectangle {
     readonly property real shownTall: Math.max(0, Math.min(1, tall))
     readonly property real restWidth: Math.min(maxWidth, Theme.stage.islandRest)
     readonly property real viewWidth: Math.min(maxWidth, Theme.stage.islandView)
-    readonly property real viewHeight: Math.min(maxViewHeight, shownView === "devices" ? Theme.stage.islandDevicesH : shownView === "effects" ? Theme.stage.islandFxH : Theme.stage.islandViewH)
+    readonly property real viewHeight: Math.min(maxViewHeight, shownView === "devices" ? Theme.stage.islandDevicesH : shownView === "jam" ? Theme.stage.islandJamH : shownView === "effects" ? Theme.stage.islandFxH : Theme.stage.islandViewH)
     readonly property real footHeight: Theme.stage.islandH
     implicitWidth: restWidth + (viewWidth - restWidth) * tall
     implicitHeight: footHeight + Theme.stage.islandBreath * open * (1 - shownTall) + viewHeight * Math.max(0, tall)
@@ -848,8 +848,9 @@ Rectangle {
         readonly property bool lyricsFits: spare > 0
         readonly property bool queueFits: spare > 1
         readonly property bool devicesFits: spare > 2
-        readonly property bool fxFits: fxButton.wanted && spare > 3
-        readonly property bool mixFits: mixButton.wanted && spare > (fxButton.wanted ? 4 : 3)
+        readonly property bool fxFits: fxButton.wanted && spare > 4
+        readonly property bool mixFits: mixButton.wanted && spare > (fxButton.wanted ? 5 : 4)
+        readonly property bool jamFits: spare > 3
         // B-2: lyrics toggle (as in Spotify's bar). It flips Settings.showLyrics (the Now Playing
         // lyrics column) and, when turning them on with the right panel closed, opens that panel,
         // whose lyrics card then shows them. Active = lyrics on (shape + colour confirm the state).
@@ -887,6 +888,16 @@ Rectangle {
             onPressedChanged: if (pressed) armed = !popupGuard.closing
             toggle: true; active: bar.view === "devices"; activeInk: Theme.accent
             onClicked: if (armed) bar.toggleView("devices")
+        }
+        // Lit while a Jam is open, its panel folded or not.
+        IconButton {
+            glassLensEnabled: false
+            objectName: "playerBarJam"
+            visible: actions.jamFits
+            text: Backend.Jam.active ? qsTr("Jam: %n persona(s)", "", Math.max(1, Backend.Jam.memberCount)) : qsTr("Jam")
+            iconSource: Qt.resolvedUrl("../../icons/group.svg")
+            toggle: true; active: bar.view === "jam" || Backend.Jam.active; activeInk: Theme.accent
+            onClicked: bar.toggleView("jam")
         }
         IconButton {
             id: fxButton
@@ -1050,6 +1061,12 @@ Rectangle {
             objectName: "playerBarDevicesItem"; shown: !actions.devicesFits
             text: qsTr("Conectar a un dispositivo"); glyph: Qt.resolvedUrl("../../icons/devices.svg")
             onTriggered: bar.toggleView("devices")
+        }
+        MoreItem {
+            objectName: "playerBarJamItem"; shown: !actions.jamFits
+            text: qsTr("Jam"); glyph: Qt.resolvedUrl("../../icons/group.svg")
+            toggle: true; active: Backend.Jam.active
+            onTriggered: bar.toggleView("jam")
         }
         MoreItem {
             objectName: "playerBarEffectsItem"; shown: fxButton.wanted && !actions.fxFits

@@ -153,6 +153,14 @@ Item {
             }
         }
     }
+    Loader {
+        active: root.kind === "jam"
+        x: root.pad
+        y: Theme.px(18)
+        width: root.width - x - root.pad - tools.width
+        height: root.height - 2 * y
+        sourceComponent: JamStage { objectName: "islandJam" }
+    }
     // The effects, the card's own controls on the island's glass.
     Loader {
         active: root.kind === "effects"

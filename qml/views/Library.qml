@@ -97,12 +97,12 @@ Item {
     property var pendingEntry: null
     property bool freshEntry: false
     function pageFamily(kind) {
-        return ["home", "search", "artist", "albums", "artists", "profile", "settings", "show"].indexOf(kind) >= 0 ? kind : "tracks"
+        return ["home", "search", "artist", "albums", "artists", "profile", "friends", "settings", "show"].indexOf(kind) >= 0 ? kind : "tracks"
     }
     function pageComponent(kind) {
         return kind === "home" ? homePage : kind === "search" ? searchPage
             : kind === "artist" ? artistPage : kind === "albums" ? albumsPage
-            : kind === "artists" ? artistsPage : kind === "profile" ? profilePage
+            : kind === "artists" ? artistsPage : kind === "profile" ? profilePage : kind === "friends" ? friendsPage
             : kind === "settings" ? settingsPage : kind === "show" ? showPage : trackPage
     }
 
@@ -163,7 +163,11 @@ Item {
         case "artist": Backend.Library.openArtist(entry.id); break
         case "albums": Backend.Library.openSavedAlbums(); break
         case "artists": Backend.Library.openFollowedArtists(); break
-        case "profile": Backend.Library.openProfile(entry.id || "me"); break   // U4 ("me" = own)
+        case "profile":   // U4 ("me" = own)
+            Backend.Library.openProfile(entry.id || "me")
+            Backend.Social.open(entry.id || "me")
+            break
+        case "friends": Backend.Social.open(entry.id.split(":")[1] || "me"); break
         case "search": if (entry.query) Backend.Library.search(entry.query); break
         case "show": Backend.Library.openShow(entry.id); break
         case "settings": break   // S9/N2: local page, nothing to ask the backend for
@@ -175,6 +179,7 @@ Item {
         if (!page) return
         if (family === "tracks") { page.playlistId = itemId; page.ownPlaylist = Qt.binding(() => root.ownPlaylist) }
         else if (family === "profile") page.userId = itemId
+        else if (family === "friends") page.route = itemId
         else if (family === "search") page.query = searchQuery
         else if (family === "artist") page.artistId = itemId
         else if (family === "show") page.showId = itemId
@@ -610,6 +615,8 @@ Item {
             return Backend.Library.currentTitle
         case "settings":
             return qsTr("Ajustes")
+        case "friends":
+            return qsTr("Amistades")
         case "search":
             return ""                       // the box beside it says it
         case "profile":
@@ -654,6 +661,7 @@ Item {
     Component { id: homePage; HomePage { onViewRequested: view => player.toggleView(view); onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner); onQueueRequested: player.toggleView("queue"); rightInset: root.rightInset; stripFrom: navigation.x + navigation.width; stripTo: root.searchRight - Theme.stage.searchRest; stripNow: searchBox.x; onCoverOpened: (piece, kind, itemId, owner) => root.openFromCover(piece, kind, itemId, owner) } }
     Component { id: trackPage; TrackListPage { rightInset: root.rightInset; stripInset: navigation.x + navigation.width + Theme.space.sm; arrivingArt: travel.art; sleeveHidden: travel.running; onAddToPlaylistRequested: uri => root.addToPlaylistRequested(uri); onProfileRequested: userId => root.navigate("profile", userId, "") } }
     Component { id: profilePage; ProfilePage { onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner) } }
+    Component { id: friendsPage; FriendsPage { onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner) } }
     Component { id: searchPage; SearchPage { onQuerySubmitted: query => root.rememberQuery(query); onAddToPlaylistRequested: uri => root.addToPlaylistRequested(uri); onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner) } }
     Component { id: artistPage; ArtistPage { onAlbumRequested: albumId => root.navigate("album", albumId, ""); onArtistRequested: id => root.navigate("artist", id, "") } }
     Component { id: albumsPage; AlbumGridPage { onAlbumRequested: albumId => root.navigate("album", albumId, "") } }

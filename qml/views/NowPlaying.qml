@@ -420,6 +420,8 @@ FocusScope {
         lyricsAvailable: root.lyricsReliable
         queueActive: root.queueOpen
         devicesActive: devicePicker.opened
+        jamActive: jamPopup.opened || Jam.active
+        onJamClicked: jamPopup.opened ? jamPopup.close() : jamPopup.open()
         fxAvailable: !root.idle && fxCard.supported
         fxActive: fxPopup.opened
         onFxClicked: fxPopup.opened ? fxPopup.close() : fxPopup.open()
@@ -450,6 +452,30 @@ FocusScope {
         x: Math.min(root.width - width - Theme.space.lg,
                     toolPill.x + toolPill.devicesButton.x + toolPill.devicesButton.width + Theme.space.xs - width)
         y: toolPill.y + toolPill.height + Theme.space.sm
+    }
+
+    T.Popup {
+        id: jamPopup
+        objectName: "npJamPopup"
+        width: Math.min(Theme.px(360), root.width - 2 * Theme.space.lg)
+        height: contentItem.implicitHeight + topPadding + bottomPadding
+        x: Math.max(Theme.space.lg, Math.min(root.width - width - Theme.space.lg,
+                    toolPill.x + toolPill.jamButton.x + toolPill.jamButton.width + Theme.space.xs - width))
+        y: toolPill.y + toolPill.height + Theme.space.sm
+        padding: Theme.space.xl
+        focus: true
+        closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutside
+        onAboutToHide: root.notePopupClose()
+        background: GlassSurface {
+            material: "thick"
+            radius: Theme.glass.enabled ? Theme.glass.radiusMd : Theme.radius.lg
+            neutralColor: Theme.surface1
+            neutralBorderWidth: Theme.stroke.hairline
+            neutralBorderColor: Theme.hairline
+            neutralShadow: true
+            neutralShadowColor: Theme.library.popoverShadow
+        }
+        contentItem: JamStage { tall: true }
     }
 
     // ------------------------------------------------------------ left column

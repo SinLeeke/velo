@@ -9,3 +9,5 @@ singleton Updater 1.0 Updater.qml
 singleton Actions 1.0 Actions.qml
 singleton Desktop 1.0 Desktop.qml
 singleton History 1.0 History.qml
+singleton Social 1.0 Social.qml
+singleton Jam 1.0 Jam.qml

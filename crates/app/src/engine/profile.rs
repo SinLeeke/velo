@@ -21,15 +21,15 @@ use super::{
     rows::{ARTIST_ROLES, PLAYLIST_ROLES, THUMB_PX, artist_row, file_url, image_of, playlist_row},
 };
 
-pub const PROFILE_MODELS: usize = 2;
-/// `profileTopArtists`, `profilePlaylists`.
-pub const PROFILE_ROLES: [&str; PROFILE_MODELS] = [ARTIST_ROLES, PLAYLIST_ROLES];
+pub const PROFILE_MODELS: usize = 3;
+/// `profileTopArtists`, `profilePlaylists`, `profileRecentArtists`.
+pub const PROFILE_ROLES: [&str; PROFILE_MODELS] = [ARTIST_ROLES, PLAYLIST_ROLES, ARTIST_ROLES];
 /// Pages of 50 read from `/users/{id}/playlists` (up to 200 playlists, before filtering).
 const PLAYLIST_PAGES: u32 = 4;
 const PAGE: u32 = 50;
-const TOP_ARTISTS: u32 = 10;
+const TOP_ARTISTS: u32 = 20;
 /// Avatar edge (px) for the round header portrait.
-const AVATAR_PX: u32 = 320;
+const AVATAR_PX: u32 = 480;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProfileView {
@@ -43,6 +43,9 @@ pub struct ProfileView {
     pub image_url: String,
     /// -1 when Spotify does not say (never shown as 0).
     pub followers: i64,
+    pub following: i64,
+    /// 1 si la sigues, 0 si no, -1 si Spotify no lo dice.
+    pub followed: i64,
     /// Public playlists found; -1 when they could not be read.
     pub playlist_count: i64,
     pub playlists_available: bool,
@@ -58,6 +61,8 @@ impl Default for ProfileView {
             name: String::new(),
             image_url: String::new(),
             followers: -1,
+            following: -1,
+            followed: -1,
             playlist_count: -1,
             playlists_available: false,
             models: Default::default(),
@@ -127,9 +132,11 @@ pub fn view_of(
     match &loaded.profile {
         Ok(p) => {
             view.name.clone_from(&p.display_name);
-            view.followers = p
-                .followers
-                .map_or(-1, |n| i64::try_from(n).unwrap_or(i64::MAX));
+            let count = |n: Option<u64>| n.map_or(-1, |n| i64::try_from(n).unwrap_or(i64::MAX));
+            view.followers = count(p.followers);
+            view.following = count(p.following);
+            view.followed = p.followed.map_or(-1, i64::from);
+            view.models[2] = p.recent_artists.iter().map(artist_row).collect();
         }
         Err(_) if is_me && !account.0.is_empty() => {
             view.name = account.0.into();
@@ -247,6 +254,11 @@ impl ProfileCtl {
                 .iter()
                 .map(|a| image_of(&a.images))
                 .collect();
+            let recent_images: Vec<_> = loaded
+                .profile
+                .as_ref()
+                .map(|p| p.recent_artists.iter().map(|a| image_of(&a.images)).collect())
+                .unwrap_or_default();
             let playlist_images: Vec<_> = loaded
                 .playlists
                 .as_ref()
@@ -275,7 +287,7 @@ impl ProfileCtl {
                 }
                 this.view.send_replace(view);
             }
-            this.fill_images(ticket, avatar, [artist_images, playlist_images]);
+            this.fill_images(ticket, avatar, [artist_images, playlist_images, recent_images]);
         });
         let _commit = self.publication.lock().unwrap_or_else(|e| e.into_inner());
         if self.generation.current() == ticket {

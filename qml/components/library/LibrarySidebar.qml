@@ -1184,6 +1184,7 @@ Item {
         x: sidebar.contentInset; y: foot.y + account.y - height - Theme.space.sm
         transformOrigin: Popup.BottomLeft
         Action { text: qsTr("Ver perfil"); icon.source: Qt.resolvedUrl("../../icons/account_circle.svg"); onTriggered: sidebar.navigate("profile", "me", "") }
+        Action { text: qsTr("Amistades"); icon.source: Qt.resolvedUrl("../../icons/group.svg"); onTriggered: sidebar.navigate("friends", "", "") }
         Action { text: qsTr("Cerrar sesión"); icon.source: Qt.resolvedUrl("../../icons/logout.svg"); onTriggered: signOutDialog.open() }
     }
     LibraryConfirmDialog {

@@ -26,10 +26,12 @@ pub mod source_velo;
 mod account;
 mod actions;
 pub mod desktop;
+mod jam;
 mod library;
 mod lyrics;
 mod player;
 mod settings;
+mod social;
 mod updater;
 mod visualizer;
 

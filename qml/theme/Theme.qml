@@ -1094,6 +1094,7 @@ QtObject {
         readonly property int islandArt: theme.px(48)
         readonly property int islandCover: theme.px(236)
         readonly property int islandDevicesH: theme.px(156)
+        readonly property int islandJamH: theme.px(280)
         readonly property int islandLyric: theme.px(26)
         readonly property int islandPad: theme.px(10)
         readonly property int islandHold: 520                    // ms it stays open after the pointer leaves

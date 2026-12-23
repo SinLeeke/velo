@@ -91,11 +91,14 @@ pub mod ffi {
         #[qproperty(QString, current_artists_json, READ, NOTIFY)]
         #[qproperty(*mut QAbstractListModel, profile_top_artists, READ, CONSTANT)]
         #[qproperty(*mut QAbstractListModel, profile_playlists, READ, CONSTANT)]
+        #[qproperty(*mut QAbstractListModel, profile_recent_artists, READ, CONSTANT)]
         #[qproperty(QString, profile_status, READ, NOTIFY)]
         #[qproperty(QString, profile_user_id, READ, NOTIFY)]
         #[qproperty(QString, profile_name, READ, NOTIFY)]
         #[qproperty(QUrl, profile_image_url, READ, NOTIFY)]
         #[qproperty(i32, profile_followers, READ, NOTIFY)]
+        #[qproperty(i32, profile_following, READ, NOTIFY)]
+        #[qproperty(i32, profile_followed, READ, NOTIFY)]
         #[qproperty(i32, profile_playlist_count, READ, NOTIFY)]
         #[qproperty(bool, profile_is_me, READ, NOTIFY)]
         #[qproperty(bool, profile_playlists_available, READ, NOTIFY)]
@@ -259,11 +262,14 @@ pub struct LibraryRust {
     current_artists_json: QString,
     profile_top_artists: *mut crate::model::ffi::QAbstractListModel,
     profile_playlists: *mut crate::model::ffi::QAbstractListModel,
+    profile_recent_artists: *mut crate::model::ffi::QAbstractListModel,
     profile_status: QString,
     profile_user_id: QString,
     profile_name: QString,
     profile_image_url: QUrl,
     profile_followers: i32,
+    profile_following: i32,
+    profile_followed: i32,
     profile_playlist_count: i32,
     profile_is_me: bool,
     profile_playlists_available: bool,
@@ -370,11 +376,14 @@ impl Default for LibraryRust {
             current_artists_json: QString::from(m.artists_json.as_str()),
             profile_top_artists: std::ptr::null_mut(),
             profile_playlists: std::ptr::null_mut(),
+            profile_recent_artists: std::ptr::null_mut(),
             profile_status: QString::from("none"),
             profile_user_id: QString::default(),
             profile_name: QString::default(),
             profile_image_url: QUrl::default(),
             profile_followers: -1,
+            profile_following: -1,
+            profile_followed: -1,
             profile_playlist_count: -1,
             profile_is_me: false,
             profile_playlists_available: false,
@@ -530,6 +539,7 @@ impl cxx_qt::Initialize for ffi::Library {
             rust.home_models = home_models;
             rust.profile_top_artists = profile_models[0].as_model();
             rust.profile_playlists = profile_models[1].as_model();
+            rust.profile_recent_artists = profile_models[2].as_model();
             rust.profile_models = profile_models;
             rust.artist_popular = artist_models[0].as_model();
             rust.artist_related = artist_models[1].as_model();
@@ -777,6 +787,18 @@ impl ffi::Library {
             profile_followers,
             profile_followers_changed,
             clamp(view.followers)
+        );
+        set_ro!(
+            self,
+            profile_following,
+            profile_following_changed,
+            clamp(view.following)
+        );
+        set_ro!(
+            self,
+            profile_followed,
+            profile_followed_changed,
+            clamp(view.followed)
         );
         set_ro!(
             self,

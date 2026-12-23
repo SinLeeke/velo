@@ -307,11 +307,14 @@ QtObject {
     property string profileName: ""
     property url profileImageUrl: ""
     property int profileFollowers: -1
+    property int profileFollowing: -1
+    property int profileFollowed: -1
     property int profilePlaylistCount: -1
     property bool profileIsMe: false
     property bool profilePlaylistsAvailable: false
     property ListModel profileTopArtists: ListModel {}
     property ListModel profilePlaylists: ListModel {}
+    property ListModel profileRecentArtists: ListModel {}
     function openProfile(userId) {
         currentKind = "profile"
         currentOwnerId = ""

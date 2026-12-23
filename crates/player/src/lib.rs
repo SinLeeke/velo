@@ -25,6 +25,7 @@ mod dsp;
 mod engine;
 pub mod eq;
 pub mod extras;
+pub mod jam;
 pub mod login;
 pub mod lyrics;
 pub mod mix;

@@ -231,6 +231,7 @@ impl ffi::Account {
     pub fn sign_out(&self) {
         core().env.account.sign_out();
         core().env.audio.sign_out();
+        core().social.clear();
     }
 
     pub fn set_client_id(&self, id: &QString) {

@@ -18,6 +18,7 @@ Rectangle {
     property bool lyricsAvailable: true
     property bool queueActive: false
     property bool devicesActive: false
+    property bool jamActive: false
     // V6: «Efectos» (speed / reverb popover); hidden when the backend has no fx methods.
     property bool fxAvailable: false
     property bool fxActive: false
@@ -27,9 +28,11 @@ Rectangle {
     property bool pressBlocked: false
     readonly property alias devicesButton: devices
     readonly property alias fxButton: fx
+    readonly property alias jamButton: jamTool
     readonly property alias themeButton: themeTool
 
     signal devicesClicked()
+    signal jamClicked()
     signal lyricsClicked()
     signal queueClicked()
     signal fxClicked()
@@ -56,9 +59,9 @@ Rectangle {
         activeInk: Theme.cover.toolActiveInk
     }
 
-    readonly property var actives: [devicesActive, lyricsActive && lyricsAvailable, queueActive, fxActive && fxAvailable, false, false]
+    readonly property var actives: [devicesActive, jamActive, lyricsActive && lyricsAvailable, queueActive, fxActive && fxAvailable, false, false]
     // The capsules follow the visible buttons (the lyrics and effects ones can be hidden).
-    readonly property var slots: [devices, lyrics, queue, fx, themeTool, settingsTool]
+    readonly property var slots: [devices, jamTool, lyrics, queue, fx, themeTool, settingsTool]
     Item {
         id: marks
         anchors.fill: row
@@ -119,6 +122,17 @@ Rectangle {
             property bool armed: true
             onPressedChanged: if (pressed) armed = !root.pressBlocked
             onClicked: if (armed) root.devicesClicked()
+        }
+        ToolButton {
+            id: jamTool
+            objectName: "npJamButton"
+            text: qsTr("Jam")
+            iconSource: Qt.resolvedUrl("../../icons/group.svg")
+            active: root.jamActive
+            Accessible.checkable: true
+            property bool armed: true
+            onPressedChanged: if (pressed) armed = !root.pressBlocked
+            onClicked: if (armed) root.jamClicked()
         }
         ToolButton {
             id: lyrics

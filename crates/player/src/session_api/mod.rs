@@ -18,6 +18,7 @@ pub mod catalog;
 pub mod home;
 pub mod pathfinder;
 pub mod shows;
+pub mod social;
 
 use std::collections::HashMap;
 use std::sync::Arc;

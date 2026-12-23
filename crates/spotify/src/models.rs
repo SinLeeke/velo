@@ -192,6 +192,9 @@ pub(crate) fn public_profile(v: &Value) -> Option<PublicProfile> {
         id,
         images: images(v),
         followers: v["followers"]["total"].as_u64(),
+        following: None,
+        followed: None,
+        recent_artists: Vec::new(),
     })
 }
 

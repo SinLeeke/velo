@@ -158,6 +158,10 @@ pub struct PublicProfile {
     pub display_name: String,
     pub images: Vec<ImageRef>,
     pub followers: Option<u64>,
+    pub following: Option<u64>,
+    /// Si la cuenta de Velo la sigue; `None` cuando Spotify no lo dice.
+    pub followed: Option<bool>,
+    pub recent_artists: Vec<Artist>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

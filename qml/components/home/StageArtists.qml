@@ -8,6 +8,7 @@ import "../library"
 Item {
     id: drops
     property var people: []                        // [{ objectId, name, imageUrl }]
+    property string title: qsTr("Tus artistas")     // while none is pointed at
     property real unit: 1
     property bool effectsAllowed: true
     property int hot: -1
@@ -17,7 +18,7 @@ Item {
     readonly property int count: Math.min(people.length, Theme.stage.drops.length)
     readonly property string named: count > 0 ? people[Math.max(0, Math.min(count - 1, hot))].name : ""
     Accessible.role: Accessible.List
-    Accessible.name: qsTr("Tus artistas")
+    Accessible.name: title
 
     readonly property real field: height - caption.height - Theme.px(6)
     // In a box of 1.5 x 1: x, y and radius of each drop (Theme.stage.drops).
@@ -77,7 +78,7 @@ Item {
             focusPolicy: Qt.TabFocus
             text: who ? who.name : ""
             Accessible.role: Accessible.Button
-            Accessible.name: qsTr("%1, %2").arg(text).arg(qsTr("Artista"))
+            Accessible.name: qsTr("%1, %2").arg(text).arg(drops.title)
             onHoveredChanged: if (hovered) drops.hot = index; else if (drops.hot === index) drops.hot = -1
             onActiveFocusChanged: { if (activeFocus) { drops.hot = index; drops.focused() } else if (drops.hot === index) drops.hot = -1 }
             Keys.onReturnPressed: clicked()
@@ -114,7 +115,7 @@ Item {
         LibraryLabel {
             width: parent.width
             horizontalAlignment: Text.AlignRight
-            text: drops.hot < 0 ? qsTr("Tus artistas") : drops.named
+            text: drops.hot < 0 ? drops.title : drops.named
             font.weight: Theme.type.bold
             font.pixelSize: Math.round(Theme.type.body * Math.min(1.35, Math.max(1, drops.unit)))
         }

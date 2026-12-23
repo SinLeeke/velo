@@ -19,6 +19,7 @@ pub mod clock;
 pub mod discover;
 pub mod home;
 pub mod images;
+pub mod jam;
 pub mod library;
 pub mod links;
 pub mod lyrics;
@@ -32,6 +33,7 @@ mod reconnect;
 pub mod rows;
 pub mod search;
 pub mod sidebar;
+pub mod social;
 pub mod tracklist;
 pub mod viz;
 mod viz_pcm;
@@ -187,6 +189,8 @@ pub struct Core {
     pub library: Arc<library::LibraryCtl>,
     pub lyrics: Arc<lyrics::LyricsCtl>,
     pub actions: Arc<actions::ActionsCtl>,
+    pub social: Arc<social::SocialCtl>,
+    pub jam: Arc<jam::JamCtl>,
     // Kept alive for the whole process; dropped never (the process exits with the event loop).
     _rt: tokio::runtime::Runtime,
 }
@@ -281,8 +285,12 @@ impl Core {
         let lyrics = lyrics::LyricsCtl::start(&env, &player);
         let actions = actions::ActionsCtl::start(&env, &player);
         let outputs = audio_output::AudioOutputs::start(env.audio.clone(), env.errors.clone());
+        let social = social::SocialCtl::new(&env);
+        let jam = jam::JamCtl::start(&env);
         Core {
             outputs,
+            social,
+            jam,
             env,
             player,
             library,

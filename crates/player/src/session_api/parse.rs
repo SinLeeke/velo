@@ -32,6 +32,23 @@ pub fn parse_public_profile(v: &Value, user_id: &str) -> Result<PublicProfile> {
         display_name: if name.is_empty() { user_id } else { name }.into(),
         images: profile_images(v)?,
         followers: number(&v["followers_count"])?,
+        following: v["following_count"].as_u64(),
+        followed: v["is_following"].as_bool(),
+        recent_artists: v["recently_played_artists"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|row| {
+                Some(Artist {
+                    id: id(row, "artist").ok()?,
+                    uri: row["uri"].as_str()?.into(),
+                    name: row["name"].as_str()?.into(),
+                    images: profile_images(row).unwrap_or_default(),
+                    genres: Vec::new(),
+                    followers: row["followers_count"].as_u64(),
+                })
+            })
+            .collect(),
     })
 }
 
