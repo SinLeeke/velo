@@ -116,6 +116,7 @@ TestCase {
         waitPoured(scene)
         play(false)
         tryCompare(scene, "still", 1, 6000)
+        scene.pending = 0               // what the last frame left short of a step
         steps.clear()
         scene.advance(0.007)            // 144 Hz: every other frame
         compare(steps.count, 0)
