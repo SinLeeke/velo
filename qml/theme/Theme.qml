@@ -1284,6 +1284,7 @@ QtObject {
         readonly property color ink: "#FFFFFF"                   // words on a picture's own dark light, in both modes
         readonly property color inkSoft: Qt.rgba(1, 1, 1, 0.80)
         function unit(w, h) { return Math.max(0.84, Math.min(1.55, Math.min(w / theme.px(1100), h / theme.px(680)))) }
+        function small(u) { return Math.round(theme.type.body * Math.max(1, Math.min(1.35, u))) }
         readonly property int title: theme.px(46)
         readonly property int titleGap: theme.px(20)             // from a title to its scene
         readonly property int air: theme.px(26)                  // over a title
@@ -1324,12 +1325,12 @@ QtObject {
 
         // «Tus playlists»: the crate.
         readonly property int crateSide: theme.px(238)
-        readonly property real crateRise: 0.34                   // how far a sleeve comes up, in sides
+        readonly property real crateRise: 0.26                   // how far a sleeve comes up, in sides
         readonly property int crateDeep: 15                      // sleeves in sight
         readonly property int crateLeap: 6
         readonly property real crateBack: 0.095
         readonly property real crateFar: 1.12                    // where the row would end, in widths
-        readonly property real crateNear: 0.72                   // the size a far one takes when it is up
+        readonly property real crateNear: 0.80                   // the size a far one takes when it is up
         readonly property real crateGap: 0.44
         readonly property real crateTurn: -34                    // degrees
         readonly property real crateClimb: 0.36                  // the floor at the end of the row, in sides over the front's

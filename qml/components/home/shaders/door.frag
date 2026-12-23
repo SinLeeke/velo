@@ -22,6 +22,7 @@ layout(std140, binding = 0) uniform buf {
     float dark;
     float dpr;
     vec2 itemSize;
+    vec2 point;       // the pointer, px
     vec4 toneA;       // without a cover
     vec4 toneB;
 };
@@ -97,7 +98,7 @@ void main() {
         float glow = 0.34 + 0.95 * exp(-away * 1.7) * (1.0 + 0.25 * beat);
         col *= glow * (1.0 - 0.35 * uv.y);
         float R = 0.445 * h, out_ = smoothstep(0.25, 1.0, o);
-        vec2 c = vec2(x0 + mix(0.50, 0.085, out_) * h, 0.475 * h);
+        vec2 c = vec2(x0 + (mix(0.50, 0.085, out_) - 0.030 * hot * out_) * h, 0.475 * h);
         vec2 q = (p - c) / R;
         // Its shadow first, on the light behind it.
         float ds = length(q - vec2(-0.03, 0.06));
@@ -113,7 +114,7 @@ void main() {
     vec3 art = mix(plain, at.y > h ? textureLod(source, clamp(uv, 0.002, 0.998), 2.0 + 2.0 * deep).rgb : texture(source, clamp(uv, 0.002, 0.998)).rgb, hasArt);
     col = mix(col, art, there * step(-0.001, uv.x + (1.0 - o)));
 
-    if (gone > 0.5) col *= mix(0.40 - 0.16 * uv.y, 1.0, o);
+    if (disc < 0.5) col *= mix(0.40 - 0.16 * uv.y, 0.36 - 0.12 * uv.y, o);
     // Shut, it waits in the half-light, with a shade for its name.
     float shut = 1.0 - smoothstep(0.0, 0.7, o);
     col *= mix(1.0, mix(0.58, 1.0, hot), shut);
@@ -130,6 +131,9 @@ void main() {
     float line = 1.0 - smoothstep(0.3, 1.35, abs(d + 0.9));
     float up = clamp((half_.y - p.y) / half_.y * 2.0 - 0.9, 0.0, 1.0);
     col += line * (0.07 + (0.34 + 0.25 * hot) * up);
+    // The pointer carries a light over it, all of it.
+    vec2 g = (p - point) / (0.46 * h);
+    col += hot * exp(-dot(g, g)) * (0.055 + 0.16 * col + 0.05 * A) * mix(0.8, 1.0, o);
     // And a sheet of light that lies across its top.
     col += 0.07 * (1.0 - smoothstep(0.0, 0.30, uv.y)) * smoothstep(0.0, 1.0, 1.0 - uv.y - p.x / w * 0.35);
     if (at.y > h) {

@@ -204,6 +204,7 @@ FocusScope {
                         sourceSize: Qt.size(px, px)
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true
+                        retainWhileLoading: true
                         mipmap: true
                     }
                     ShaderEffect {
@@ -242,6 +243,7 @@ FocusScope {
                     opacity: Math.max(0, 1 - 3 * one.near)
                     visible: opacity > 0
                     text: one.text
+                    font.pixelSize: Theme.scenes.small(dial.unit)
                     font.weight: Theme.type.semibold
                 }
             }
@@ -287,6 +289,7 @@ FocusScope {
         Line {
             text: !said.of ? "" : said.of.onAir ? qsTr("En el aire · %1").arg(said.of.about) : said.of.about
             color: said.of && said.of.onAir ? Theme.accent : Theme.textSecondary
+            font.pixelSize: Theme.scenes.small(dial.unit)
             font.weight: Theme.type.medium
         }
     }

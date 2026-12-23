@@ -48,7 +48,8 @@ FocusScope {
     readonly property int current: count === 0 ? -1 : chosen >= 0 && chosen < count ? chosen : Math.max(0, playing)
     readonly property var piece: current >= 0 && list.count > current ? list.itemAt(current) : null
     readonly property url light: piece ? piece.imageUrl : ""
-    readonly property rect lampSpot: { const x = along(current - first); return Qt.rect(x - side * 1.7, floorY - side * 1.24, side * 3.9, side * 1.16) }
+    // The lamp: behind the row, never behind the words.
+    readonly property rect lampSpot: { const x = along(current - first); return Qt.rect(x - side * 1.35, floorY - side * 0.90, side * 3.5, side * 0.80) }
 
     // More sleeves than the crate shows: it rolls to the one asked for.
     property int first: 0
@@ -85,7 +86,7 @@ FocusScope {
     function hit(px, py) {
         if (count === 0 || py > floorY + Theme.px(10)) return -1
         const t = current - first, k = risen(t), mid = along(t), wide = side * k * 0.5
-        const top = floorAt(t) - side * k * (1 + Theme.scenes.crateRise)
+        const top = floorAt(t) - side * (k + size(t) * Theme.scenes.crateRise)
         const before = t > 0 ? along(t - 1) + half_ * size(t - 1) : -1e9
         if (py >= top && px <= mid + wide && px >= mid - wide && (px > before || py < floorAt(t - 1) - side * size(t - 1))) return current
         const x = px > mid + wide ? px - apart * k : px
@@ -111,6 +112,9 @@ FocusScope {
             else crate.open()
         }
     }
+    // The one that is up turns to the pointer that is on it.
+    property real nod: hand.containsMouse && hand.over === current && current >= 0 ? Math.max(-1, Math.min(1, (hand.mouseX - mid) / Math.max(1, wide / 2))) : 0
+    Behavior on nod { enabled: crate.effectsAllowed; SpringAnimation { spring: Theme.stage.lookSpring.spring * 2; damping: Theme.stage.lookSpring.damping; epsilon: 0.004 } }
     function open() { if (piece) opened(piece.art, piece.playlistId, piece.owner) }
     WheelHandler {
         acceptedModifiers: Qt.ShiftModifier
@@ -184,7 +188,7 @@ FocusScope {
                         origin.x: body.width / 2
                         origin.y: body.height * 0.55
                         axis { x: 0; y: 1; z: 0 }
-                        angle: Theme.scenes.crateTurn * (1 - 0.80 * sleeve.lift) + 9 * Math.exp(-Math.pow(sleeve.off - 1, 2)) * crate.up
+                        angle: Theme.scenes.crateTurn * (1 - 0.80 * sleeve.lift) + 9 * Math.exp(-Math.pow(sleeve.off - 1, 2)) * crate.up + Theme.stage.tilt * crate.nod * sleeve.lift
                     }
                     sourceComponent: Item {
                         readonly property alias art: art
@@ -194,12 +198,13 @@ FocusScope {
                             source: sleeve.imageUrl
                             decode: crate.side
                             cornerRadius: Theme.px(7) * crate.unit
-                            lift: crate.side * Theme.scenes.crateRise * sleeve.lift
+                            lift: crate.side * Theme.scenes.crateRise * sleeve.lift * sleeve.k / sleeve.grown   // its foot stays behind the wall
                             y: -lift
                             glow: 0
                             shade: Math.min(0.62, 0.10 + 0.036 * Math.max(0, sleeve.t)) * (1 - sleeve.lift)
                             mirror: 0.30
-                            gloss: sleeve.lift * 0.6
+                            gloss: sleeve.lift * (0.45 + 0.55 * Math.abs(crate.nod))
+                            glossAt: Qt.point(0.5 + 0.5 * crate.nod, 0.28)
                         }
                         Rectangle {
                             anchors.fill: art
@@ -255,6 +260,10 @@ FocusScope {
             LibraryLabel {
                 width: parent.width
                 text: crate.piece ? crate.piece.name : ""
+                height: Math.ceil(big * 1.2)
+                verticalAlignment: Text.AlignVCenter
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: Math.round(big * 0.6)
                 horizontalAlignment: tag.after ? Text.AlignLeft : Text.AlignRight
                 readonly property real big: Math.round(Theme.scenes.crateName * crate.unit)
                 font.pixelSize: big
@@ -263,9 +272,11 @@ FocusScope {
             }
             LibraryLabel {
                 width: parent.width
-                text: crate.piece ? crate.piece.about : ""
+                readonly property bool sounds: crate.piece !== null && crate.piece.uri === Backend.Player.contextUri
+                text: !crate.piece ? "" : sounds ? qsTr("Sonando · %1").arg(crate.piece.about) : crate.piece.about
                 horizontalAlignment: tag.after ? Text.AlignLeft : Text.AlignRight
-                color: Theme.textSecondary
+                color: sounds ? Theme.accent : Theme.textSecondary
+                font.pixelSize: Theme.scenes.small(crate.unit)
                 font.weight: Theme.type.medium
             }
         }
@@ -278,7 +289,8 @@ FocusScope {
         name: crate.piece ? crate.piece.name : ""
         shown: tag.settled > 0.6 && crate.up > 0.8
         x: crate.mid + crate.wide / 2 - width - Theme.px(10)
-        y: crate.floorAt(Math.max(0, crate.look - crate.roll)) - crate.wide * Theme.scenes.crateRise - height - Theme.px(10)
+        readonly property real at: Math.max(0, crate.look - crate.roll)
+        y: crate.floorAt(at) - crate.side * crate.size(at) * Theme.scenes.crateRise - height - Theme.px(10)
     }
     Row {
         visible: crate.count > crate.deep

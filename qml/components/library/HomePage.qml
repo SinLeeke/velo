@@ -84,6 +84,12 @@ Item {
             && (window.active || !Theme.pauseEffectsInBackground)))
     readonly property bool effectsAllowed: interactionAllowed && Theme.motion.scale > 0
     readonly property bool steady: !viewport.moving && !viewportWheel.gliding
+    // A scene the keyboard reaches stands whole between the strip and the island.
+    function bring(section) {
+        const top = content.y + section.y, bottom = top + section.height
+        if (top >= scrolled && bottom <= scrolled + height - Theme.stage.reserve) return
+        viewport.contentY = viewport.originY + Math.max(0, Math.min(top - Theme.stage.strip * 0.5, viewport.contentHeight - height))
+    }
     // The scenes' menu, built the first time one is asked for.
     function openMenu(piece, of, x, y) {
         sceneMenu.active = true
@@ -495,7 +501,7 @@ Item {
                     steady: page.steady
                     inView: page.sees(madeSection)
                     seen: page.entrancePlayed && madeSection.y + y + tall * 0.25 < page.reach
-                    onActiveFocusChanged: if (activeFocus) viewport.revealItem(madeSection)
+                    onActiveFocusChanged: if (activeFocus) page.bring(madeSection)
                     onOpened: (piece, playlistId) => page.coverOpened(piece, "playlist", playlistId, "Spotify")
                     onMenuRequested: (piece, entry, x, y) => page.openMenu(piece, entry, x, y)
                 }
@@ -525,7 +531,7 @@ Item {
                     steady: page.steady
                     inView: page.sees(mixSection)
                     seen: page.entrancePlayed && mixSection.y + y + height * 0.3 < page.reach
-                    onActiveFocusChanged: if (activeFocus) viewport.revealItem(mixSection)
+                    onActiveFocusChanged: if (activeFocus) page.bring(mixSection)
                 }
             }
 
@@ -550,7 +556,7 @@ Item {
                     steady: page.steady
                     inView: page.sees(playlistSection)
                     seen: page.entrancePlayed && playlistSection.y + y + side * 0.6 < page.reach
-                    onActiveFocusChanged: if (activeFocus) viewport.revealItem(playlistSection)
+                    onActiveFocusChanged: if (activeFocus) page.bring(playlistSection)
                     onOpened: (piece, playlistId, owner) => page.coverOpened(piece, "playlist", playlistId, owner)
                     onMenuRequested: (piece, entry, x, y) => page.openMenu(piece, entry, x, y)
                 }

@@ -59,6 +59,7 @@ T.AbstractButton {
     Keys.onPressed: event => {
         if (!event.accepted && Nav.isContextMenuKey(event)) { event.accepted = true; door.menuRequested(width / 2, tall / 2) }
     }
+    HoverHandler { id: hand }
     TapHandler { acceptedButtons: Qt.RightButton; onTapped: point => door.menuRequested(point.position.x, point.position.y) }
 
     background: Item {
@@ -70,6 +71,7 @@ T.AbstractButton {
             readonly property int side: Math.ceil(door.tall / Theme.px(64)) * Theme.px(64) * Math.max(1, Screen.devicePixelRatio)
             fillMode: Image.PreserveAspectCrop
             asynchronous: true
+            retainWhileLoading: true
             mipmap: true
         }
         ShaderEffect {
@@ -89,6 +91,7 @@ T.AbstractButton {
             property real dark: Theme.dark ? 1 : 0
             property real dpr: Screen.devicePixelRatio
             property size itemSize: Qt.size(width, height)
+            property point point: Qt.point(hand.point.position.x, hand.point.position.y)
             property color toneA: door.toneA
             property color toneB: door.toneB
             fragmentShader: Qt.resolvedUrl("shaders/door.frag.qsb")
@@ -112,6 +115,16 @@ T.AbstractButton {
             readonly property url source: door.art
             width: door.tall; height: door.tall
             x: door.width - width
+        }
+        // What plays wears the colour that stands out, also shut.
+        Rectangle {
+            visible: door.playingHere && opacity > 0
+            opacity: Math.max(0, 1 - 2.6 * door.bloom)
+            width: Theme.px(9); height: width; radius: width / 2
+            x: (door.width - width) / 2; y: Theme.px(16)
+            color: Theme.accentFill
+            border.width: Theme.px(2)
+            border.color: Qt.rgba(0, 0, 0, 0.45)
         }
         // Up its side, while it is shut.
         LibraryLabel {
@@ -166,10 +179,11 @@ T.AbstractButton {
             LibraryLabel {
                 width: parent.width
                 visible: text !== ""
-                text: door.note
+                text: !door.playingHere ? door.note : door.note === "" ? qsTr("Sonando") : qsTr("Sonando · %1").arg(door.note)
                 wrapMode: Text.WordWrap
                 maximumLineCount: 2
                 color: Theme.scenes.inkSoft
+                font.pixelSize: Theme.scenes.small(door.unit)
                 font.weight: Theme.type.medium
             }
         }
