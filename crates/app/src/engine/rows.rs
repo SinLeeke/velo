@@ -4,14 +4,14 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
-use velo_domain::{Album, Artist, Device, ImageRef, LyricLine, Lyrics, Playlist, Track};
+use velo_domain::{Album, Artist, ArtistRef, Device, ImageRef, LyricLine, Lyrics, Playlist, Track};
 
 pub const TRACK_ROLES: &str =
-    "trackId,uri,title,artist,album,durationMs,imageUrl,liked,artistId,albumId,addedLabel";
+    "trackId,uri,title,artist,album,durationMs,imageUrl,liked,artistId,albumId,addedLabel,artistsJson";
 pub const PLAYLIST_ROLES: &str =
     "playlistId,name,owner,imageUrl,trackCount,pinned,owned,description";
 pub const ARTIST_ROLES: &str = "artistId,name,imageUrl";
-pub const ALBUM_ROLES: &str = "albumId,name,artist,imageUrl,year";
+pub const ALBUM_ROLES: &str = "albumId,name,artist,imageUrl,year,artistId,artistsJson";
 pub const DEVICE_ROLES: &str = "deviceId,name,kind,isActive";
 pub const LYRIC_ROLES: &str = "text,timeMs";
 
@@ -20,6 +20,23 @@ pub const THUMB_PX: u32 = 128;
 
 pub fn track_row(t: &Track, liked: bool) -> Value {
     track_row_at(t, liked, now_ms())
+}
+
+/// Lista de artistas con ID en JSON (`[{"id":"...","name":"..."}]`) para el submenú «Ir al artista».
+pub fn artists_json(artists: &[ArtistRef]) -> String {
+    let entries: Vec<Value> = artists
+        .iter()
+        .filter_map(|a| {
+            let id = a.id.as_deref().filter(|id| !id.is_empty())?;
+            let name = a.name.trim();
+            (!name.is_empty()).then(|| json!({ "id": id, "name": name }))
+        })
+        .collect();
+    if entries.is_empty() {
+        String::new()
+    } else {
+        Value::Array(entries).to_string()
+    }
 }
 
 /// [`track_row`] with an explicit "now" (Unix ms) for the relative `addedLabel`.
@@ -36,6 +53,7 @@ pub fn track_row_at(t: &Track, liked: bool, now_ms: i64) -> Value {
         "artistId": t.artists.first().and_then(|a| a.id.clone()).unwrap_or_default(),
         "albumId": t.album_id.clone().unwrap_or_default(),
         "addedLabel": t.added_at.map(|at| added_label(at, now_ms)).unwrap_or_default(),
+        "artistsJson": artists_json(&t.artists),
     })
 }
 
@@ -160,6 +178,8 @@ pub fn album_row(a: &Album) -> Value {
         "artist": a.artists.iter().map(|x| x.name.as_str()).collect::<Vec<_>>().join(", "),
         "imageUrl": "",
         "year": release_year(&a.release_date),
+        "artistId": a.artists.first().and_then(|x| x.id.clone()).unwrap_or_default(),
+        "artistsJson": artists_json(&a.artists),
     })
 }
 
@@ -542,6 +562,7 @@ mod tests {
     fn track_rows_carry_ids_and_the_added_label() {
         let mut t = track();
         t.artists[0].id = Some("ar".into());
+        t.artists[1].id = Some("ar2".into());
         t.album_id = Some("al".into());
         let now = 1_772_366_400_000; // 2026-03-01T12:00:00Z
         t.added_at = Some(now - 2 * 86_400_000);
@@ -550,6 +571,10 @@ mod tests {
         assert_eq!(row["artistId"], "ar");
         assert_eq!(row["albumId"], "al");
         assert_eq!(row["addedLabel"], "hace 2 días");
+        assert_eq!(
+            row["artistsJson"],
+            r#"[{"id":"ar","name":"Lumen"},{"id":"ar2","name":"Iria"}]"#
+        );
         t.added_at = None;
         assert_eq!(track_row_at(&t, false, now)["addedLabel"], "");
     }

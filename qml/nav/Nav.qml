@@ -9,6 +9,15 @@ Item {
     // E6: "Ver créditos" from any song menu; the visible view's CreditsDialog answers.
     signal creditsRequested(string uri)
     function showCredits(uri) { creditsRequested(uri) }
+    // Global "Add to playlist" picker request from any unified context menu.
+    signal addToPlaylistRequested(string uri)
+    function openPlaylistPicker(uri) { if (uri) addToPlaylistRequested(uri) }
+
+    // Keyboard triggers for context menus: Windows Menu key or Shift+F10.
+    function isContextMenuKey(event) {
+        return event.key === Qt.Key_Menu
+            || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))
+    }
 
     // Clipboard without a backend call: a never-shown TextEdit copies its own selection.
     function copy(text) {

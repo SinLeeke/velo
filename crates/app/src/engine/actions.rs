@@ -21,6 +21,9 @@ use velo_player::{Engine, discover::Discover, dj_mood, dj_request, session_api::
 const CONTEXT_QUEUE_MAX: usize = 50;
 /// `sleep_minutes` value meaning "at the end of this song".
 pub const SLEEP_END_OF_TRACK: i32 = -1;
+/// Vigencia de la caché en memoria para `is_saved` al abrir menús contextuales repetidamente.
+const SAVED_CACHE_TTL: Duration = Duration::from_secs(60);
+const SAVED_CACHE_MAX: usize = 512;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum DjRequestState {
@@ -84,6 +87,7 @@ pub struct ActionsCtl {
     /// Bumped by every set/cancel; a sleeping task only fires if it is still current.
     sleep_task: Mutex<SleepTask>,
     inspection: Mutex<Inspection>,
+    saved_cache: Mutex<SavedCache>,
     credits_generation: AtomicU64,
     dj_busy: AtomicBool,
     dj_request: Mutex<DjRequestTask>,
@@ -115,6 +119,7 @@ impl ActionsCtl {
             ui: Bus::new(),
             sleep_task: Mutex::new(SleepTask::default()),
             inspection: Mutex::new(Inspection::default()),
+            saved_cache: Mutex::new(SavedCache::default()),
             credits_generation: AtomicU64::new(0),
             dj_busy: AtomicBool::new(false),
             dj_request: Mutex::new(DjRequestTask::default()),
@@ -683,20 +688,38 @@ impl ActionsCtl {
 
     /// Asks Spotify whether `uri` is in the user's library (menus ask when they open).
     pub fn inspect_saved(self: &Arc<Self>, uri: String) {
+        let user_id = self.env.account.snapshot().user_id;
+        let cached = self
+            .saved_cache
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&user_id, &uri, Instant::now());
         let generation = {
             let mut inspection = self.inspection.lock().unwrap_or_else(|e| e.into_inner());
             let generation = inspection.begin(uri.clone());
             self.ui.send(ActionsUi::Inspected {
                 generation,
                 uri: uri.clone(),
-                saved: None,
+                saved: cached,
             });
             generation
         };
+        if cached.is_some() {
+            return;
+        }
         let Some(api) = self.api() else { return };
         let this = self.clone();
         self.env.rt.spawn(async move {
             let saved = api.is_saved(&uri).await.ok();
+            if let Some(value) = saved {
+                let current_user = this.env.account.snapshot().user_id;
+                if current_user == user_id && !user_id.is_empty() {
+                    this.saved_cache
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .put(&user_id, uri.clone(), value, Instant::now());
+                }
+            }
             this.inspected(generation, uri, saved);
         });
     }
@@ -733,6 +756,13 @@ impl ActionsCtl {
         self.env.rt.spawn(async move {
             match api.set_saved(&uri, saved).await {
                 Ok(()) => {
+                    let user_id = this.env.account.snapshot().user_id;
+                    if !user_id.is_empty() {
+                        this.saved_cache
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .put(&user_id, uri.clone(), saved, Instant::now());
+                    }
                     this.ui.send(ActionsUi::Saved {
                         uri: uri.clone(),
                         saved,
@@ -983,6 +1013,52 @@ async fn wait_track_end(
         }
     }
 }
+#[derive(Default)]
+struct SavedCache {
+    user_id: String,
+    entries: HashMap<String, (bool, Instant)>,
+}
+
+impl SavedCache {
+    fn sync_user(&mut self, user_id: &str) {
+        if self.user_id != user_id {
+            self.user_id = user_id.to_owned();
+            self.entries.clear();
+        }
+    }
+
+    fn get(&mut self, user_id: &str, uri: &str, now: Instant) -> Option<bool> {
+        if user_id.is_empty() {
+            self.entries.clear();
+            self.user_id.clear();
+            return None;
+        }
+        self.sync_user(user_id);
+        let (saved, at) = self.entries.get(uri).copied()?;
+        if now.saturating_duration_since(at) < SAVED_CACHE_TTL {
+            Some(saved)
+        } else {
+            self.entries.remove(uri);
+            None
+        }
+    }
+
+    fn put(&mut self, user_id: &str, uri: String, saved: bool, now: Instant) {
+        if user_id.is_empty() {
+            return;
+        }
+        self.sync_user(user_id);
+        if self.entries.len() >= SAVED_CACHE_MAX && !self.entries.contains_key(&uri) {
+            self.entries
+                .retain(|_, (_, at)| now.saturating_duration_since(*at) < SAVED_CACHE_TTL);
+            if self.entries.len() >= SAVED_CACHE_MAX {
+                self.entries.clear();
+            }
+        }
+        self.entries.insert(uri, (saved, now));
+    }
+}
+
 #[derive(Default)]
 struct Inspection {
     generation: u64,

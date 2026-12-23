@@ -28,6 +28,7 @@ pub mod ffi {
         #[qproperty(QString, artist, READ, NOTIFY)]
         #[qproperty(QString, album, READ, NOTIFY)]
         #[qproperty(QString, artist_id, READ, NOTIFY)]
+        #[qproperty(QString, artists_json, READ, NOTIFY)]
         #[qproperty(QString, album_id, READ, NOTIFY)]
         #[qproperty(QString, queue_status, READ, NOTIFY)]
         #[qproperty(QString, queue_error, READ, NOTIFY)]
@@ -194,6 +195,8 @@ pub mod ffi {
         #[qinvokable]
         fn skip_to_queue(self: &Player, index: i32);
         #[qinvokable]
+        fn play_next(self: &Player, uri: &QString);
+        #[qinvokable]
         fn inspect_queue_track(self: &Player, index: i32);
         #[qinvokable]
         fn set_queue_liked(self: &Player, index: i32, saved: bool);
@@ -230,6 +233,7 @@ pub struct PlayerRust {
     artist: QString,
     album: QString,
     artist_id: QString,
+    artists_json: QString,
     album_id: QString,
     queue_status: QString,
     queue_error: QString,
@@ -301,6 +305,7 @@ impl Default for PlayerRust {
             artist: QString::from(v.artist.as_str()),
             album: QString::from(v.album.as_str()),
             artist_id: QString::from(v.artist_id.as_str()),
+            artists_json: QString::from(v.artists_json.as_str()),
             album_id: QString::from(v.album_id.as_str()),
             queue_status: QString::from(v.queue_status.as_str()),
             queue_error: QString::from(v.queue_error.as_str()),
@@ -515,6 +520,12 @@ impl ffi::Player {
             artist_id,
             artist_id_changed,
             QString::from(v.artist_id.as_str())
+        );
+        set_ro!(
+            self,
+            artists_json,
+            artists_json_changed,
+            QString::from(v.artists_json.as_str())
         );
         set_ro!(
             self,
@@ -905,6 +916,9 @@ impl ffi::Player {
     }
     pub fn skip_to_queue(&self, index: i32) {
         core().player.skip_to_queue(index);
+    }
+    pub fn play_next(&self, uri: &QString) {
+        core().player.play_next(uri.to_string());
     }
     pub fn move_in_queue(&self, from: i32, to: i32) {
         core().player.move_in_queue(from, to);

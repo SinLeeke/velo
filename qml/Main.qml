@@ -487,6 +487,7 @@ Window {
     Connections {
         target: Nav
         function onShow(kind, itemId) { root.showInLibrary(kind, itemId) }
+        function onAddToPlaylistRequested(uri) { playlistPicker.openFor(uri) }
     }
     Connections {
         target: Backend.Actions

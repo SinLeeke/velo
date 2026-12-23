@@ -87,6 +87,8 @@ pub mod ffi {
         #[qproperty(*mut QAbstractListModel, top_tracks, READ, CONSTANT)]
         #[qproperty(*mut QAbstractListModel, recommended_tracks, READ, CONSTANT)]
         #[qproperty(QString, current_owner_id, READ, NOTIFY)]
+        #[qproperty(QString, current_artist_id, READ, NOTIFY)]
+        #[qproperty(QString, current_artists_json, READ, NOTIFY)]
         #[qproperty(*mut QAbstractListModel, profile_top_artists, READ, CONSTANT)]
         #[qproperty(*mut QAbstractListModel, profile_playlists, READ, CONSTANT)]
         #[qproperty(QString, profile_status, READ, NOTIFY)]
@@ -153,6 +155,8 @@ pub mod ffi {
         fn play_index(self: &Library, i: i32);
         #[qinvokable]
         fn play_context(self: &Library, uri: &QString);
+        #[qinvokable]
+        fn shuffle_context(self: &Library, uri: &QString);
         #[qinvokable]
         fn play_current(self: &Library);
         #[qinvokable]
@@ -251,6 +255,8 @@ pub struct LibraryRust {
     track_tags: QList<QString>,
     active_tag: QString,
     current_owner_id: QString,
+    current_artist_id: QString,
+    current_artists_json: QString,
     profile_top_artists: *mut crate::model::ffi::QAbstractListModel,
     profile_playlists: *mut crate::model::ffi::QAbstractListModel,
     profile_status: QString,
@@ -360,6 +366,8 @@ impl Default for LibraryRust {
                 .collect(),
             active_tag: QString::from(m.active_tag.as_str()),
             current_owner_id: QString::from(m.owner_id.as_str()),
+            current_artist_id: QString::from(m.artist_id.as_str()),
+            current_artists_json: QString::from(m.artists_json.as_str()),
             profile_top_artists: std::ptr::null_mut(),
             profile_playlists: std::ptr::null_mut(),
             profile_status: QString::from("none"),
@@ -1097,6 +1105,18 @@ impl ffi::Library {
             current_owner_id_changed,
             QString::from(m.owner_id.as_str())
         );
+        set_ro!(
+            self,
+            current_artist_id,
+            current_artist_id_changed,
+            QString::from(m.artist_id.as_str())
+        );
+        set_ro!(
+            self,
+            current_artists_json,
+            current_artists_json_changed,
+            QString::from(m.artists_json.as_str())
+        );
     }
 
     pub fn set_filter(&self, query: &QString) {
@@ -1152,6 +1172,10 @@ impl ffi::Library {
 
     pub fn play_context(&self, uri: &QString) {
         core().library.play_context(&uri.to_string());
+    }
+
+    pub fn shuffle_context(&self, uri: &QString) {
+        core().library.shuffle_context(&uri.to_string());
     }
 
     pub fn play_current(&self) {

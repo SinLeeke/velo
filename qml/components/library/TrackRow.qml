@@ -25,6 +25,8 @@ FocusScope {
     // M1: "Ir al artista / álbum" (roles from the tracks model when it provides them).
     required property string artistId
     required property string albumId
+    // Optional JSON array of {id, name} for the multi-artist "Ir al artista" submenu.
+    property string artistsJson: ""
     // Fixed "#" column width, measured once by the page (TextMetrics), identical for every row.
     property real numberWidth: Theme.space.xxxl
     // F3: column widths, computed once per page width by TrackListPage (0 hides a column).
@@ -91,9 +93,12 @@ FocusScope {
         if (transitionControl) transitionControl.forceActiveFocus(Qt.BacktabFocusReason)
         else focusMore()
     }
-    function openMenu() {
+    function openMenuAt(x, y) {
         if (!sharedMenu) ownMenu.active = true
-        contextMenu.openFor(row, width - contextMenu.width, height)
+        contextMenu.openFor(row, x, y)
+    }
+    function openMenu() {
+        openMenuAt(more.x, more.y + more.height)
     }
     function syncPlayCount() {
         playCountRoll.stop()
@@ -216,9 +221,9 @@ FocusScope {
         anchors.bottomMargin: row.transitionSpace
         radius: Theme.radius.md
         color: Theme.surface3
-        opacity: pointer.pressed || numberHit.pressed ? 1 : 0
+        opacity: (pointer.pressed && (pointer.pressedButtons & Qt.LeftButton)) || numberHit.pressed ? 1 : 0
         Behavior on opacity {
-            OpacityAnimator { duration: Math.max(1, pointer.pressed || numberHit.pressed ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
+            OpacityAnimator { duration: Math.max(1, (pointer.pressed && (pointer.pressedButtons & Qt.LeftButton)) || numberHit.pressed ? Theme.motion.instant : Theme.motion.fast); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeOut }
         }
     }
     // C7: the row of the song that is playing swaps its number for three accent bars. While the
@@ -242,9 +247,12 @@ FocusScope {
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: mouse => {
+            if (mouse.button === Qt.RightButton) {
+                row.openMenuAt(mouse.x, mouse.y)
+                return
+            }
             row.mouseFocus = true
             row.forceActiveFocus(Qt.MouseFocusReason); row.selected(row.index)
-            if (mouse.button === Qt.RightButton) row.openMenu()
         }
         onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) row.play() }
     }

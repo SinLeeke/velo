@@ -18,6 +18,16 @@ Item {
     signal artistRequested(string artistId)
     signal addToPlaylistRequested(string uri)
     TrackMenu { id: songMenu }
+    function openArtistMenu(anchor, x, y) {
+        if (artistUri === "") return
+        songMenu.openItem(anchor, x, y, {
+            kind: "artist",
+            uri: artistUri,
+            mediaTitle: Backend.Library.currentTitle,
+            playHandler: () => Backend.Player.shuffle ? Backend.Library.shuffleCurrent()
+                : popularList.count > 0 ? Backend.Library.playArtistPopular(0) : Backend.Library.playCurrent()
+        })
+    }
     readonly property bool profileReady: Backend.Library.artistStatus === "ready"
     readonly property string artistUri: artistId !== "" ? "spotify:artist:" + artistId : ""
     // Motion (G2, A-P1): sections enter when the profile data arrives after the page is open.
@@ -124,6 +134,8 @@ Item {
                       ? (year > 0 ? qsTr("%1 · %2").arg(year).arg(typeLabel) : typeLabel)
                       : (year > 0 ? qsTr("%1 · %2").arg(year).arg(model.artist) : model.artist)
             uri: "spotify:album:" + albumId
+            artistId: model.artistId || ""
+            artistsJson: model.artistsJson || ""
             onActiveFocusChanged: { if (activeFocus) { shelf.currentIndex = index; viewport.revealCard(shelf, index) } }
             Keys.onPressed: event => viewport.tabCard(shelf, event, index)
             onClicked: shelf.opened(albumId)
@@ -211,6 +223,7 @@ Item {
                 width: parent.width
                 spacing: Theme.space.lg
                 LibraryPageHeader {
+                    id: artistHeader
                     width: parent.width
                     kindLabel: qsTr("Artista")
                     title: Backend.Library.currentTitle
@@ -219,6 +232,11 @@ Item {
                     portrait: true
                     fallback: Qt.resolvedUrl("../../icons/person.svg")
                     meta: [ LibraryLabel { width: parent.width; visible: text !== ""; text: Backend.Library.currentSubtitle; color: Theme.textSecondary; wrapMode: Text.Wrap } ]
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        enabled: page.artistUri !== ""
+                        onTapped: point => page.openArtistMenu(artistHeader, point.position.x, point.position.y)
+                    }
                 }
                 // Same row as playlists and albums: the round play disc, then pills whose labels fold
                 // to their glyph, from the last to the first, when the page is narrow.
@@ -303,9 +321,8 @@ Item {
                         implicitHeight: Theme.pill.height
                         text: qsTr("Más opciones de %1").arg(Backend.Library.currentTitle)
                         iconSource: Qt.resolvedUrl("../../icons/more_horiz.svg")
-                        onClicked: { artistMenu.active = true; const menu = artistMenu.item as MediaMenu; menu.popup(artistMore, 0, artistMore.height) }
+                        onClicked: page.openArtistMenu(artistMore, 0, artistMore.height)
                     }
-                    Loader { id: artistMenu; active: false; sourceComponent: MediaMenu { uri: page.artistUri } }
                 }
                 LibraryLabel {
                     visible: Backend.Library.artistStatus === "loading"
@@ -338,6 +355,7 @@ Item {
                     model: Backend.Library.artistPopular
                     delegate: TrackRow {
                         required property var model
+                        artistsJson: model.artistsJson || ""
                         readonly property string countKey: uri !== "" ? uri : String(index)
                         readonly property real resolvedPlayCount: model.playCount !== undefined && model.playCount >= 0 ? Number(model.playCount)
                             : (/^\d+$/.test(model.addedLabel || "") ? Number(model.addedLabel) : -1)

@@ -5,6 +5,7 @@ import ".."
 import QtQuick.Controls.Basic
 import Velo.Backend as Backend
 import "../../theme"
+import "../../nav"
 
 // F1 + F2 + T3: the detailed search results, like the official app. The query is typed in the
 // library's top bar (SearchBox.qml: suggestions drop under it over any page); Enter there opens
@@ -203,6 +204,8 @@ Item {
                         // Only the columns that fit beside the card: title/artist, heart,
                         // duration and "..." (no "#", album or date).
                         delegate: TrackRow {
+                            required property var model
+                            artistsJson: model.artistsJson || ""
                             width: songList.width
                             visible: index < Theme.search.songsShown
                             numberWidth: 0
@@ -305,6 +308,8 @@ Item {
             subtitle: model.subtitle !== "" ? model.subtitle : page.kindLabel(kind)
             portrait: kind === "artist"
             uri: model.uri
+            artistId: model.artistId || ""
+            artistsJson: model.artistsJson || ""
             onClicked: page.openRow({ kind: kind, objectId: objectId, title: model.title, subtitle: model.subtitle })
         }
         EmptyState {
@@ -377,6 +382,8 @@ Item {
                 subtitle: model.subtitle !== "" ? model.subtitle : page.kindLabel(kind)
                 portrait: shelf.portrait
                 uri: model.uri
+                artistId: model.artistId || ""
+                artistsJson: model.artistsJson || ""
                 onClicked: page.openRow({ kind: kind, objectId: objectId, title: model.title, subtitle: model.subtitle })
             }
         }
@@ -397,9 +404,34 @@ Item {
         }
         required property string kind
         required property string objectId
+        required property string uri
         required property string title
         required property string subtitle
         required property string imageUrl
+        required property var model
+        function openMenu(x, y) {
+            if (uri === "") return
+            songMenu.openItem(best, x, y, {
+                kind: kind,
+                uri: uri,
+                mediaTitle: title,
+                artistId: model.artistId || "",
+                artistsJson: model.artistsJson || "",
+                albumId: model.albumId || "",
+                playHandler: () => Backend.Library.playBestSearchResult()
+            })
+        }
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            enabled: best.uri !== ""
+            onTapped: point => best.openMenu(point.position.x, point.position.y)
+        }
+        Keys.onPressed: event => {
+            if (!event.accepted && Nav.isContextMenuKey(event) && best.uri !== "") {
+                event.accepted = true
+                best.openMenu(best.width / 2, best.height / 2)
+            }
+        }
         readonly property bool revealed: enabled && (hovered || visualFocus || playBest.hovered || playBest.activeFocus)
         width: parent ? parent.width : 0
         height: Theme.search.songsShown * Theme.size.trackRow

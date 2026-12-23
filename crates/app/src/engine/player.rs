@@ -59,6 +59,7 @@ pub struct PlayerView {
     pub uri: String,
     pub artist: String,
     pub artist_id: String,
+    pub artists_json: String,
     pub album_id: String,
     pub album: String,
     pub duration_ms: u64,
@@ -269,7 +270,7 @@ impl ClearGuard {
 
 /// Role names of `Player.queue`: the track roles plus ids for "Ir al artista/álbum".
 pub const QUEUE_ROLES: &str =
-    "trackId,uri,title,artist,album,durationMs,imageUrl,liked,artistId,albumId,fromAutoplay";
+    "trackId,uri,title,artist,album,durationMs,imageUrl,liked,artistId,albumId,fromAutoplay,artistsJson";
 
 const ONLY_VELO: &str = "Solo con Velo como dispositivo.";
 
@@ -1068,6 +1069,7 @@ impl PlayerCtl {
         };
         self.view.send_modify(|v| {
             v.artist_id.clear();
+            v.artists_json.clear();
             v.album_id.clear();
         });
         let Some(engine) = engine else { return };
@@ -1103,6 +1105,7 @@ impl PlayerCtl {
                 .first()
                 .and_then(|a| a.id.clone())
                 .unwrap_or_default();
+            v.artists_json = super::rows::artists_json(&track.artists);
             v.album_id = track.album_id.clone().unwrap_or_default();
         });
     }
@@ -1982,6 +1985,100 @@ impl PlayerCtl {
         if let Ok(index) = usize::try_from(index) {
             self.edit_queue(QueueEdit::SkipTo(index));
         }
+    }
+
+    /// `Player.playNext(uri)`: inserta una canción al principio de la cola («A continuación»)
+    /// manteniendo la pista actual, su posición y el resto de la cola. Solo en el motor local
+    /// de Velo y sin modo aleatorio.
+    pub fn play_next(self: &Arc<Self>, uri: String) {
+        if velo_player::parse_track_uri(&uri).is_err() {
+            return;
+        }
+        {
+            let view = self.view.borrow();
+            if !view.queue_editable {
+                let _ = self.env.errors.send(ONLY_VELO.into());
+                return;
+            }
+            if view.shuffle {
+                let _ = self
+                    .env
+                    .errors
+                    .send(audio_message(&PlayerError::QueueContext));
+                return;
+            }
+        }
+        let Some(engine) = self.env.audio.engine() else {
+            return;
+        };
+        let api = self.env.account.api();
+        let this = self.clone();
+        self.env.rt.spawn(async move {
+            let operation = this.queue_operation.lock().await;
+            let (mut current, mut before) = {
+                let s = this.queue_snapshot();
+                (s.current.clone(), s.tracks.clone())
+            };
+            if !current
+                .as_deref()
+                .is_some_and(|c| this.engine_track_uri().as_deref() == Some(c))
+            {
+                // Si aún no se había cargado la cola de esta pista, la leemos una vez.
+                let state = this.media_state.borrow().clone();
+                if let Ok(Ok((_, server_current, tracks))) =
+                    tokio::time::timeout(Duration::from_secs(6), this.read_queue(&state)).await
+                {
+                    let active_uri = state
+                        .track
+                        .as_ref()
+                        .filter(|_| state.active)
+                        .and_then(|t| t.uri.as_deref());
+                    if let Some(active_uri) = active_uri.filter(|u| {
+                        state.own_engine && this.engine_track_uri().as_deref() == Some(*u)
+                    }) {
+                        if let Some(aligned) = queue::align_upcoming_by(
+                            active_uri,
+                            server_current.as_deref(),
+                            tracks,
+                            QueueTrack::uri,
+                        ) {
+                            current = Some(active_uri.to_owned());
+                            before = aligned;
+                        }
+                    }
+                }
+            }
+            let Some(current) =
+                current.filter(|c| this.engine_track_uri().as_deref() == Some(c.as_str()))
+            else {
+                let _ = this
+                    .env
+                    .errors
+                    .send(audio_message(&PlayerError::QueueChanged));
+                drop(operation);
+                this.refresh_queue();
+                return;
+            };
+            let visible: Vec<String> = before.iter().map(|t| t.uri().to_owned()).collect();
+            let mut upcoming = Vec::with_capacity(visible.len() + 1);
+            upcoming.push(uri);
+            upcoming.extend(visible.iter().cloned());
+            let tail = this
+                .context_tail(&engine, api.as_deref(), &current, &visible)
+                .await;
+            let applied = tail.and_then(|tail| engine.replace_queue(&current, &upcoming, &tail));
+            match applied {
+                Ok(()) => {
+                    this.queue_snapshot().current = None;
+                    drop(operation);
+                    this.refresh_queue();
+                }
+                Err(e) => {
+                    tracing::debug!(error = %e, "play_next refused");
+                    let _ = this.env.errors.send(audio_message(&e));
+                }
+            }
+        });
     }
 
     /// Shows the edit at once (model move/remove, no reset), then reloads Spirc with the new

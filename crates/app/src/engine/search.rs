@@ -23,7 +23,7 @@ use crate::{
     model::ModelOp,
 };
 
-pub const SEARCH_ROLES: &str = "kind,objectId,uri,title,subtitle,imageUrl,artistId,albumId,album,year,durationMs,following,followingKnown,followingBusy";
+pub const SEARCH_ROLES: &str = "kind,objectId,uri,title,subtitle,imageUrl,artistId,albumId,album,year,durationMs,following,followingKnown,followingBusy,artistsJson";
 pub const MODELS: usize = 7;
 pub const PAGE: u32 = 10;
 pub const DEBOUNCE: Duration = Duration::from_millis(250);
@@ -87,7 +87,7 @@ fn hit(
     Hit {
         row: json!({"kind":kind,"objectId":id,"uri":uri,"title":title,"subtitle":subtitle,
         "imageUrl":"","artistId":"","albumId":"","album":"","year":0,"durationMs":0,
-        "following":false,"followingKnown":false,"followingBusy":false}),
+        "following":false,"followingKnown":false,"followingBusy":false,"artistsJson":""}),
         image,
     }
 }
@@ -110,6 +110,7 @@ fn track_hit(t: &Track) -> Hit {
     h.row["albumId"] = json!(t.album_id.as_deref().unwrap_or_default());
     h.row["album"] = json!(t.album);
     h.row["durationMs"] = json!(t.duration_ms);
+    h.row["artistsJson"] = json!(super::rows::artists_json(&t.artists));
     h
 }
 fn artist_hit(a: &Artist) -> Hit {
@@ -148,6 +149,13 @@ fn album_hit(a: &Album) -> Hit {
         image_of(&a.images),
     );
     h.row["albumId"] = json!(a.id);
+    h.row["artistId"] = json!(
+        a.artists
+            .first()
+            .and_then(|x| x.id.as_deref())
+            .unwrap_or_default()
+    );
+    h.row["artistsJson"] = json!(super::rows::artists_json(&a.artists));
     h.row["year"] = json!(super::rows::release_year(&a.release_date));
     h
 }
@@ -252,6 +260,7 @@ pub fn row_changes(rows: &[Value], old: &[Value]) -> Vec<ModelOp> {
             "album",
             "year",
             "durationMs",
+            "artistsJson",
         ],
         &["imageUrl", "following", "followingKnown", "followingBusy"],
     )

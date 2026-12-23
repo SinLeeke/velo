@@ -121,14 +121,9 @@ Item {
         else if (listKind === "playlist" && playlistId !== "") Backend.Library.openPlaylist(playlistId)
         else if (searchResults && Backend.Library.searchQuery !== "") Backend.Library.search(Backend.Library.searchQuery)
     }
-    // R4 (P1-6): one song menu for every row of this list (a row fills it when it opens it).
+    // R4 (P1-6): one unified menu for every row and the page header/sleeve.
     TrackMenu { id: sharedTrackMenu }
     readonly property alias trackMenu: sharedTrackMenu
-    Loader {
-        id: listMenu
-        active: false
-        sourceComponent: MediaMenu { uri: page.listUri; owned: page.ownPlaylist; mediaTitle: Backend.Library.currentTitle }
-    }
     readonly property bool mixingList: transitionsEditable && Backend.Library.mixCurrent
     readonly property bool editing: mixEditor.item !== null && mixEditor.item.opened
     property int recipeRevision: 0
@@ -192,10 +187,30 @@ Item {
         if (mixingList) Backend.Library.requestAnalysis()
         else closeEditor()
     }
-    function openListMenu(anchor) {
-        listMenu.active = true
-        const menu = listMenu.item as MediaMenu
-        menu.popup(anchor, 0, anchor.height)
+    function openListMenu(anchor, x, y) {
+        const px = x === undefined ? 0 : x
+        const py = y === undefined ? anchor.height : y
+        if (listKind === "liked") {
+            sharedTrackMenu.openItem(anchor, px, py, {
+                kind: "liked",
+                uri: "spotify:collection",
+                mediaTitle: Backend.Library.currentTitle,
+                playHandler: () => Backend.Library.playCurrent(),
+                shuffleHandler: () => Backend.Library.shuffleCurrent()
+            })
+            return
+        }
+        if (listUri === "") return
+        sharedTrackMenu.openItem(anchor, px, py, {
+            kind: listKind,
+            uri: listUri,
+            owned: ownPlaylist,
+            mediaTitle: Backend.Library.currentTitle,
+            artistId: listKind === "album" ? Backend.Library.currentArtistId : "",
+            artistsJson: listKind === "album" ? Backend.Library.currentArtistsJson : "",
+            playHandler: () => Backend.Library.playCurrent(),
+            shuffleHandler: () => Backend.Library.shuffleCurrent()
+        })
     }
     property int requestedAtCount: -1
     // "#" column: one width for every row, measured here (not per delegate) for the digits of
@@ -381,8 +396,10 @@ Item {
         header: Item { width: 1; height: page.fold }
         delegate: TrackRow {
             id: track
+            required property var model
             required property int bpm
             required property string camelotKey
+            artistsJson: model.artistsJson || ""
             narrowAnalysis: page.narrowMix
             showAnalysis: page.mixingList
             trackBpm: bpm; trackTone: camelotKey
@@ -939,6 +956,11 @@ Item {
         glossAt: Qt.point(sleeveHover.point.position.x / Math.max(1, width), sleeveHover.point.position.y / Math.max(1, height))
         Behavior on gloss { enabled: Theme.motion.scale > 0; NumberAnimation { duration: Theme.relief.lightOut } }
         HoverHandler { id: sleeveHover }
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            enabled: !page.searchResults && (page.listUri !== "" || page.listKind === "liked")
+            onTapped: point => page.openListMenu(sleeve, point.position.x, point.position.y)
+        }
         // It turns to the pointer, like a record held in the hand.
         readonly property real leanX: sleeveHover.hovered && Theme.stage.parallax > 0 ? glossAt.x * 2 - 1 : 0
         readonly property real leanY: sleeveHover.hovered && Theme.stage.parallax > 0 ? glossAt.y * 2 - 1 : 0
@@ -975,6 +997,11 @@ Item {
         font.weight: Font.ExtraBold
         font.letterSpacing: size * Theme.stage.tight
         Accessible.role: Accessible.Heading
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            enabled: !page.searchResults && (page.listUri !== "" || page.listKind === "liked")
+            onTapped: point => page.openListMenu(bigTitle, point.position.x, point.position.y)
+        }
         transform: [
             Scale { xScale: 1 + (bigTitle.small - 1) * page.folded; yScale: xScale },
             Translate {

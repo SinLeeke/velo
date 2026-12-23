@@ -50,19 +50,65 @@ Menu {
     property int iconEntries: 0
     implicitWidth: Theme.size.sidebar + Theme.space.xxl
     padding: Theme.space.xs
+    margins: Theme.space.sm
+    cascade: true
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     font.family: Theme.family
     font.pixelSize: Theme.type.body
+    Accessible.role: Accessible.PopupMenu
+    Accessible.name: title !== "" ? title : qsTr("Menú contextual")
     transformOrigin: entrance.origin
     enter: null
     property MenuMotion entrance: MenuMotion { popup: libraryMenu }
     property MenuHighlight travelHighlight: MenuHighlight { menu: libraryMenu; fill: Theme.glass.itemHoverFill }
     exit: entrance.exitTransition
+
+    // Opens the menu at `(localX, localY)` in `anchor` coordinates, clamped to window bounds
+    // so it never overflows the edges (940x560..1911x1027 and any Theme.zoom).
+    function openAt(anchor, localX, localY) {
+        if (!anchor) {
+            popup()
+            return
+        }
+        const win = anchor.Window.window
+        if (!win || !win.contentItem) {
+            popup(anchor, localX, localY)
+            return
+        }
+        const pt = anchor.mapToItem(win.contentItem, localX, localY)
+        const pad = Theme.space.sm
+        const menuW = Math.max(implicitWidth, width)
+        let visibleCount = 0
+        for (let i = 0; i < count; ++i) {
+            const it = itemAt(i)
+            if (it && it.visible) visibleCount++
+        }
+        const estH = Math.min(
+            win.height - 2 * pad,
+            Math.max(implicitHeight, visibleCount * Theme.size.titleBar + topPadding + bottomPadding)
+        )
+        const clampedX = Math.max(pad, Math.min(pt.x, win.width - menuW - pad))
+        const clampedY = Math.max(pad, Math.min(pt.y, win.height - estH - pad))
+        const local = win.contentItem.mapToItem(anchor, clampedX, clampedY)
+        popup(anchor, local.x, local.y)
+    }
+
     delegate: MenuItem {
         id: entry
+        readonly property bool isSubMenu: entry.subMenu !== null
+        readonly property bool itemEnabled: isSubMenu ? entry.subMenu.enabled : entry.enabled
         implicitHeight: Theme.size.titleBar
-        visible: enabled || libraryMenu.showDisabled
+        visible: itemEnabled || libraryMenu.showDisabled
         height: visible ? implicitHeight : 0
         font: libraryMenu.font
+        Accessible.role: Accessible.MenuItem
+        Accessible.name: entry.text
+        Binding {
+            target: entry
+            property: "enabled"
+            value: entry.subMenu ? entry.subMenu.enabled : true
+            when: entry.isSubMenu
+        }
         // U5: optional leading icon (Action { icon.source: … }), tinted like the label. Menus
         // whose actions have no icon keep the plain label, at the same position.
         readonly property bool hasIcon: entry.icon.source.toString() !== ""
@@ -76,6 +122,7 @@ Menu {
         Component.onCompleted: countIcon()
         Component.onDestruction: if (counted) libraryMenu.iconEntries--
         readonly property bool iconColumn: libraryMenu.iconEntries > 0
+        arrow: Item { width: 0; height: 0; visible: false }
         contentItem: Row {
             spacing: Theme.space.md
             Item {
@@ -87,15 +134,28 @@ Menu {
                     anchors.verticalCenter: parent.verticalCenter
                     source: entry.icon.source
                     sourceSize: Qt.size(Theme.icon.md, Theme.icon.md)
-                    color: entry.enabled ? Theme.textSecondary : Theme.textTertiary
+                    color: entry.itemEnabled ? Theme.textSecondary : Theme.textTertiary
                 }
             }
             LibraryLabel {
-                width: entry.availableWidth - (entry.iconColumn ? Theme.icon.md + parent.spacing : 0)
+                readonly property real leadW: entry.iconColumn ? Theme.icon.md + parent.spacing : 0
+                readonly property real trailW: entry.isSubMenu ? Theme.icon.sm + parent.spacing : 0
+                width: Math.max(0, entry.availableWidth - leadW - trailW)
                 height: entry.availableHeight
                 text: entry.text
-                color: entry.enabled ? Theme.text : Theme.textTertiary
+                color: entry.itemEnabled ? Theme.text : Theme.textTertiary
                 verticalAlignment: Text.AlignVCenter
+            }
+            Item {
+                visible: entry.isSubMenu
+                width: Theme.icon.sm
+                height: entry.availableHeight
+                IconImage {
+                    anchors.centerIn: parent
+                    source: Qt.resolvedUrl("../../icons/chevron_right.svg")
+                    sourceSize: Qt.size(Theme.icon.sm, Theme.icon.sm)
+                    color: entry.itemEnabled ? Theme.textSecondary : Theme.textTertiary
+                }
             }
         }
         background: Rectangle {

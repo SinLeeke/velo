@@ -14,7 +14,7 @@ pub const ARTIST_MODELS: usize = 6;
 pub const ARTIST_MODEL_ROLES: [&str; ARTIST_MODELS] = [
     super::rows::TRACK_ROLES,
     super::rows::ARTIST_ROLES,
-    "albumId,name,artist,imageUrl,year,albumType",
+    "albumId,name,artist,imageUrl,year,artistId,artistsJson,albumType",
     super::rows::ALBUM_ROLES,
     "imageUrl",
     "city,country,listeners",

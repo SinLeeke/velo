@@ -94,11 +94,14 @@ Item {
             required property string artist
             required property string imageUrl
             required property int year
+            required property var model
             width: grid.cardWidth
             artSource: imageUrl
             title: name
             subtitle: year > 0 ? qsTr("%1 · %2").arg(year).arg(artist) : artist
             uri: "spotify:album:" + albumId
+            artistId: model.artistId || ""
+            artistsJson: model.artistsJson || ""
             // P1-2: Tab reaches the cards past the visible ones.
             onActiveFocusChanged: if (activeFocus) { grid.currentIndex = index; grid.positionViewAtIndex(index, GridView.Contain) }
             Keys.onPressed: event => grid.tabCard(event, index)

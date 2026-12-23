@@ -139,6 +139,9 @@ pub struct LibMeta {
     pub view_busy: bool,
     /// U4: Spotify id of the open playlist's owner (its header links to the profile), else "".
     pub owner_id: String,
+    /// Artista principal y lista JSON de artistas del álbum abierto (para «Ir al artista»).
+    pub artist_id: String,
+    pub artists_json: String,
     /// Mixear: la playlist abierta está marcada para mezclarse.
     pub mix_current: bool,
     /// Mixear: el contexto que SUENA (playlist o «Tus me gusta») está marcado. Sobrevive a la
@@ -1720,6 +1723,7 @@ impl LibraryCtl {
                     ("imageUrl", "imageUrl"),
                     ("artistId", "artistId"),
                     ("albumId", "albumId"),
+                    ("artistsJson", "artistsJson"),
                 ],
             ) && st
                 .entries
@@ -1729,7 +1733,8 @@ impl LibraryCtl {
                 let tracks: Vec<Value> = view.models[2].iter().map(|r|json!({
                 "trackId":r["objectId"],"uri":r["uri"],"title":r["title"],"artist":r["subtitle"],
                 "album":r["album"],"durationMs":r["durationMs"],"imageUrl":r["imageUrl"],"liked":false,
-                "artistId":r["artistId"],"albumId":r["albumId"],"addedLabel":""
+                "artistId":r["artistId"],"albumId":r["albumId"],"addedLabel":"",
+                "artistsJson":r["artistsJson"].as_str().unwrap_or_default()
             })).collect();
                 let old: Vec<_> = st.entries.iter().map(|e| e.row.clone()).collect();
                 let changes = super::search::row_changes_for(
@@ -1746,6 +1751,7 @@ impl LibraryCtl {
                         "artistId",
                         "albumId",
                         "addedLabel",
+                        "artistsJson",
                     ],
                     &["imageUrl"],
                 );
@@ -1779,6 +1785,8 @@ impl LibraryCtl {
                     ("artist", "subtitle"),
                     ("imageUrl", "imageUrl"),
                     ("year", "year"),
+                    ("artistId", "artistId"),
+                    ("artistsJson", "artistsJson"),
                 ],
             );
         if !unchanged {
@@ -1786,14 +1794,16 @@ impl LibraryCtl {
                 .iter()
                 .map(|r| {
                     json!({"albumId":r["objectId"],"name":r["title"],
-            "artist":r["subtitle"],"imageUrl":r["imageUrl"],"year":r["year"]})
+            "artist":r["subtitle"],"imageUrl":r["imageUrl"],"year":r["year"],
+            "artistId":r["artistId"].as_str().unwrap_or_default(),
+            "artistsJson":r["artistsJson"].as_str().unwrap_or_default()})
                 })
                 .collect();
             let changes = if previous.navigation == Some(key) {
                 super::search::row_changes_for(
                     &albums,
                     &previous.rows,
-                    &["albumId", "name", "artist", "year"],
+                    &["albumId", "name", "artist", "year", "artistId", "artistsJson"],
                     &["imageUrl"],
                 )
             } else {
@@ -1823,6 +1833,12 @@ impl LibraryCtl {
                     if this.requests.current() != request {
                         return;
                     }
+                    let artist_id = album
+                        .artists
+                        .first()
+                        .and_then(|a| a.id.clone())
+                        .unwrap_or_default();
+                    let artists_json = super::rows::artists_json(&album.artists);
                     this.begin_nav(
                         Source::Album {
                             id: album.id.clone(),
@@ -1834,6 +1850,10 @@ impl LibraryCtl {
                         true,
                         Some(&album.images),
                     );
+                    this.set_meta(|m| {
+                        m.artist_id = artist_id;
+                        m.artists_json = artists_json;
+                    });
                     this.load_page();
                 }
                 Err(e) => this.env.report(&e),
@@ -2131,6 +2151,18 @@ impl LibraryCtl {
         if let Some(plan) = context_plan(uri) {
             let uri = uri.to_string();
             self.play_plan_with(self.player.view.borrow().shuffle, false, move |this| {
+                this.player.set_context(&uri, "");
+                let playlist_id = uri.strip_prefix("spotify:playlist:").map(str::to_owned);
+                Some((plan, playlist_id))
+            });
+        }
+    }
+
+    /// `Library.shuffleContext(uri)`: reproduce un álbum, playlist o artista en orden aleatorio.
+    pub fn shuffle_context(self: &Arc<Self>, uri: &str) {
+        if let Some(plan) = context_plan(uri) {
+            let uri = uri.to_string();
+            self.play_plan_with(true, true, move |this| {
                 this.player.set_context(&uri, "");
                 let playlist_id = uri.strip_prefix("spotify:playlist:").map(str::to_owned);
                 Some((plan, playlist_id))
@@ -3097,10 +3129,10 @@ mod tests {
         view.generation = ctl.searches.view.borrow().generation;
         view.models[2] = vec![
             json!({"objectId":"t1","uri":"spotify:track:t1","title":"Uno",
-            "subtitle":"Artista","album":"Álbum","durationMs":1000,"imageUrl":"", "artistId":"a", "albumId":"b"}),
+            "subtitle":"Artista","album":"Álbum","durationMs":1000,"imageUrl":"", "artistId":"a", "albumId":"b", "artistsJson":""}),
         ];
         view.models[5] = vec![
-            json!({"objectId":"b","title":"Álbum","subtitle":"Artista","year":2026,"imageUrl":""}),
+            json!({"objectId":"b","title":"Álbum","subtitle":"Artista","year":2026,"imageUrl":"","artistId":"","artistsJson":""}),
         ];
         ctl.publish_search_compatibility(&view);
         let mut ui = ctl.ui.take().unwrap();

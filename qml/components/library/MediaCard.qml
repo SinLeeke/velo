@@ -3,6 +3,7 @@ import QtQuick.Effects
 import QtQuick.Templates as T
 import Velo.Backend as Backend
 import "../../theme"
+import "../../nav"
 import "../flight"
 import "../glass"
 
@@ -17,6 +18,8 @@ T.AbstractButton {
     // M1: Spotify URI of what the card shows; enables the context menu (right click, Menu key).
     property string uri: ""
     property bool owned: false
+    property string artistId: ""
+    property string artistsJson: ""
     // R3 (P3-8): a play disc rises in over the art while the card is pointed at or focused, as
     // in the official app. Only for cards whose page can play them (`playable`); the page
     // decides what playing means (playRequested). The disc is not a Tab stop: Enter opens the
@@ -196,18 +199,29 @@ T.AbstractButton {
 
     function openMenu(x, y) {
         menuLoader.active = true
-        menuLoader.item.popup(card, x, y)
+        menuLoader.item.openAt(card, x, y)
     }
     TapHandler {
         acceptedButtons: Qt.RightButton
         enabled: card.uri !== ""
         onTapped: point => card.openMenu(point.position.x, point.position.y)
     }
-    Keys.onMenuPressed: if (uri !== "") openMenu(width / 2, height / 2)
+    Keys.onPressed: event => {
+        if (!event.accepted && Nav.isContextMenuKey(event) && card.uri !== "") {
+            event.accepted = true
+            card.openMenu(card.width / 2, card.height / 2)
+        }
+    }
     // Created on first use: a page of cards does not build a menu per card.
     Loader {
         id: menuLoader
         active: false
-        sourceComponent: MediaMenu { uri: card.uri; owned: card.owned }
+        sourceComponent: TrackMenu {
+            uri: card.uri
+            owned: card.owned
+            mediaTitle: card.title
+            artistId: card.artistId
+            artistsJson: card.artistsJson
+        }
     }
 }

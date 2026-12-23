@@ -4,6 +4,7 @@ import QtQuick.Controls.impl
 import QtQuick.Effects
 import Velo.Backend as Backend
 import "../../theme"
+import "../../nav"
 import ".."
 import "../motion"
 import "../glass"
@@ -113,6 +114,11 @@ Item {
         }
     }
 
+    TrackMenu {
+        id: suggestionMenu
+        onClosed: if (!field.activeFocus) box.closeSuggestions()
+    }
+
     LibraryField {
         id: field
         objectName: "librarySearchField"
@@ -206,10 +212,21 @@ Item {
             Backend.Library.suggestSearch(text)
         }
         onActiveFocusChanged: {
-            if (!activeFocus) box.closeSuggestions()
-            else {
+            if (!activeFocus) {
+                if (!suggestionMenu.visible) box.closeSuggestions()
+            } else {
                 box.dismissed = false
                 Qt.callLater(box.resumeSuggestions)
+            }
+        }
+        Keys.onPressed: event => {
+            if (!event.accepted && Nav.isContextMenuKey(event) && box.canChoose
+                    && box.suggestIndex >= 0 && box.suggestIndex < box.front.count) {
+                const item = box.front.itemAtIndex(box.suggestIndex)
+                if (item && !item.isQuery && item.uri !== "") {
+                    event.accepted = true
+                    item.openMenu(item.width / 2, item.height / 2)
+                }
             }
         }
         Keys.onDownPressed: {
@@ -263,7 +280,9 @@ Item {
         for (let i = 0; i < source.count; ++i) {
             const r = source.get(i)
             rows.push({kind: r.kind, objectId: r.objectId, uri: r.uri, title: r.title,
-                       subtitle: r.subtitle, imageUrl: r.imageUrl})
+                       subtitle: r.subtitle, imageUrl: r.imageUrl,
+                       artistId: r.artistId || "", albumId: r.albumId || "",
+                       artistsJson: r.artistsJson || ""})
         }
         // A late thumbnail updates the role on the delegate already on screen.
         if (displayedQuery === query && rows.length === front.model.count
@@ -314,7 +333,7 @@ Item {
         height: Math.max(0, Math.min(room, panelHeight + 2 * padding))
         focus: false
         modal: false
-        closePolicy: Popup.CloseOnPressOutsideParent
+        closePolicy: suggestionMenu.visible ? Popup.NoAutoClose : Popup.CloseOnPressOutsideParent
         transformOrigin: Popup.Top
         enter: null
         property PopupEntrance entrance: PopupEntrance { popup: suggestions; fromScale: Theme.entrance.dialogScale; duration: Theme.motion.base }
@@ -399,6 +418,28 @@ Item {
             required property string title
             required property string subtitle
             required property string imageUrl
+            required property string artistId
+            required property string albumId
+            required property string artistsJson
+            function openMenu(x, y) {
+                if (isQuery || uri === "") return
+                suggestionMenu.openItem(suggestion, x, y, {
+                    kind: kind,
+                    uri: uri,
+                    mediaTitle: title,
+                    liked: saved,
+                    likedKnown: savedKnown,
+                    artistId: artistId,
+                    artistsJson: artistsJson,
+                    albumId: albumId,
+                    playHandler: () => Backend.Library.playContext(uri)
+                })
+            }
+            TapHandler {
+                acceptedButtons: Qt.RightButton
+                enabled: !suggestion.isQuery && suggestion.uri !== ""
+                onTapped: point => suggestion.openMenu(point.position.x, point.position.y)
+            }
             readonly property bool current: suggestionList.inFront && index === box.suggestIndex
             readonly property bool isSong: kind === "track"
             readonly property bool isQuery: kind === "query"
