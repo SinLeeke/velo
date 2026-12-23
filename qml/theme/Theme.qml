@@ -1613,6 +1613,30 @@ QtObject {
         readonly property real spectrumBase: 0.20
     }
 
+    // The player bar's reactives (library/barviz/BarReactive.qml).
+    readonly property QtObject barViz: QtObject {
+        readonly property int swap: 300 * theme.motion.scale     // ms from one mode to the next
+        readonly property real wake: 0.45                        // s to light up with the music ...
+        readonly property real settle: 1.1                       // ... and to come to rest without it
+        readonly property real fade: 0.32                        // s: how fast the last hit dies then
+        readonly property real hush: 1.6                         // s of silence that count as a pause
+        readonly property real follow: 0.075                     // s the light takes to catch the thumb after a jump
+        readonly property real tugMax: 3                         // widths/s
+        readonly property int reach: theme.px(74)                // how high over the rail there is light
+        readonly property int railInset: theme.px(60)            // where the rail is, unless the host says
+        readonly property int railFoot: theme.px(18)
+        readonly property real unplayed: 0.36                    // light of what is left of the song
+        // Luminance the light may reach under texts, and under the buttons' white glyphs. By day
+        // it is the least it must leave.
+        readonly property real inkBound: theme.dark ? 0.045 : 0.66
+        readonly property real buttonBound: theme.dark ? 0.12 : 0.40
+        readonly property real vividA: theme.dark ? 3.4 : 2.2    // how far each colour goes to its pure hue
+        readonly property real vividB: theme.dark ? 2.1 : 1.7
+        readonly property real vividPop: theme.dark ? 1.4 : 1.0
+        readonly property int tileHeight: theme.px(64)           // a sample in Ajustes
+        readonly property int tileMin: theme.px(136)
+    }
+
     // G5a
     // Liquid Glass lens (glass/GlassLens.qml): glass that bends what lies beneath it (or a
     // cover), most at the rounded rim, with a rim light and a slight colour split; it swells
