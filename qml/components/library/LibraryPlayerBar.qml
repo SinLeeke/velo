@@ -9,10 +9,11 @@ import "../glass"
 import "../nowplaying"
 import "../motion"
 
-// Escenario: the player is an island of liquid glass that floats over the page. At rest it is small
-// (song, transport, the tools used most, a line of progress). It opens under the pointer or the
-// keyboard, always from its own middle, so no button moves away from the hand; and it grows upwards
-// into a view of its own: the lyrics, the queue, the devices (`view`).
+// Escenario: the player is an island of liquid glass that floats over the page. Everything it does is
+// in sight at rest, in three groups: the song (cover, name, heart) at the left, the transport on its
+// own axis, the extras at the right. When the width runs out the extras leave for «…» in a fixed
+// order (`actions`), so nothing ever overlaps or jumps. Under the pointer it only takes a breath: no
+// button moves. It grows upwards into a view of its own: lyrics, queue, devices, effects (`view`).
 Rectangle {
     id: bar
     // S1-NP: NowPlayingMorph finds the bar by name and flies the big cover out of `coverTile`.
@@ -37,7 +38,7 @@ Rectangle {
     }
     color: Theme.library.clearPaint
     // ---- how open it is
-    property string view: ""                     // "" | "lyrics" | "queue" | "devices"
+    property string view: ""                     // "" | "lyrics" | "queue" | "devices" | "effects"
     property string shownView: ""                // keeps the last one while it folds
     function toggleView(name) { view = view === name ? "" : name }
     onViewChanged: if (view !== "") shownView = view
@@ -63,12 +64,11 @@ Rectangle {
     readonly property real shownOpen: Math.max(0, Math.min(1, open))
     readonly property real shownTall: Math.max(0, Math.min(1, tall))
     readonly property real restWidth: Math.min(maxWidth, Theme.stage.islandRest)
-    readonly property real openWidth: Math.min(maxWidth, Theme.stage.islandOpen)
     readonly property real viewWidth: Math.min(maxWidth, Theme.stage.islandView)
-    readonly property real viewHeight: Math.min(maxViewHeight, shownView === "devices" ? Theme.stage.islandDevicesH : Theme.stage.islandViewH)
-    readonly property real footHeight: Theme.stage.islandRestH + (Theme.stage.islandOpenH - Theme.stage.islandRestH) * open
-    implicitWidth: restWidth + (openWidth - restWidth) * open + (viewWidth - openWidth) * tall
-    implicitHeight: footHeight + viewHeight * Math.max(0, tall)
+    readonly property real viewHeight: Math.min(maxViewHeight, shownView === "devices" ? Theme.stage.islandDevicesH : shownView === "effects" ? Theme.stage.islandFxH : Theme.stage.islandViewH)
+    readonly property real footHeight: Theme.stage.islandH
+    implicitWidth: restWidth + (viewWidth - restWidth) * tall
+    implicitHeight: footHeight + Theme.stage.islandBreath * open * (1 - shownTall) + viewHeight * Math.max(0, tall)
     LiquidGlass {
         id: barGlass
         objectName: "playerBarGlassSurface"
@@ -83,6 +83,22 @@ Rectangle {
         glintAt: hover.point.position
         Behavior on glint { enabled: Theme.motion.scale > 0; NumberAnimation { duration: Theme.relief.lightOut; easing.type: Easing.OutCubic } }
     }
+    // The bar's reactives live here (barviz): the whole island, behind every control, cut to its shape.
+    // Nothing else goes in. `footTop` is where the controls begin when a view is open above them.
+    Item {
+        id: reactive
+        objectName: "barReactive"
+        anchors.fill: parent
+        readonly property real footTop: height - bar.footHeight
+        readonly property real radius: Theme.stage.islandRadius
+        layer.enabled: visible && children.length > 0
+        layer.effect: ShaderEffect {
+            property size itemSize: Qt.size(width, height)
+            property real radius: reactive.radius
+            fragmentShader: Qt.resolvedUrl("../glass/shaders/roundmask.frag.qsb")
+        }
+    }
+    readonly property alias barReactive: reactive
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.NoButton; onWheel: wheel => wheel.accepted = true }
     // The foot: what is always there. The views open above it.
     Item {
@@ -91,7 +107,8 @@ Rectangle {
         width: parent.width
         height: bar.footHeight
         readonly property real mid: width / 2
-        readonly property real line: Theme.stage.islandRestH / 2 - Theme.px(4) + Theme.px(3) * bar.open   // the buttons' axis
+        readonly property real line: Theme.stage.islandLine      // the buttons' axis
+        readonly property real side: mid - transportButtons.width / 2 - Theme.stage.islandGroup   // what each side gets
     }
 
     // ---- S9/N1: visualizer behind the controls (Settings.playerBarVisualizer: off/bars/wave).
@@ -390,20 +407,16 @@ Rectangle {
     // Three zones: the song at the left, the transport on the bar's own centre, the tools at the
     // right. The sides get the same width, so the transport is centred in the window, not in what
     // is left over.
-    readonly property real centreWidth: transportButtons.fullWidth
-    readonly property real trackSlotWidth: {
-        const rest = foot.mid - transportButtons.coreWidth / 2 - Theme.space.md
-        const open = foot.mid - transportButtons.fullWidth / 2 - likeButton.width - 2 * Theme.space.sm
-        return Math.max(0, rest + (open - rest) * bar.shownOpen - Theme.stage.islandPad)
-    }
+    readonly property real centreWidth: transportButtons.width
+    readonly property real trackSlotWidth: Math.max(Theme.stage.islandArt, foot.side - Theme.stage.islandPad
+                                                    - (Backend.Player.hasSession ? likeButton.width + Theme.space.sm : 0))
     IconButton {
         id: likeButton
         objectName: "playerBarLike"
         parent: foot
-        x: foot.mid - transportButtons.fullWidth / 2 - width - Theme.space.sm
+        x: foot.side - width
         y: foot.line - height / 2
-        opacity: bar.shownOpen
-        visible: Backend.Player.hasSession && opacity > 0.02
+        visible: Backend.Player.hasSession
         text: Backend.Player.liked ? qsTr("Quitar de Tus me gusta") : qsTr("Añadir a Tus me gusta")
         iconSource: Backend.Player.liked ? Qt.resolvedUrl("../../icons/favorite_fill.svg") : Qt.resolvedUrl("../../icons/favorite.svg")
         ink: Backend.Player.liked ? Theme.accent : Theme.text
@@ -440,7 +453,7 @@ Rectangle {
         parent: foot
         glassLensEnabled: false
         x: Theme.stage.islandPad
-        y: foot.line - height / 2 + Theme.px(1)
+        y: foot.line - height / 2
         width: Math.min(bar.trackSlotWidth, Theme.stage.islandArt + Theme.space.md
                         + Math.ceil(Math.max(liveTitle.implicitWidth, liveArtist.implicitWidth)))
         height: Theme.stage.islandArt
@@ -535,18 +548,15 @@ Rectangle {
             y: foot.line - height / 2
             spacing: Theme.space.sm
             // v0.9.2: shuffle and repeat flank previous/next, as in Now Playing (accent when on).
-            // At rest only previous/play/next show; the other two wait at their sides, so nothing shifts.
-            readonly property real fullWidth: 4 * Math.max(Theme.size.iconButton, Theme.size.minimumHitTarget)
-                                              + playButton.width + 4 * spacing
-            readonly property real coreWidth: fullWidth - 2 * (shuffleBtn.width + spacing)
-            readonly property bool roomy: bar.shownOpen > 0.02
+            // Only an island too narrow for them sends these two to «…», and always both at once.
+            readonly property bool roomy: bar.restWidth >= Theme.stage.islandTight
             IconButton {
                 id: shuffleBtn
                 anchors.verticalCenter: parent.verticalCenter
                 glassLensEnabled: false
                 objectName: "playerBarShuffle"
-                opacity: bar.shownOpen
-                enabled: transportButtons.roomy && Backend.Player.canControl
+                visible: transportButtons.roomy
+                enabled: Backend.Player.canControl
                 text: qsTr("Aleatorio")
                 iconSource: Qt.resolvedUrl("../../icons/shuffle.svg")
                 toggle: true
@@ -573,8 +583,8 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 glassLensEnabled: false
                 objectName: "playerBarRepeat"
-                opacity: bar.shownOpen
-                enabled: transportButtons.roomy && Backend.Player.canControl
+                visible: transportButtons.roomy
+                enabled: Backend.Player.canControl
                 text: Backend.Player.repeatMode === 0 ? qsTr("Repetir")
                     : Backend.Player.repeatMode === 1 ? qsTr("Repetir canción") : qsTr("Desactivar repetición")
                 iconSource: Backend.Player.repeatMode === 2 ? Qt.resolvedUrl("../../icons/repeat_one.svg") : Qt.resolvedUrl("../../icons/repeat.svg")
@@ -602,20 +612,19 @@ Rectangle {
             font.features: Theme.tabularFeatures
             text: bar.formatTime(Backend.Player.durationMs).replace(/[0-9]/g, "0")
         }
-        // The progress runs along the whole foot: a thin line at rest, with its times and its thumb open.
+        // The progress runs along the whole foot between its two times; its thumb comes with the pointer.
         Item {
             id: rail
             z: -1
             readonly property real timeWidth: Math.ceil(timeMetrics.advanceWidth)
-            readonly property real inset: Theme.stage.islandRadius + (timeWidth + Theme.space.sm - Theme.px(6)) * bar.open
+            readonly property real inset: Theme.stage.islandRadius - Theme.px(8) + timeWidth + Theme.space.sm
             width: parent.width
             height: Theme.space.lg
-            y: parent.height - Theme.px(6) - height / 2 - Theme.px(11) * bar.open
+            y: Theme.stage.islandRail - height / 2
             LibraryLabel {
                 objectName: "playerBarPosition"
                 anchors.verticalCenter: parent.verticalCenter
                 x: rail.inset - width - Theme.space.sm
-                opacity: bar.shownOpen
                 width: parent.timeWidth
                 horizontalAlignment: Text.AlignRight
                 text: bar.formatTime(seek.pressed ? seek.value : Backend.Player.positionMs)
@@ -794,7 +803,6 @@ Rectangle {
                 objectName: "playerBarDuration"
                 anchors.verticalCenter: parent.verticalCenter
                 x: rail.width - rail.inset + Theme.space.sm
-                opacity: bar.shownOpen
                 width: parent.timeWidth
                 text: bar.formatTime(Backend.Player.durationMs)
                 font.pixelSize: Theme.type.micro
@@ -804,11 +812,9 @@ Rectangle {
             }
         }
     }
-    // B1bar: the heart sits by the title (above); the right side keeps what is used every song
-    // (Letra, Cola, Dispositivos, DJ, Volumen) plus Mixear while it is on (a mode), and «Más»
-    // holds the rest (panel Reproduciendo, salida de audio, Mixear off, visualizador). When the
-    // transport (with shuffle/repeat) would get squeezed, the optional buttons fall into «Más» in
-    // this order: Letra, Dispositivos, Cola, Mixear. Nothing is ever clipped.
+    // The extras, one size, evenly set, against the island's right end. «Más» holds the rest (panel
+    // Reproduciendo, salida de audio, visualizador). As the width runs out they leave for «Más» one by
+    // one, always in this order: Mezclar, Efectos, Dispositivos, Cola, Letra. Volume and «Más» stay.
     function toggleLyrics() {
         toggleView("lyrics")
         if (view === "lyrics" && !Backend.Settings.showLyrics) Backend.Settings.showLyrics = true
@@ -816,23 +822,19 @@ Rectangle {
     Row {
         id: actions
         parent: foot
-        x: foot.mid + transportButtons.fullWidth / 2 + Theme.space.sm
+        x: foot.width - Theme.stage.islandEnd - width
         y: foot.line - height / 2
-        spacing: Theme.space.xs
+        spacing: Theme.stage.islandGap2
         readonly property real slot: Math.max(Theme.size.iconButton, Theme.size.minimumHitTarget) + spacing
-        // They grow outwards from the middle: the open island shows more, and none of them moves.
-        readonly property real budget: bar.openWidth / 2 - transportButtons.fullWidth / 2 - Theme.space.sm - Theme.space.md
-        readonly property real restBudget: bar.restWidth / 2 - transportButtons.fullWidth / 2 - Theme.space.sm
-        readonly property real fixedWidth: volumeButton.width + spacing + moreButton.width
-                                           + (Backend.Player.djAvailable ? djButton.width + spacing : 0)
-        readonly property int spare: Math.max(0, Math.floor((budget - fixedWidth) / slot))
-        // Rank among the optional buttons: lower ranks stay visible longer.
-        function shown(item) { return item.x + item.width <= restBudget ? 1 : bar.shownOpen }
-        readonly property int mixRank: mixButton.wanted ? 1 : 0
-        readonly property bool mixFits: mixButton.wanted && spare > 0
-        readonly property bool queueFits: spare > mixRank
-        readonly property bool devicesFits: spare > mixRank + 1
-        readonly property bool lyricsFits: spare > mixRank + 2
+        // Measured on the resting island: opening a view never brings buttons in or takes them out.
+        readonly property real budget: bar.restWidth / 2 - transportButtons.width / 2 - Theme.stage.islandGroup - Theme.stage.islandEnd
+        readonly property real fixedWidth: volumeButton.width + spacing + moreButton.width + (djButton.visible ? djButton.width + spacing : 0)
+        readonly property int spare: Math.max(0, Math.floor((budget - fixedWidth + 0.5) / slot))
+        readonly property bool lyricsFits: spare > 0
+        readonly property bool queueFits: spare > 1
+        readonly property bool devicesFits: spare > 2
+        readonly property bool fxFits: fxButton.wanted && spare > 3
+        readonly property bool mixFits: mixButton.wanted && spare > (fxButton.wanted ? 4 : 3)
         // B-2: lyrics toggle (as in Spotify's bar). It flips Settings.showLyrics (the Now Playing
         // lyrics column) and, when turning them on with the right panel closed, opens that panel,
         // whose lyrics card then shows them. Active = lyrics on (shape + colour confirm the state).
@@ -871,9 +873,18 @@ Rectangle {
             toggle: true; active: bar.view === "devices"; activeInk: Theme.accent
             onClicked: if (armed) bar.toggleView("devices")
         }
-        // E5b: DJ Livi (start / «Elige tú, Livi»); absent without DJ on the account.
-        VolumeButton { id: volumeButton; glassLensEnabled: false; objectName: "playerBarVolume" }
-        DjButton { id: djButton; groupedGlass: true; opacity: actions.shown(djButton) }
+        IconButton {
+            id: fxButton
+            glassLensEnabled: false
+            objectName: "playerBarEffects"
+            readonly property bool wanted: typeof Backend.Player.setFxSpeed === "function"
+            readonly property bool on: wanted && (Math.abs(Backend.Player.fxSpeed - 1) > 0.004 || Backend.Player.fxReverb > 0.004)
+            visible: actions.fxFits
+            text: qsTr("Efectos")
+            iconSource: Qt.resolvedUrl("../../icons/graphic_eq.svg")
+            toggle: true; active: bar.view === "effects" || on; activeInk: Theme.accent
+            onClicked: bar.toggleView("effects")
+        }
         // Mixear (crossfade) for what is playing: playlists and Tus me gusta only, and only when Velo's
         // own engine can mix (gapless on, no DJ). On the bar while it is on (or still focused after
         // turning it off from the keyboard); otherwise in «Más».
@@ -882,21 +893,22 @@ Rectangle {
             glassLensEnabled: false
             objectName: "playerBarMix"
             readonly property bool available: Backend.Player.mixAvailable && /^spotify:(playlist:|collection|user:[^:]+:collection)/.test(Backend.Player.contextUri)
-            readonly property bool wanted: available && (Backend.Library.mixPlaying || activeFocus)
+            readonly property bool wanted: available
             visible: actions.mixFits
-            opacity: actions.shown(mixButton)
-            text: qsTr("Mixear")   // stable name: as a toggle the screen reader already announces on/off
+            text: qsTr("Mezclar")   // stable name: as a toggle the screen reader already announces on/off
             iconSource: Qt.resolvedUrl("../../icons/tune.svg")
             toggle: true
             active: Backend.Library.mixPlaying
             activeInk: Theme.accent
             onClicked: Backend.Library.toggleMixPlaying()
         }
+        // E5b: the DJ, only while it is on (its line, «Cambia de onda»); the side bar starts it.
+        DjButton { id: djButton; groupedGlass: true; visible: Backend.Player.djActive }
+        VolumeButton { id: volumeButton; glassLensEnabled: false; objectName: "playerBarVolume" }
         IconButton {
             id: moreButton
             glassLensEnabled: false
             objectName: "playerBarMore"
-            opacity: actions.shown(moreButton)
             text: qsTr("Más opciones")
             iconSource: Qt.resolvedUrl("../../icons/more_horiz.svg")
             active: moreMenu.opened || output.outputPopup.opened
@@ -1025,8 +1037,25 @@ Rectangle {
             onTriggered: bar.toggleView("devices")
         }
         MoreItem {
+            objectName: "playerBarEffectsItem"; shown: fxButton.wanted && !actions.fxFits
+            text: qsTr("Efectos"); glyph: Qt.resolvedUrl("../../icons/graphic_eq.svg")
+            onTriggered: bar.toggleView("effects")
+        }
+        MoreItem {
+            objectName: "playerBarShuffleItem"; shown: !transportButtons.roomy
+            text: qsTr("Aleatorio"); glyph: Qt.resolvedUrl("../../icons/shuffle.svg")
+            toggle: true; active: Backend.Player.shuffle; enabled: Backend.Player.canControl
+            onTriggered: Backend.Player.toggleShuffle()
+        }
+        MoreItem {
+            objectName: "playerBarRepeatItem"; shown: !transportButtons.roomy
+            text: qsTr("Repetir"); glyph: Qt.resolvedUrl("../../icons/repeat.svg")
+            toggle: true; active: Backend.Player.repeatMode > 0; enabled: Backend.Player.canControl
+            onTriggered: Backend.Player.cycleRepeat()
+        }
+        MoreItem {
             objectName: "playerBarMixItem"; shown: mixButton.available && !actions.mixFits
-            text: qsTr("Mixear"); glyph: Qt.resolvedUrl("../../icons/tune.svg")
+            text: qsTr("Mezclar"); glyph: Qt.resolvedUrl("../../icons/tune.svg")
             toggle: true; active: Backend.Library.mixPlaying
             onTriggered: Backend.Library.toggleMixPlaying()
         }
@@ -1087,7 +1116,7 @@ Rectangle {
         readonly property real t: bar.casts ? Math.max(0, bar.tall) : 0
         readonly property real side: Math.min(Theme.stage.islandCover, bar.viewHeight - Theme.px(120))
         readonly property real x0: Theme.stage.islandPad
-        readonly property real y0: bar.height - bar.footHeight + foot.line - Theme.stage.islandArt / 2 + Theme.px(1)
+        readonly property real y0: bar.height - bar.footHeight + foot.line - Theme.stage.islandArt / 2
         x: x0 + (Theme.px(28) - x0) * t
         y: y0 + (Theme.px(28) - y0) * t
         width: Theme.stage.islandArt + (side - Theme.stage.islandArt) * t

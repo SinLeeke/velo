@@ -6,6 +6,7 @@ import "../../theme"
 import ".."
 import "../glass"
 import "../nowplaying"
+import "../fx"
 
 // What the island shows when it grows (LibraryPlayerBar.view): the lyrics, the queue or the devices.
 // With `art`, the left side is left free for the cover the island itself brings (its small tile
@@ -151,6 +152,15 @@ Item {
                 }
             }
         }
+    }
+    // The effects, the card's own controls on the island's glass.
+    Loader {
+        active: root.kind === "effects"
+        x: root.pad
+        y: Theme.px(18)
+        width: Math.min(root.width - 2 * root.pad - tools.width, Theme.px(640))
+        anchors.horizontalCenter: parent.horizontalCenter
+        sourceComponent: FxCard { objectName: "islandEffects" }
     }
     component DeviceTile: T.AbstractButton {
         id: tile

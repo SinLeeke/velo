@@ -651,13 +651,13 @@ Item {
         page: pageArea
         region: {
             const wide = Math.min(root.width, Theme.stage.islandView + 4 * Theme.stage.edge)
-            const tall = Math.min(root.height, Theme.stage.islandViewH + Theme.stage.islandOpenH + 4 * Theme.stage.islandGap)
+            const tall = Math.min(root.height, Theme.stage.islandViewH + Theme.stage.islandH + 4 * Theme.stage.islandGap)
             return Qt.rect(Math.round(Math.max(0, Math.min(root.width - wide, root.stageAxis - wide / 2))), root.height - tall, wide, tall)
         }
         // On the axis of what the page shows, and never over the dock.
         readonly property real axis: root.stageAxis
         maxWidth: 2 * Math.min(axis - Theme.stage.edge - Theme.stage.dock - Theme.space.md, root.width - Theme.stage.edge - axis)
-        maxViewHeight: root.height - Theme.stage.islandOpenH - Theme.stage.islandGap - Theme.stage.strip - remoteStrip.reserve
+        maxViewHeight: root.height - Theme.stage.islandH - Theme.stage.islandGap - Theme.stage.strip - remoteStrip.reserve
         sidePanelActive: root.sidePanelWanted
         onSidePanelToggled: root.sidePanelWanted = !root.sidePanelWanted
         z: 8

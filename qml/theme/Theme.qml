@@ -1032,14 +1032,20 @@ QtObject {
         readonly property int veil: theme.px(96)                 // the ceiling's shade over what scrolls under it
         readonly property int drawerMs: 380 * theme.motion.scale
 
-        // The island: at rest, under the pointer, and grown with a view inside.
+        // The island: at rest and grown with a view inside.
         readonly property int islandGap: theme.px(16)            // from the window's foot
         readonly property int islandRadius: theme.px(28)
-        readonly property int islandRest: theme.px(624)
-        readonly property int islandOpen: theme.px(880)
+        readonly property int islandRest: theme.px(920)
+        readonly property int islandTight: theme.px(470)         // narrower than this, shuffle and repeat go to «…»
+        readonly property int islandH: theme.px(86)
+        readonly property int islandLine: theme.px(32)           // axis of its buttons, from its top
+        readonly property int islandRail: theme.px(68)           // axis of the progress
+        readonly property int islandBreath: theme.px(5)          // it rises this much under the pointer
+        readonly property int islandGroup: theme.px(18)          // between its groups
+        readonly property int islandGap2: theme.px(4)            // between the extras
+        readonly property int islandEnd: theme.px(14)
+        readonly property int islandFxH: theme.px(250)
         readonly property int islandView: theme.px(960)
-        readonly property int islandRestH: theme.px(70)
-        readonly property int islandOpenH: theme.px(88)
         readonly property int islandViewH: theme.px(380)         // of what it shows inside
         readonly property int islandArt: theme.px(48)
         readonly property int islandCover: theme.px(236)
@@ -1048,7 +1054,7 @@ QtObject {
         readonly property int islandPad: theme.px(10)
         readonly property int islandHold: 520                    // ms it stays open after the pointer leaves
         readonly property var islandSpring: ({ spring: 3.4, damping: 0.36 })
-        readonly property int reserve: islandRestH + 2 * islandGap    // pages end above this
+        readonly property int reserve: islandH + 2 * islandGap    // pages end above this
 
         // Liquid glass over the page.
         readonly property real frost: 13 * theme.zoomFactor
