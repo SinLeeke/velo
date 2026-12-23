@@ -1,0 +1,25 @@
+{
+  "image": "mope.png",
+  "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
+    48,
+    48
+  ],
+  "frames": 43,
+  "from": 3,
+  "to": 43,
+  "fps": 10,
+  "loop": true,
+  "still": 15,
+  "beats": 4,
+  "family": "mope",
+  "pivot": [
+    24,
+    40
+  ]
+}

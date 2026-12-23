@@ -12,6 +12,7 @@
   ],
   "frames": 20,
   "from": 0,
+  "to": 20,
   "fps": 14,
   "loop": false,
   "still": 9,

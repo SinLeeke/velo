@@ -29,9 +29,11 @@ TestCase {
         Backend.Player.djActive = false
         Backend.Player.djSpeaking = false
         Backend.Actions.djRequestState = ""
+        Backend.Lyrics.status = "none"          // the song itself is tst_VeliSong's
         Backend.Settings.mascotEnabled = false
     }
     function cleanup() {
+        Backend.Lyrics.status = "synced"
         Theme.reduceMotion = false
         Backend.Settings.mascotEnabled = false
         Backend.Actions.djRequestState = ""
