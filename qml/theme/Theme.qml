@@ -1283,7 +1283,7 @@ QtObject {
         readonly property real disc: 0.95                        // its diameter
         readonly property real show: 0.44                        // out of its sleeve when its cover is in front
         readonly property real play: 0.27                        // and this much more while that list sounds
-        readonly property real launch: 0.42                      // and this much more on pressing play: it leaves the sleeve
+        readonly property real launch: 0.29                      // and this much more on pressing play: it leaves the sleeve
         readonly property real margin: 0.17                      // round the disc: the light it gives off
         readonly property real foot: 0.42                        // under it: its reflection
         readonly property real peek: 0.27                        // what a cover at the sides lets out when pointed at
