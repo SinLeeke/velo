@@ -1358,6 +1358,67 @@ QtObject {
         readonly property int trackLine: theme.px(3)
     }
 
+    // --- Escenas --- What stands under Inicio's stage: three scenes of the same room, and the light
+    // that goes from one to the next (home/SceneLight).
+    readonly property QtObject scenes: QtObject {
+        readonly property color ink: "#FFFFFF"                   // words on a picture's own dark light, in both modes
+        readonly property color inkSoft: Qt.rgba(1, 1, 1, 0.80)
+        function unit(w, h) { return Math.max(0.84, Math.min(1.55, Math.min(w / theme.px(1100), h / theme.px(680)))) }
+        function small(u) { return Math.round(theme.type.body * Math.max(1, Math.min(1.35, u))) }
+        readonly property int title: theme.px(46)
+        readonly property int titleGap: theme.px(20)             // from a title to its scene
+        readonly property int air: theme.px(26)                  // over a title
+        readonly property int titleIn: 760 * theme.motion.scale
+        readonly property int enter: 1150 * theme.motion.scale   // a scene comes in, once
+        readonly property real gaze: 0.60                        // where one looks, in windows from its top: that scene is lit
+        readonly property int tint: 700 * theme.motion.scale     // its colours melt into the last ones
+        readonly property real glow: 0.74                        // its lamp, next to the stage's
+        readonly property real beam: 0.30                        // the spotlights go on under the stage, dimmer
+        readonly property int hoverHold: 60                      // ms the pointer rests on a door before it opens
+
+        // «Hecho para ti»: doors. One is open; the others are a slit of their picture.
+        readonly property int doorTall: theme.px(344)
+        readonly property int doorGap: theme.px(8)
+        readonly property int doorSlit: theme.px(50)             // the thinnest
+        readonly property int doorSlitMax: theme.px(104)
+        readonly property real doorOpen: 1.26                    // the open one, in heights, at least
+        readonly property real doorOpenMax: 2.5
+        readonly property real doorFoot: 0.17                    // of its height: the reflection
+        readonly property int doorRadius: theme.px(20)
+        readonly property int doorName: theme.px(38)
+        readonly property var doorSpring: ({ spring: 3.1, damping: 0.40 })
+        readonly property int doorTurn: 9000                     // ms per turn of its record
+        readonly property int doorDrift: 24000
+
+        // «Radios para ti»: the dial. Heights from the scene's top, at unit 1.
+        readonly property int dialTall: theme.px(346)
+        readonly property int dialCrown: theme.px(106)           // the middle of the discs, where the arc is highest
+        readonly property int dialBow: theme.px(44)              // how much it drops at its ends
+        readonly property int dialScale: theme.px(120)           // the scale, under the discs' middle
+        readonly property int dialSmall: theme.px(92)
+        readonly property int dialBig: theme.px(186)
+        readonly property int dialPitchMax: theme.px(230)
+        readonly property int dialName: theme.px(32)
+        readonly property var dialSpring: ({ spring: 4.2, damping: 0.42 })
+        readonly property int dialPulse: 1400 * theme.motion.scale
+        readonly property int dialDrift: 16000
+
+        // «Tus playlists»: the crate.
+        readonly property int crateSide: theme.px(238)
+        readonly property real crateRise: 0.26                   // how far a sleeve comes up, in sides
+        readonly property int crateDeep: 15                      // sleeves in sight
+        readonly property int crateLeap: 6
+        readonly property real crateBack: 0.095
+        readonly property real crateFar: 1.12                    // where the row would end, in widths
+        readonly property real crateNear: 0.80                   // the size a far one takes when it is up
+        readonly property real crateGap: 0.44
+        readonly property real crateTurn: -34                    // degrees
+        readonly property real crateClimb: 0.36                  // the floor at the end of the row, in sides over the front's
+        readonly property real crateWall: 0.27                   // height of its walls, in sides
+        readonly property int crateName: theme.px(40)
+        readonly property var crateSpring: ({ spring: 3.6, damping: 0.44 })
+    }
+
     // --- S1-2 --- Entrances of dialogs, panels, menus, pages and Inicio. Durations and curves
     // come from `motion` (so Modo rendimiento / Reducir movimiento turn them off); these are
     // only the distances and scales. Never scale from 0.

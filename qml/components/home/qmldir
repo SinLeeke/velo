@@ -13,3 +13,9 @@ Tonearm 1.0 Tonearm.qml
 ArtistAura 1.0 ArtistAura.qml
 LikedHeart 1.0 LikedHeart.qml
 StageCharm 1.0 StageCharm.qml
+SceneCrate 1.0 SceneCrate.qml
+SceneDial 1.0 SceneDial.qml
+SceneDoor 1.0 SceneDoor.qml
+SceneDoors 1.0 SceneDoors.qml
+SceneLight 1.0 SceneLight.qml
+SceneTitle 1.0 SceneTitle.qml
