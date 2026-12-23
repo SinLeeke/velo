@@ -14,6 +14,7 @@ Item {
     readonly property bool allowed: Theme.motion.scale > 0 && visible && Window.window !== null
     readonly property bool here: allowed && hover.hovered
     property bool busy: false
+    property bool hold: false                    // the scene still moves something of its own: not yet
     property real idle: 1000                     // seconds since it last moved
     property point at: Qt.point(0, 0)            // where it is, in this item's px
     property vector2d light: Qt.vector2d(0, 0)   // two followers: a light one ...
@@ -96,8 +97,8 @@ Item {
             shove = shove.times(k.shoveMost / shove.length())
         s = pull(push, _pushV, shove, k.pushTurn, k.pushRatio, dt)
         push = s.x; _pushV = s.v
-        if (heat < k.still && Math.abs(near - (here ? 1 : 0)) < k.still && push.length() + _pushV.length() * 0.1 < 0.5
-                && heavy.minus(target).length() < 0.5 && _heavyV.length() < 4 && _lightV.length() < 4) {
+        if (heat < k.still && Math.abs(near - (here ? 1 : 0)) < k.still && push.length() + _pushV.length() * 0.1 < 1
+                && heavy.minus(target).length() < 1.2 && _heavyV.length() < 9 && _lightV.length() < 9 && !hold) {
             heat = 0
             near = here ? 1 : 0
             push = _pushV = _lightV = _heavyV = Qt.vector2d(0, 0)

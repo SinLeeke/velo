@@ -2163,9 +2163,9 @@ QtObject {
         readonly property real shoveMost: 170          // ... and never more than this
         readonly property real fastAt: 1500            // px/s that count as a full stir
         readonly property real heatRise: 0.06          // seconds
-        readonly property real heatTau: 0.42
+        readonly property real heatTau: 0.35
         readonly property real nearTau: 0.22
-        readonly property real still: 0.004
+        readonly property real still: 0.012            // what counts as still again
         // «Proyector»: the lens on the rim of the cover (its seat) and its beam (its aim). Radians from
         // the top, clockwise; distances in sides of the cover.
         readonly property real seatMid: 0.86           // the cover alone in the middle of the room ...
@@ -2177,8 +2177,8 @@ QtObject {
         readonly property real lensOut: 0.055          // how far it looks out
         readonly property real seatTurn: 6.5           // rad/s; the glass is light, its beam is not
         readonly property real seatRatio: 0.62
-        readonly property real aimTurn: 5.4
-        readonly property real aimRatio: 0.40
+        readonly property real aimTurn: 6.2
+        readonly property real aimRatio: 0.44
         readonly property real swaySeat: 0.10
         readonly property real swayAim: 0.16
         readonly property real leanAim: 0.30
@@ -2203,6 +2203,7 @@ QtObject {
         // «Materia»: the crystals grow, turn to the pointer and ring when it brushes them.
         readonly property int retreatMs: 260
         readonly property int growMs: 1500
+        readonly property int growAnyway: 700          // ms it waits for a cover before growing without one
         readonly property real touchEvery: 0.10        // sides of the cover it travels between two touches
         readonly property real touchLeast: 0.45
         readonly property real ringLife: 1.5           // seconds

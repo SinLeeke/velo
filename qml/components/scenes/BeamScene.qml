@@ -123,6 +123,7 @@ Scene {
         _irisV += ((wide - iris) * k.irisTurn * k.irisTurn - 2 * k.irisRatio * k.irisTurn * _irisV) * dt
         iris += _irisV * dt
         stirred = (stirred + dt * k.stirFlow * pointer.heat) % 1000
+        pointer.hold = !live && Math.abs(_aimV) + Math.abs(_seatV) + Math.abs(near(aim, toAim) - aim) > k.still
     }
     LightPointer {
         id: pointer
