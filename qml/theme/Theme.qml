@@ -1278,6 +1278,86 @@ QtObject {
         readonly property color likedInk: theme.blendInk
     }
 
+    // --- vinyl --- Inicio's records and what stands with them. Lengths in covers unless they say px.
+    readonly property QtObject vinyl: QtObject {
+        readonly property real disc: 0.95                        // its diameter
+        readonly property real show: 0.44                        // out of its sleeve when its cover is in front
+        readonly property real play: 0.27                        // and this much more while that list sounds
+        readonly property real launch: 0.42                      // and this much more on pressing play: it leaves the sleeve
+        readonly property real margin: 0.17                      // round the disc: the light it gives off
+        readonly property real foot: 0.42                        // under it: its reflection
+        readonly property real peek: 0.27                        // what a cover at the sides lets out when pointed at
+        // Who stands at its side makes way: with nothing out, with a record, with one that plays, on launching.
+        readonly property var room: [0.06, 0.13, 0.25, 0.20]
+        readonly property var yieldTo: [0, 1, 1, 0.55, 0.50, 0.40, 0.30]   // by place in the ring: the far ones less
+        readonly property var drift: [1, 0.9, 0.7, 0.25, 0.2, 0.2, 0.2]    // and how much each goes with the group
+        // A record has weight: it goes past its place and comes back.
+        readonly property var weight: ({ spring: 2.1, damping: 0.19, epsilon: 0.0025 })
+        readonly property var settle: ({ spring: 1.5, damping: 0.26, epsilon: 0.0025 })
+        readonly property int lead: 70 * theme.motion.scale      // the sleeve leans first
+        readonly property int tuck: 210 * theme.motion.scale     // back in, before the next one comes out
+        readonly property int tipIn: 190 * theme.motion.scale
+        readonly property int tipOut: 760 * theme.motion.scale
+        readonly property real tip: 2.6                          // degrees the sleeve leans to let it out
+        readonly property real tipTurn: 15                       // and turns
+        readonly property real playTurn: 5
+        readonly property int turn: 3400                         // ms per turn while it sounds
+        readonly property real idle: 0.30                        // of that speed while something else sounds
+        readonly property real shove: 0.85                       // the push it gets on coming out
+        readonly property real burst: 3.2                        // on launching
+        readonly property int spinUp: 1300 * theme.motion.scale
+        readonly property int spinDown: 2600 * theme.motion.scale
+        readonly property int launchOut: 430 * theme.motion.scale
+        readonly property int launchHold: 150 * theme.motion.scale
+        readonly property int launchBack: 720 * theme.motion.scale
+        readonly property int launchWait: 6000                   // ms it waits for the music
+        // The arm: its pivot from the centre of the record that plays, its length, the grooves it reads.
+        readonly property point pivot: Qt.point(0.50, -0.40)
+        readonly property real arm: 0.60
+        readonly property real grooveOut: 0.92
+        readonly property real grooveIn: 0.50
+        readonly property real armRest: 0.98                     // radians off the line to the centre
+        readonly property int armIn: 620 * theme.motion.scale
+        readonly property int armDrop: 260 * theme.motion.scale
+        readonly property int armUp: 240 * theme.motion.scale
+        readonly property int armOut: 170 * theme.motion.scale
+        // The ring turning: covers have weight and thickness.
+        readonly property real lean: 5.5                         // degrees at full speed
+        readonly property real leanTurn: 16
+        readonly property real card: 0.017                       // thickness of a sleeve
+        readonly property real pace: 5.5                         // covers per second that count as full speed
+        // Entrance: they come round to their places out of the dark.
+        readonly property int enter: 1250 * theme.motion.scale
+        readonly property int enterStep: 70 * theme.motion.scale
+        readonly property real enterSwirl: 1.7
+        readonly property real enterRise: 0.42
+        readonly property int wings: 1300 * theme.motion.scale
+        readonly property real wingStep: 0.09                    // of that, from one thing to the next
+        readonly property real wingSpan: 0.52
+        // The artist's liquid.
+        readonly property int auraTurn: 46000
+        readonly property real auraRoom: 0.34
+        readonly property var bloom: ({ spring: 1.9, damping: 0.17, epsilon: 0.003 })
+        readonly property int heartTurn: 38000
+        readonly property real heart: 0.66
+        readonly property color milk: "#FFFFFF"                 // in the liquid of the heart
+        // The racks under the stage: one sleeve faces you, the rest stand on edge.
+        readonly property int rackSide: theme.px(100)            // a sleeve in them, at most
+        readonly property real slot: 0.27                        // of a sleeve on edge
+        readonly property int slotGap: theme.px(3)
+        readonly property var leaf: ({ spring: 3.0, damping: 0.30, epsilon: 0.003 })
+        readonly property real rackDisc: 0.40
+        // The shortcuts: pieces of glass.
+        readonly property int charmW: theme.px(62)
+        readonly property int charmH: theme.px(50)
+        readonly property int charmRadius: theme.px(19)
+        readonly property int charmGlyph: theme.px(17)
+        readonly property int charmPad: theme.px(13)
+        readonly property int charmTurn: 5200                    // ms for its mechanism to come round
+        readonly property color charmLine: Qt.rgba(theme.text.r, theme.text.g, theme.text.b, theme.dark ? 0.24 : 0.42)   // its outline: it reads as a button
+        readonly property int trackLine: theme.px(3)
+    }
+
     // --- S1-2 --- Entrances of dialogs, panels, menus, pages and Inicio. Durations and curves
     // come from `motion` (so Modo rendimiento / Reducir movimiento turn them off); these are
     // only the distances and scales. Never scale from 0.

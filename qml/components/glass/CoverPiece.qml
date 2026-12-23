@@ -18,6 +18,9 @@ Item {
     property real gloss: 0
     property point glossAt: Qt.point(0.5, 0.2)
     property real lift: 0
+    property real edge: 0                    // px of its side that is seen (< 0: at the left)
+    property real sweep: 2                   // where the band of light that runs over it is (0-1; outside = none)
+    property bool bareHeart: false           // the host draws the heart itself
     property real decode: Theme.px(300)
     readonly property url wantedSource: piece.heart ? "" : piece.source
     readonly property int decodePx: Math.max(1, Math.ceil((piece.decode > 0 ? piece.decode : Theme.px(64)) * Math.max(1, Screen.devicePixelRatio)))
@@ -124,6 +127,8 @@ Item {
         property real hasArt: piece.shown.status === Image.Ready && !piece.heart ? 1 : 0
         property real dark: Theme.dark ? 1 : 0
         property real lift: piece.lift
+        property real edge: piece.edge
+        property real sweep: piece.sweep
         property color colorA: piece.heart ? Theme.blendA : Theme.surface3
         property color colorB: piece.heart ? Theme.blendB : Theme.surface2
         property color light: Theme.light.a
@@ -131,7 +136,7 @@ Item {
     }
     IconImage {
         anchors.centerIn: parent
-        visible: piece.heart || piece.shown.status !== Image.Ready
+        visible: piece.heart ? !piece.bareHeart : piece.shown.status !== Image.Ready
         source: piece.heart ? Qt.resolvedUrl("../../icons/favorite_fill.svg") : piece.fallback
         sourceSize: Qt.size(Math.round(piece.width * 0.36), Math.round(piece.width * 0.36))
         color: piece.heart ? Theme.blendInk : Theme.textSecondary

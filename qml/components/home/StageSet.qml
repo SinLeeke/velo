@@ -108,6 +108,13 @@ Item {
     }
     property string _cast: ""
     Component.onCompleted: gather()
+    // What you left: with the music stopped, the song that was sounding, where it was; then the last ones.
+    readonly property bool halfway: Backend.Player.hasSession && !Backend.Player.isPlaying && String(Backend.Player.trackUri) !== ""
+    readonly property var resting: {
+        const now = String(Backend.Player.trackUri), rest = heard.filter(one => String(one.uri) !== now)
+        return halfway ? [piece("track", "", Backend.Player.title, Backend.Player.artist, Backend.Player.coverUrl, now, Backend.Player)].concat(rest) : rest
+    }
+    function clock(ms) { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") }
     // The company leaves, the next one walks in.
     function call(which) {
         if (which === troupe) return
@@ -133,21 +140,28 @@ Item {
     readonly property real hero: Math.round(Math.max(Theme.px(130), Math.min((floorY - ceiling) / 1.04, contentWidth * (grand ? 0.24 : wide ? 0.265 : 0.30), Theme.stage.heroMax)))
     readonly property real middle: axis - Theme.stage.recordRoom * hero * 0.5
     readonly property real wing: contentWidth / 2 - hero * (ring.places.x[grand ? 4 : 3] + 0.19) - Theme.stage.recordRoom * hero * 0.5
-    readonly property real cornerWidth: Math.min(Theme.px(210) * Math.max(0.86, unit), contentWidth * 0.24)
+    readonly property real cornerWidth: Math.min(Theme.px(228) * Math.max(0.86, unit), contentWidth * 0.24)
     readonly property alias moving: ring.moving
     readonly property bool stirring: ring.moving || look !== lookTo
-    readonly property real sway: ring.sway - look * Theme.stage.parallaxNear * 3
+    readonly property real sway: ring.sway + ring.lampTo - look * Theme.stage.parallaxNear * 3
     readonly property alias ring: ring
 
-    HoverHandler { id: pointer; enabled: set.effectsAllowed && set.atTop }
-    readonly property real lookTo: pointer.hovered && Theme.stage.parallax > 0 ? Math.round(Math.max(-1, Math.min(1, 2 * pointer.point.position.x / Math.max(1, width) - 1)) * 50) / 50 : 0
+    HoverHandler { id: pointer; enabled: set.atTop }
+    // The wheel turns the ring only over the ring; anywhere else it is the page's. (Not an item over
+    // the covers: it would take the pointer from them.)
+    readonly property bool overRing: atTop && pointer.hovered && Math.abs(pointer.point.position.x - middle - hero * 0.08) < hero * 1.42
+        && pointer.point.position.y > floorY - hero * 1.05 && pointer.point.position.y < floorY + hero * 0.05
+    readonly property real lookTo: pointer.hovered && effectsAllowed && Theme.stage.parallax > 0 ? Math.round(Math.max(-1, Math.min(1, 2 * pointer.point.position.x / Math.max(1, width) - 1)) * 50) / 50 : 0
     property real look: lookTo
     Behavior on look { enabled: set.effectsAllowed; SpringAnimation { spring: Theme.stage.lookSpring.spring; damping: Theme.stage.lookSpring.damping; epsilon: 0.004 } }
 
     // The things at the sides come after the covers, from their own side.
     property real wingsIn: 1
-    NumberAnimation { id: wings; target: set; property: "wingsIn"; from: 0; to: 1; duration: Theme.stage.wingsMs; easing.type: Easing.OutQuint; running: false }
+    NumberAnimation { id: wings; target: set; property: "wingsIn"; from: 0; to: 1; duration: Math.max(1, Theme.vinyl.wings); running: false }
+    // Each thing in its turn, all in one gesture.
+    function arrives(turn) { const t = Math.max(0, Math.min(1, (wingsIn - turn * Theme.vinyl.wingStep) / Theme.vinyl.wingSpan)); return 1 - Math.pow(1 - t, 4) }
     onEffectsAllowedChanged: if (!effectsAllowed) { wings.stop(); wingsIn = 1 }
+    function spread(turn) { return Math.max(0, Math.min(1, (wingsIn - turn * Theme.vinyl.wingStep) / Theme.vinyl.wingSpan)) }
     // Between the full stage and the small one they change places: they come in again.
     onWideChanged: if (effectsAllowed && !ring.moving && wingsIn === 1) wings.restart()
 
@@ -166,7 +180,7 @@ Item {
         unit: set.unit
         look: set.look
         effectsAllowed: set.effectsAllowed
-        wheelTurns: set.atTop && ringArea.hovered
+        wheelTurns: set.overRing
         onFrontChanged: if (position !== front) touched = true
         onOpened: (piece, entry) => {
             if (entry.kind === "track" || entry.kind === "episode") Backend.Library.openLink(entry.uri)
@@ -174,14 +188,6 @@ Item {
         }
         onMenuRequested: (piece, entry, x, y) => set.menuRequested(piece, entry, x, y)
         onFocused: set.focused()
-    }
-    // The wheel turns the ring only over the ring; anywhere else it is the page's.
-    Item {
-        x: set.middle - set.hero * 1.35
-        y: set.floorY - set.hero * 1.05
-        width: set.hero * 2.85
-        height: set.hero * 1.1
-        HoverHandler { id: ringArea }
     }
 
     ShaderEffect {
@@ -304,13 +310,13 @@ Item {
         unit: set.unit
         width: set.wide ? Math.min(set.wing, Theme.px(300) * set.unit) : set.cornerWidth
         height: implicitHeight
-        x: Theme.stage.left - (1 - set.wingsIn) * Theme.px(40) - set.look * Theme.stage.parallaxFar
+        x: Theme.stage.left - (1 - set.arrives(2)) * Theme.px(48) - set.look * Theme.stage.parallaxFar
         y: set.wide ? Theme.stage.strip + Theme.px(14) * set.unit : set.cornerY + (set.cornerHeight - height) / 2
-        opacity: set.wingsIn
+        opacity: Math.min(1, set.arrives(2))
         effectsAllowed: set.effectsAllowed
         onFocused: set.focused()
     }
-    readonly property real cornerY: floorY + Theme.px(24) * unit
+    readonly property real cornerY: floorY + Theme.px(14) * unit
     readonly property real cornerHeight: sceneHeight - cornerY - Theme.px(8)
 
     // ---- your artists: up at the right
@@ -322,9 +328,9 @@ Item {
         people: set.people
         width: Math.min(set.wing, Theme.px(300) * set.unit)
         height: Math.min((set.floorY - Theme.stage.strip) * 0.66, width / 1.5 + Theme.px(30))
-        x: set.width - Theme.stage.right - width + (1 - set.wingsIn) * Theme.px(40) - set.look * Theme.stage.parallaxFar
+        x: set.width - Theme.stage.right - width + (1 - set.arrives(3)) * Theme.px(48) - set.look * Theme.stage.parallaxFar
         y: Theme.stage.strip + Theme.px(10) * set.unit
-        opacity: set.wingsIn
+        opacity: Math.min(1, set.arrives(3))
         effectsAllowed: set.effectsAllowed
         onOpened: artistId => set.navigate("artist", artistId)
         onMenuRequested: (piece, who, x, y) => set.menuRequested(piece, who, x, y)
@@ -338,15 +344,18 @@ Item {
         visible: set.wide && count > 0
         title: qsTr("Seguir donde quedaste")
         action: qsTr("Reproducir")
-        songs: set.heard
+        songs: set.resting
+        record: true
+        progress: set.halfway && Backend.Player.durationMs > 0 ? Backend.Player.positionMs / Backend.Player.durationMs : -1
+        rest: set.halfway && Backend.Player.durationMs > 0 ? qsTr("Te quedan %1 de %2").arg(set.clock(Backend.Player.durationMs - Backend.Player.positionMs)).arg(set.clock(Backend.Player.durationMs)) : ""
+        come: set.spread(1)
         unit: set.unit
         width: set.cornerWidth
         height: set.cornerHeight
-        x: Theme.stage.left - (1 - set.wingsIn) * Theme.px(40) - set.look * Theme.stage.parallaxNear * 0.5
+        x: Theme.stage.left - set.look * Theme.stage.parallaxNear * 0.5
         y: set.cornerY
-        opacity: set.wingsIn
         effectsAllowed: set.effectsAllowed
-        onChosen: index => Backend.Library.openLink(songs[index].uri)
+        onChosen: index => { if (set.halfway && index === 0) Backend.Player.playPause(); else Backend.Library.openLink(songs[index].uri) }
         onMenuRequested: (piece, song, x, y) => set.menuRequested(piece, song, x, y)
         onFocused: set.focused()
     }
@@ -359,12 +368,12 @@ Item {
         titleOpens: true
         action: qsTr("Saltar a esta canción")
         songs: set.upNext
+        come: set.spread(2)
         unit: set.unit
         width: set.cornerWidth
         height: set.cornerHeight
-        x: set.width - Theme.stage.right - width + (1 - set.wingsIn) * Theme.px(40) - set.look * Theme.stage.parallaxNear * 0.5
+        x: set.width - Theme.stage.right - width - set.look * Theme.stage.parallaxNear * 0.5
         y: set.cornerY
-        opacity: set.wingsIn
         effectsAllowed: set.effectsAllowed
         onChosen: index => Backend.Player.skipToQueue(index)
         onMenuRequested: (piece, song, x, y) => set.menuRequested(piece, song, x, y)
@@ -459,6 +468,8 @@ Item {
         objectName: "stageActions"
         unit: set.unit
         room: titleBox.width
+        effectsAllowed: set.effectsAllowed
+        come: set.spread(1)
         x: set.axis - width / 2
         y: titleBox.y + titleBox.height + Theme.px(24) + Theme.px(16) * set.unit
         visible: set.count > 0

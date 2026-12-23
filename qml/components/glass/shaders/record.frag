@@ -16,6 +16,8 @@ layout(std140, binding = 0) uniform buf {
     float hasArt;     // 0 = a sleeve in the song's two colours
     float dark;
     float lift;       // px off the floor
+    float edge;       // px of its side that is seen (< 0: at the left)
+    float sweep;      // where the light that runs over it is, across (0-1; outside = gone)
     vec2 itemSize;
     vec2 glossAt;     // in the cover, 0..1
     vec4 art;         // x, y, w, h
@@ -60,6 +62,17 @@ void main() {
             col = over(vec4(back * (1.0 - 0.75 * shade) * a, a), col);
         }
     }
+    // The side of the sleeve, when it is turned: two sheets of card and the dark between them.
+    if (edge != 0.0 && cover < 1.0) {
+        float wide = abs(edge), ds = roundBox(p - vec2(edge * 0.5, 0.0), h + vec2(wide * 0.5, 0.0), r);
+        float side = clamp(0.5 - ds, 0.0, 1.0);
+        if (side > 0.0) {
+            float t = clamp((sign(edge) * p.x - h.x) / wide, 0.0, 1.0);
+            vec3 card = sleeve(vec2(edge > 0.0 ? 0.985 : 0.015, p.y / art.w + 0.5)) * 0.55 + 0.10;
+            card *= mix(1.0, 0.34, smoothstep(0.18, 0.5, t) * smoothstep(0.95, 0.6, t)) * (1.0 - 0.6 * shade);
+            col = over(vec4(card * side, side), col);
+        }
+    }
     if (cover > 0.0) {
         vec2 uv = p / art.zw + 0.5;
         vec3 face = sleeve(uv);
@@ -67,6 +80,9 @@ void main() {
         face *= 1.0 - shade * mix(0.72, 0.92, uv.y);
         vec2 g = (uv - glossAt) * vec2(1.0, 0.8);
         face += gloss * 0.20 * exp(-dot(g, g) * 5.0);
+        // Coming to the front it passes under the lamp: a band of light runs over it.
+        float band = uv.x * 0.86 + uv.y * 0.30 - sweep;
+        face += (0.30 * exp(-band * band * 70.0) + 0.16 * exp(-band * band * 9.0)) * smoothstep(-0.30, 0.10, sweep) * smoothstep(1.50, 1.12, sweep);
         // The edge of the card: lit where it looks up, never all round.
         float line = 1.0 - smoothstep(0.4, 1.3, abs(d + 0.8));
         float upper = clamp((-p.y / h.y - 0.55) * 2.2, 0.0, 1.0);
