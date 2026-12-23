@@ -140,7 +140,7 @@ FocusScope {
     // Forced off (Modo rendimiento without «Mantener el visualizador», or nothing playing): a
     // background click changes nothing, so no hidden setting moves behind the user's back.
     readonly property bool vizForcedOff: idle || (Theme.performanceMode && !Settings.performanceKeepVisualizer)
-    // A free click goes to the next scene: Fluido → Cristal → Proyector → Materia → Calma.
+    // A free click goes to the next scene: Fluido → Cristal → Aurora → Materia → Calma.
     function nextScene() {
         if (vizForcedOff)
             return
@@ -333,7 +333,7 @@ FocusScope {
         height: root.height - y
         Accessible.role: Accessible.Pane
         Accessible.name: qsTr("Fondo de Reproduciendo ahora")
-        Accessible.description: root.vizForcedOff ? "" : qsTr("Haz clic en una zona libre para cambiar de escena: Fluido, Cristal, Proyector, Materia o Calma")
+        Accessible.description: root.vizForcedOff ? "" : qsTr("Haz clic en una zona libre para cambiar de escena: Fluido, Cristal, Aurora, Materia o Calma")
         property bool armed: false
         TapHandler {
             acceptedButtons: Qt.LeftButton

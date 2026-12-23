@@ -4,10 +4,10 @@ import Velo.Backend as Backend
 import "../../theme"
 import "../../components/scenes"
 
-// «Proyector»: it lives with the music, comes to rest when it stops, and at rest nothing is drawn.
+// «Aurora»: it lives with the music, comes to rest when it stops, and at rest nothing is drawn.
 TestCase {
     id: tests
-    name: "SceneBeam"
+    name: "SceneAurora"
     width: 640
     height: 400
     visible: true
@@ -26,7 +26,7 @@ TestCase {
 
     Component {
         id: sceneComponent
-        BeamScene {
+        AuroraScene {
             anchors.fill: parent
             live: Theme.v6.live
             art: coverA

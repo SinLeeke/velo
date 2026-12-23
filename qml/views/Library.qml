@@ -41,8 +41,9 @@ Item {
     readonly property bool sidePanelFits: width - queueInset - Theme.stage.left - Theme.resize.minPage
                                           >= Theme.sidePanel.width + 2 * Theme.frame.gutter
     Binding { target: Theme.frame; property: "window"; value: root.width; when: root.visible && root.width > 0 }
-    readonly property bool sidePanelShown: sidePanelWanted && Backend.Player.hasSession && sidePanelFits
-                                           && queueInset === 0 && !nowPlayingVisible
+    // There is a song and room for the panel: it is there, or its button can bring it.
+    readonly property bool sidePanelAble: Backend.Player.hasSession && sidePanelFits && queueInset === 0 && !nowPlayingVisible
+    readonly property bool sidePanelShown: sidePanelWanted && sidePanelAble
     readonly property real sidePanelInset: sidePanelShown ? Theme.sidePanel.width : 0
     // Total width taken at the right: the docked queue or the panel (never both).
     readonly property real rightInset: queueInset + sidePanelInset
@@ -470,7 +471,9 @@ Item {
     // T8: the window's sleep-timer indicator (TitleBar) sits just left of Ajustes; Main tells its
     // width here and the box keeps clear of it as of the buttons.
     property real titleTimerWidth: 0
-    readonly property real stripEnd: width - rightInset - Theme.stage.right - chromeTrailing
+    // With the panel away its button stays in the corner, and the row ends before it.
+    readonly property real stripEnd: width - rightInset - chromeTrailing
+        - (panelButton.visible && !sidePanelShown ? Theme.frame.margin + panelButton.width + Theme.space.md : Theme.stage.right)
     readonly property real titleTrailingReserve: width - stripEnd + Theme.space.md
     readonly property real searchRight: stripEnd
                                         - (titleTimerWidth > 0 ? titleTimerWidth + Theme.space.md : 0)
@@ -490,6 +493,22 @@ Item {
         onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner)
     }
     readonly property alias searchBox: searchBox
+    // Puts the «Reproduciendo» panel away and brings it back, always from the same corner: over the
+    // panel while it is open, at the end of the row when it is not.
+    IconButton {
+        id: panelButton
+        objectName: "sidePanelButton"
+        variant: "glass"
+        size: "md"
+        z: 7
+        visible: root.sidePanelAble
+        property bool veloNoDrag: true
+        text: root.sidePanelShown ? qsTr("Guardar el panel") : qsTr("Abrir el panel Reproduciendo")
+        iconSource: root.sidePanelShown ? Qt.resolvedUrl("../icons/right_panel_close.svg") : Qt.resolvedUrl("../icons/right_panel_open.svg")
+        x: root.width - root.chromeTrailing - Theme.frame.margin - width
+        y: navigation.y + Math.round((navigation.height - height) / 2)
+        onClicked: root.sidePanelWanted = !root.sidePanelWanted
+    }
     Loader {
         id: audioNotice
         objectName: "audioSetupNotice"

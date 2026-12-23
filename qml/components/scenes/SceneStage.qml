@@ -20,7 +20,7 @@ Item {
     property vector4d quietD: Qt.vector4d(0, 0, 0, 0)
 
     readonly property var names: ["fluid", "glass", "beam", "matter"]
-    readonly property var labels: ({ fluid: qsTr("Fluido"), beam: qsTr("Proyector"), glass: qsTr("Cristal"), matter: qsTr("Materia"), calm: qsTr("Calma") })
+    readonly property var labels: ({ fluid: qsTr("Fluido"), beam: qsTr("Aurora"), glass: qsTr("Cristal"), matter: qsTr("Materia"), calm: qsTr("Calma") })
     readonly property string shown: allowed && names.indexOf(wanted) >= 0 ? wanted : ""
     readonly property bool active: shown !== "" || fade.running     // the host's own background can rest
     readonly property bool covering: shown !== "" && !fade.running && front !== null && front.status === Loader.Ready
@@ -48,7 +48,7 @@ Item {
         visible: opacity > 0
         asynchronous: true
         source: name === "fluid" ? Qt.resolvedUrl("FluidScene.qml")
-              : name === "beam" ? Qt.resolvedUrl("BeamScene.qml")
+              : name === "beam" ? Qt.resolvedUrl("AuroraScene.qml")
               : name === "glass" ? Qt.resolvedUrl("GlassScene.qml")
               : name === "matter" ? Qt.resolvedUrl("MatterScene.qml") : ""
         active: name !== ""

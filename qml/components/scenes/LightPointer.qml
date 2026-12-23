@@ -1,7 +1,7 @@
 import QtQuick
 import "../../theme"
 
-// The pointer as something that weighs, for the scenes made of light («Proyector», «Materia»).
+// The pointer as something that weighs, for the scenes made of light («Aurora», «Materia»).
 //  - It only listens: a HoverHandler on the window's own item, so it also hears the pointer over the
 //    lyrics and the controls, and never takes a click, a drag or the wheel from them.
 //  - It steps with the music's clock while there is one and with its own while paused, and stops by
