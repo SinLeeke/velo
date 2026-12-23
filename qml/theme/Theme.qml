@@ -2149,4 +2149,36 @@ QtObject {
         readonly property int haloRoom: 10
         readonly property int reflection: 16
     }
+
+    // bubbles
+    // «Cristal» (scenes/GlassScene, bubbles.js): masses of liquid glass with weight. Units: half the
+    // cover's side and seconds.
+    readonly property QtObject bubbles: QtObject {
+        readonly property real restAfter: 0.5       // s without a reason to move before it thickens ...
+        readonly property real restIn: 1.4          // ... until it stops
+        readonly property real handTau: 0.10        // s: the pointer's lamp turns on and off
+        readonly property var feel: ({
+            drag: 1.45,            // 1/s: how thick what they swim in is
+            home: 0.62,            // the pull back round the cover ...
+            homecoming: 5.5,       // ... which returns this slowly (s) after a hand
+            hold: 17,              // rad/s of the spring between the hand and what it holds
+            fling: 1.15,
+            stir: 5.5,             // how much of its speed the pointer gives to what it crosses ...
+            part: 2.6,             // ... and how much it opens a way
+            fingers: 0.26,         // the pointer's own radius
+            call: 3.4,             // pull of a press on an empty spot
+            cutSpeed: 4.5,         // faster than this it cuts a neck
+            jelly: 12.5,           // rad/s ...
+            ringing: 0.20,         // ... and damping ratio of their shape
+            trail: 0.085,          // s: how long speed makes them
+            bassSwell: 0.13,
+            voiceStretch: 0.55,
+            beat: 0.75,            // push of a beat
+            tension: 20,           // of a neck
+            together: 7,           // s two stay joined before they let go by themselves
+            neck: 0.30,            // how far a neck stretches (plus a share of the smaller mass)
+            recoil: 1.5,           // when it snaps
+            recall: 5              // pull on a droplet towards the nearest mass
+        })
+    }
 }

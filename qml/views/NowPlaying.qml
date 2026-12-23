@@ -340,7 +340,7 @@ FocusScope {
             onPressedChanged: if (pressed) backgroundTap.armed = !root.pressClosesPopup
             onTapped: point => {
                 const p = backgroundTap.mapToItem(root, point.position.x, point.position.y)
-                if (!backgroundTap.armed || !root.freeAt(p.x, p.y))
+                if (!backgroundTap.armed || stage.grabbed || !root.freeAt(p.x, p.y))
                     return
                 root.nextScene()
             }

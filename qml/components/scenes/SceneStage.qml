@@ -25,6 +25,8 @@ Item {
     readonly property bool active: shown !== "" || fade.running     // the host's own background can rest
     readonly property bool covering: shown !== "" && !fade.running && front !== null && front.status === Loader.Ready
     property Loader front: null
+    // The press in course has something of the scene in the hand: it is not a click on the background.
+    readonly property bool grabbed: front !== null && front.item !== null && front.item.grabbed === true
     function next() {
         const all = names.concat("calm")
         return all[(all.indexOf(wanted) + 1) % all.length]
