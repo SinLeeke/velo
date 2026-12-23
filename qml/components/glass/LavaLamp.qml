@@ -8,7 +8,7 @@ import "../../theme/trio.js" as Trio
 // and fall to the ground. While music plays they breathe with it: the visualizer's bass
 // (Theme.v6.bass, already smoothed: quick rise, slow fall) swells and brightens them.
 //  - Cost: drawn at 1/Theme.g5.lavaScale of its size (the low resolution is the blur) and scaled
-//    up with a dither (shaders/lavafinish.frag); its time is a UniformAnimator (render thread);
+//    up with a dither (shaders/lavafinish.frag); its time is a FrameAnimation;
 //    the pulse is one uniform. No Timer, no JS of its own per frame.
 //  - Still (paused where it was) without music, without motion, off screen or in the background.
 //  - The luminance bends towards a bound (`lum`: a ceiling in dark mode, a floor in light), so the
@@ -55,28 +55,11 @@ ShaderEffect {
     fragmentShader: Qt.resolvedUrl("shaders/lava.frag.qsb")
 
     // Every motion in the shader is a whole number of turns of `phase`: the loop is seamless.
-    // Stopped (no animation at rest) when it should be still; the phase it reached is kept from
-    // the clock at start and stop (two events, nothing per frame), so it resumes where it was.
-    property double _since: 0
-    property real _from: 0
-    onMovingChanged: {
-        if (moving) {
-            _from = phase
-            _since = Date.now()
-        } else if (_since > 0) {
-            phase = (_from + 2 * Math.PI * (Date.now() - _since) / Theme.g5.lavaPeriod) % (2 * Math.PI)
-            _since = 0
-        }
-    }
-    UniformAnimator {
-        id: drift
+    // Stopped (no animation at rest) when it should be still; it goes on from where it was.
+    // Not a UniformAnimator: Qt 6.10 crashed once in one whose shader went away while it ran.
+    FrameAnimation {
         objectName: "glassLavaDrift"
-        target: lava
-        uniform: "phase"
-        from: lava.phase
-        to: lava.phase + 2 * Math.PI
-        duration: Theme.g5.lavaPeriod
-        loops: Animation.Infinite
         running: lava.moving
+        onTriggered: lava.phase = (lava.phase + 2 * Math.PI * frameTime * 1000 / Theme.g5.lavaPeriod) % (2 * Math.PI)
     }
 }

@@ -59,12 +59,7 @@ Item {
                 Ease on voice {}
                 Ease on hot {}
                 readonly property bool stirs: dj.visible && dj.effectsAllowed && Theme.v6.live && (Backend.Player.isPlaying || sphere.hovered || Backend.Player.djSpeaking)
-                property double since: 0
-                onStirsChanged: {
-                    if (stirs) { since = Date.now(); return }
-                    phase = (phase + 2 * Math.PI * (Date.now() - since) / Theme.stage.orbTurn) % (2 * Math.PI)
-                }
-                UniformAnimator { target: light; uniform: "phase"; from: light.phase; to: light.phase + 2 * Math.PI; duration: Theme.stage.orbTurn; loops: Animation.Infinite; running: light.stirs }
+                FrameAnimation { running: light.stirs; onTriggered: light.phase = (light.phase + 2 * Math.PI * frameTime * 1000 / Theme.stage.orbTurn) % (2 * Math.PI) }
             }
             Rectangle {
                 anchors.fill: parent

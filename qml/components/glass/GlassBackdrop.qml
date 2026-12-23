@@ -8,8 +8,8 @@ import "../../theme"
 //    blobs in up to four tones of the playing cover (the accent without music), drifting and
 //    melting slowly, the colours crossfading on a song change. One continuous picture, nothing
 //    tied to the chrome's footprints, so a resize can never leave a stale patch. Rendered at 1/8
-//    of the window and scaled up (the low resolution is the blur); its time runs on the render
-//    thread (UniformAnimator); still while paused, without motion, or in the background.
+//    of the window and scaled up (the low resolution is the blur); its time is a
+//    FrameAnimation; still while paused, without motion, or in the background.
 //  - Exposes ONE low-resolution `sharedSource` texture for the clear lenses (live while the lava
 //    moves). GlassSurfaces over it skip their own blur: the lava is already as soft as a blur.
 Item {

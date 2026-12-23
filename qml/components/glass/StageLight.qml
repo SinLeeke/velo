@@ -6,7 +6,7 @@ import "../../theme/trio.js" as Trio
 // The lamp of the library's room (shaders/stage.frag): it stands behind what the page puts on stage
 // (`focusRect`) and glides there when the page changes; `level` is its dimmer; `horizon` draws the
 // polished floor. Costs and rules are LavaLamp's: 1/8 of the window scaled up with a dither, time on
-// the render thread (UniformAnimator), still without music, without motion or in the background.
+// a FrameAnimation, still without music, without motion or in the background.
 ShaderEffect {
     id: lamp
     objectName: "glassLava"
@@ -67,25 +67,11 @@ ShaderEffect {
     }
     fragmentShader: Qt.resolvedUrl("shaders/stage.frag.qsb")
 
-    property double _since: 0
-    property real _from: 0
-    onMovingChanged: {
-        if (moving) {
-            _from = phase
-            _since = Date.now()
-        } else if (_since > 0) {
-            phase = (_from + 2 * Math.PI * (Date.now() - _since) / Theme.g5.lavaPeriod) % (2 * Math.PI)
-            _since = 0
-        }
-    }
-    UniformAnimator {
+    // Stopped (no animation at rest) when it should be still; it goes on from where it was.
+    // Not a UniformAnimator: Qt 6.10 crashed once in one whose shader went away while it ran.
+    FrameAnimation {
         objectName: "glassLavaDrift"
-        target: lamp
-        uniform: "phase"
-        from: lamp.phase
-        to: lamp.phase + 2 * Math.PI
-        duration: Theme.g5.lavaPeriod
-        loops: Animation.Infinite
         running: lamp.moving
+        onTriggered: lamp.phase = (lamp.phase + 2 * Math.PI * frameTime * 1000 / Theme.g5.lavaPeriod) % (2 * Math.PI)
     }
 }

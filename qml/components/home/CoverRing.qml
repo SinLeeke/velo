@@ -141,12 +141,7 @@ Item {
             fragmentShader: Qt.resolvedUrl("../glass/shaders/disc.frag.qsb")
             readonly property bool turns: record.visible && ring.effectsAllowed && Theme.v6.live && Backend.Player.isPlaying
             // It stops where it is and goes on from there.
-            property double since: 0
-            onTurnsChanged: {
-                if (turns) { since = Date.now(); return }
-                spin = (spin + 2 * Math.PI * (Date.now() - since) / Theme.stage.recordTurn) % (2 * Math.PI)
-            }
-            UniformAnimator { target: disc; uniform: "spin"; from: disc.spin; to: disc.spin + 2 * Math.PI; duration: Theme.stage.recordTurn; loops: Animation.Infinite; running: disc.turns }
+            FrameAnimation { running: disc.turns; onTriggered: disc.spin = (disc.spin + 2 * Math.PI * frameTime * 1000 / Theme.stage.recordTurn) % (2 * Math.PI) }
         }
     }
 

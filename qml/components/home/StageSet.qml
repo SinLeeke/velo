@@ -196,12 +196,7 @@ Item {
         property color light: Theme.light.a
         fragmentShader: Qt.resolvedUrl("../glass/shaders/dust.frag.qsb")
         readonly property bool drifts: visible && Theme.v6.live && Backend.Player.isPlaying
-        property double since: 0
-        onDriftsChanged: {
-            if (drifts) { since = Date.now(); return }
-            phase = (phase + 2 * Math.PI * (Date.now() - since) / Theme.stage.dustTurn) % (2 * Math.PI)
-        }
-        UniformAnimator { target: dust; uniform: "phase"; from: dust.phase; to: dust.phase + 2 * Math.PI; duration: Theme.stage.dustTurn; loops: Animation.Infinite; running: dust.drifts }
+        FrameAnimation { running: dust.drifts; onTriggered: dust.phase = (dust.phase + 2 * Math.PI * frameTime * 1000 / Theme.stage.dustTurn) % (2 * Math.PI) }
     }
 
     // ---- who is on: one line of text, in the strip when there is room beside the search
