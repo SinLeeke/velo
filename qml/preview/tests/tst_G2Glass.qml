@@ -276,7 +276,6 @@ TestCase {
         compare(host.djPanel.background.blurLoader.active, false)
         compare(findChild(host.toast, "toastGlassSurface").blurLoader.active, false)
         compare(scrollHeader.visible, false)
-        compare(findChild(scrollHeader, "pageScrollHeaderGlass").blurLoader.active, false)
 
         // Opening Toast, LibraryMenu, LibraryDialog and DjPanel shows their Glass (G5a-4: a tint
         // over the live lava, which is their whole backdrop).
@@ -298,35 +297,24 @@ TestCase {
         host.toast.dismiss()
     }
 
-    function test_scroll_header_pins_on_scroll() {
+    function test_title_joins_the_strip_on_scroll() {
         Backend.Settings.glassEnabled = true
         const host = createTemporaryObject(libraryHostComponent, test)
         verify(host)
-        host.library.navigate("albums", "", "")
-        tryCompare(host.library, "pageKind", "albums")
-        tryCompare(Backend.Library, "loading", false, 2000)
-        wait(80)
-        host.library.syncActiveScroller()
-        const scroller = host.library.activeScroller
-        verify(scroller)
-
-        const scrollHeader = findChild(host.library, "pageScrollHeader")
-        const headerGlass = findChild(scrollHeader, "pageScrollHeaderGlass")
-        compare(scrollHeader.visible, false)
-        compare(headerGlass.blurActive, false)
-
-        const oldContentHeight = scroller.contentHeight
-        if (scroller.contentHeight < scroller.height + Theme.glass.scrollHeaderThreshold + 120)
-            scroller.contentHeight = scroller.height + Theme.glass.scrollHeaderThreshold + 240
-        scroller.contentY = scroller.originY + Theme.glass.scrollHeaderThreshold + 40
-        tryVerify(() => scrollHeader.visible && scrollHeader.opacity > 0.99, 1500)
-        verify(headerGlass.blurActive)
-        compare(findChild(scrollHeader, "pageScrollHeaderTitle").text, Backend.Library.currentTitle)
-
+        const lib = host.library
+        lib.openSettings("appearance")
+        tryCompare(lib, "pageKind", "settings")
+        tryVerify(() => { lib.syncActiveScroller(); return lib.activeScroller !== null && lib.activeScroller.contentHeight > lib.activeScroller.height }, 6000)
+        const title = findChild(lib, "pageScrollHeader"), scroller = lib.activeScroller
         scroller.contentY = scroller.originY
-        scroller.contentHeight = oldContentHeight
-        tryCompare(scrollHeader, "visible", false, 1500)
-        compare(headerGlass.blurActive, false)
+        tryCompare(title, "visible", false)
+        scroller.contentY = scroller.originY + Theme.glass.scrollHeaderThreshold + 40
+        tryVerify(() => title.visible && title.opacity > 0.99, 1500)
+        compare(title.text, qsTr("Ajustes"))
+        verify(title.y + title.height <= Theme.stage.strip)
+        verify(title.x + title.width <= lib.searchBox.x)
+        scroller.contentY = scroller.originY
+        tryCompare(title, "visible", false, 1500)
     }
 
     function test_performance_mode_reduced_motion_high_contrast_and_idle_zero_animations() {

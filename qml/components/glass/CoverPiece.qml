@@ -20,16 +20,10 @@ Item {
     property real lift: 0
     property real decode: Theme.px(300)
     readonly property int status: picture.status
-    readonly property bool ready: drawn || picture.status === Image.Error || heart || source.toString() === ""
+    readonly property bool ready: picture.status === Image.Ready || picture.status === Image.Error || heart || source.toString() === ""
 
-    // A picture asked for again at another size stays on show until the new one is here.
-    property bool held: false
-    readonly property bool drawn: picture.status === Image.Ready || (held && picture.status === Image.Loading)
-    onSourceChanged: held = false
     Image {
         id: picture
-        retainWhileLoading: true
-        onStatusChanged: if (status === Image.Ready) piece.held = true; else if (status !== Image.Loading) piece.held = false
         visible: false
         source: piece.heart ? "" : piece.source
         sourceSize: Qt.size(piece.decode * Screen.devicePixelRatio, piece.decode * Screen.devicePixelRatio)
@@ -54,7 +48,7 @@ Item {
         property real glow: piece.glow
         property real gloss: piece.gloss
         property point glossAt: piece.glossAt
-        property real hasArt: piece.drawn && !piece.heart ? 1 : 0
+        property real hasArt: picture.status === Image.Ready && !piece.heart ? 1 : 0
         property real dark: Theme.dark ? 1 : 0
         property real lift: piece.lift
         property color colorA: piece.heart ? Theme.blendA : Theme.surface3
@@ -64,7 +58,7 @@ Item {
     }
     IconImage {
         anchors.centerIn: parent
-        visible: piece.heart || !piece.drawn
+        visible: piece.heart || picture.status !== Image.Ready
         source: piece.heart ? Qt.resolvedUrl("../../icons/favorite_fill.svg") : piece.fallback
         sourceSize: Qt.size(Math.round(piece.width * 0.36), Math.round(piece.width * 0.36))
         color: piece.heart ? Theme.blendInk : Theme.textSecondary

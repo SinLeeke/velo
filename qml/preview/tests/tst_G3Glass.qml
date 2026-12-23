@@ -162,27 +162,6 @@ TestCase {
     }
 
     // B: the pinned header is flush with the scroller's clip and its title with the page's edge.
-    function test_pinned_header_flush() {
-        setGlass(true)
-        const lib = makeLibrary()
-        wait(600)
-        lib.navigate("albums", "", "")        // the pages on stage carry their own title
-        tryCompare(lib, "pageKind", "albums")
-        wait(600)
-        lib.syncActiveScroller()
-        const scroller = lib.activeScroller
-        scroller.contentHeight = Math.max(scroller.contentHeight, scroller.height * 4)
-        scroller.contentY = scroller.originY + Theme.glass.scrollHeaderThreshold + 120
-        tryCompare(lib, "scrollHeaderPinned", true)
-        const header = findChild(lib, "pageScrollHeader")
-        const p = scroller.mapToItem(lib, 0, 0)
-        compare(header.x, p.x)
-        compare(header.y, p.y)
-        compare(header.width, scroller.width)
-        const title = findChild(header, "pageScrollHeaderTitle")
-        const page = lib.currentPageItem.mapToItem(lib, 0, 0)
-        verify(Math.abs(title.mapToItem(lib, 0, 0).x - (page.x > p.x ? page.x : p.x + Theme.space.lg)) <= 1)
-    }
 
     // C: hovering a sidebar row shows its play disc; it plays the row's context, or pauses it.
     function test_sidebar_hover_play() {
@@ -219,6 +198,8 @@ TestCase {
         Backend.Player.contextUri = ""
         tryVerify(() => findChild(tile, "homeQuickPlay") !== null)
         const disc = findChild(tile, "homeQuickPlay")
+        tryCompare(lib.currentPageItem.arc, "moving", false)
+        wait(300)            // the disc comes in with a spring
         mouseMove(tile, tile.width / 4, tile.height / 2)
         tryCompare(disc, "opacity", 1)
         mouseClick(disc)

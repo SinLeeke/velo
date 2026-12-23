@@ -79,6 +79,7 @@ TestCase {
         compare(ring.entrance, 1)
         compare(ring.position, ring.front)
 
+        wait(50)             // the column is laid out
         const card = findChild(home, "homeFirstPlaylistCard")
         verify(card !== null)
         card.forceActiveFocus(Qt.TabFocusReason)

@@ -19,6 +19,8 @@ Instantiator {
     }
     function touch() { Qt.callLater(reader.changed) }
     onCountChanged: touch()
+    // The first rows are told at once: the page is laid out with its stage from the start.
+    Component.onCompleted: if (count > 0) changed()
     delegate: QtObject {
         required property int index
         required property var model

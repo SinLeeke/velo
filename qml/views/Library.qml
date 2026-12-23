@@ -559,7 +559,7 @@ Item {
         height: Theme.stage.veil
         z: 5
         visible: opacity > 0
-        opacity: root.scene ? Math.min(1, root.pageScrollY / Theme.stage.strip) * (root.scene.veiled === false ? 0 : 1) : 0
+        opacity: root.scene && root.scene.veiled === false ? 0 : Math.min(1, root.pageScrollY / Theme.stage.strip)
         gradient: Gradient {
             GradientStop { position: 0; color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.94) }
             GradientStop { position: 0.55; color: Qt.rgba(Theme.bg.r, Theme.bg.g, Theme.bg.b, 0.72) }
@@ -575,8 +575,7 @@ Item {
         else travel.origin = null
         navigate(kind, id, owner)
     }
-    // G2: floating Glass header over scrolled pages (only when Glass is active and the page's
-    // main scroller has scrolled past its hero/title). Frozen static when scrolling stops.
+    // The page's main scroller: the ceiling's shade, the title in the strip and the glass follow it.
     property Flickable activeScroller: null
     function syncActiveScroller() {
         activeScroller = pageLoader.item ? mainFlickable(pageLoader.item) : null
@@ -602,6 +601,10 @@ Item {
         case "album":
         case "show":
             return Backend.Library.currentTitle
+        case "settings":
+            return qsTr("Ajustes")
+        case "search":
+            return ""                       // the box beside it says it
         case "profile":
             return Backend.Library.profileDisplayName || Backend.Account.displayName || qsTr("Perfil")
         default:
@@ -609,66 +612,36 @@ Item {
         }
     }
     // G5a-4: Inicio pins nothing (its stage scrolls away with the page).
-    readonly property bool scrollHeaderPinned: Theme.glass.enabled
-        && pageScrollerAtTop
+    readonly property bool scrollHeaderPinned: pageScrollerAtTop
         && root.scene === null && pageKind !== "artist"
         && !(pageLoader.item && pageLoader.item.transitionsEditable)
         && scrollHeaderTitle !== ""
         && pageScrollY > Theme.glass.scrollHeaderThreshold
     onPageScrollYChanged: {
         stirGlass(160)
-        if (pageScrollHeader.visible) Qt.callLater(scrollHeaderGlass.scheduleRefresh)
     }
     // G3: the pinned header is a band flush with the scroller's clip (top and sides); its title
     // sits on the page's own left edge (the scroller may bleed wider than the page).
     // G5a-4: a plain band, not a card: square, no rim, no shadow, merged with the bar above.
-    readonly property rect scrollerRect: {
-        void(pageArea.x + pageArea.y + pageArea.width + (scrollHeaderPinned ? 1 : 0))
-        if (!activeScroller)
-            return Qt.rect(pageArea.x, pageArea.y, pageArea.width, 0)
-        const p = activeScroller.mapToItem(root, 0, 0)
-        return Qt.rect(p.x, p.y, activeScroller.width, activeScroller.height)
-    }
-    Item {
+    // Past its own title, a page's name stands in the strip, beside Atrás | Adelante, over the ceiling's
+    // shade: no bar of its own. (Lists, artists and podcasts bring theirs.)
+    LibraryLabel {
         id: pageScrollHeader
         objectName: "pageScrollHeader"
-        x: root.scrollerRect.x
-        y: root.scrollerRect.y
-        width: root.scrollerRect.width
-        height: Theme.p5b.pinnedHeight
-        z: 2
-        enabled: false
+        x: navigation.x + navigation.width + Theme.space.md
+        y: Theme.stage.stripY
+        height: navigation.height
+        width: Math.max(0, searchBox.x - x - Theme.space.md)
+        z: 7
+        verticalAlignment: Text.AlignVCenter
+        text: root.scrollHeaderTitle
+        font.pixelSize: Theme.stage.foldedTitle
+        font.weight: Font.ExtraBold
+        font.letterSpacing: Theme.stage.foldedTitle * Theme.stage.tight
         opacity: root.scrollHeaderPinned ? 1 : 0
         visible: opacity > 0
-        Behavior on opacity {
-            OpacityAnimator {
-                duration: Math.max(1, Theme.p5b.fade)
-                easing.type: Easing.Bezier
-                easing.bezierCurve: Theme.motion.easeOut
-            }
-        }
         Accessible.ignored: true
-        GlassSurface {
-            id: scrollHeaderGlass
-            objectName: "pageScrollHeaderGlass"
-            anchors.fill: parent
-            material: "thin"
-            radius: 0
-            bordered: false
-            shadowEnabled: false
-            backdrop: pageArea
-            liveCapture: root.activeScroller !== null && root.activeScroller.moving
-        }
-        LibraryLabel {
-            objectName: "pageScrollHeaderTitle"
-            anchors.verticalCenter: parent.verticalCenter
-            x: pageArea.x > pageScrollHeader.x ? pageArea.x - pageScrollHeader.x : Theme.space.lg
-            width: Math.max(0, parent.width - 2 * x)
-            text: root.scrollHeaderTitle
-            font.pixelSize: Theme.type.title
-            font.weight: Theme.type.bold
-            elide: Text.ElideRight
-        }
+        Behavior on opacity { NumberAnimation { duration: Math.max(1, Theme.p5b.fade) } }
     }
     // Contrato para el trabajador del perfil: ruta profile/me, sin abrir tracks anteriores.
     Component { id: homePage; HomePage { onViewRequested: view => player.toggleView(view); onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner); onQueueRequested: player.toggleView("queue"); rightInset: root.rightInset; stripFrom: navigation.x + navigation.width; stripTo: root.searchRight - Theme.stage.searchRest; stripNow: searchBox.x; onCoverOpened: (piece, kind, itemId, owner) => root.openFromCover(piece, kind, itemId, owner) } }
