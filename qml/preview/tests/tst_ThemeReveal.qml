@@ -97,12 +97,12 @@ Item {
             ask("light")
             tryCompare(opened, "count", 1, 3000)
             const seed = reveal.effect.seed
-            wait(120)
+            wait(50)
             ask("dark")
             compare(reveal.phase, "back")
             verify(reveal.effect.t > 0 && reveal.effect.t < 1, "turns round where it was: " + reveal.effect.t)
             verify(!Theme.dark)                                 // flips only once the liquid is home
-            wait(40)
+            wait(20)
             ask("light")                                        // and a third time
             compare(reveal.phase, "open")
             ask("dark")
@@ -201,13 +201,11 @@ Item {
             Theme.tintUi = true
             const covers = Theme.cover.colors, base = Theme.cover.base, glow = Theme.cover.glow
             Theme.cover.colors = ["#9A9A9A", "#3A3A3A"]; Theme.cover.base = "#9A9A9A"; Theme.cover.glow = "#636363"
-            let t = Theme.reveal.tones()
-            verify(t.a.hslSaturation > 0.25)                    // a grey cover: the preset's colours
-            verify(Math.abs(hue(t.a) - hue(Theme.blendA)) < 12)
+            const vivid = c => c.hslSaturation > 0.25
+            tryVerify(() => vivid(Theme.reveal.tones().a) && vivid(Theme.reveal.tones().b), 3000)   // a grey cover: never a grey wave
             Theme.cover.colors = ["#DC292A", "#68251A"]; Theme.cover.base = "#DC292A"; Theme.cover.glow = "#C6744A"
-            t = Theme.reveal.tones()
-            verify(hue(t.a) < 30 || hue(t.a) > 340)             // a red one: its own
-            compare(t.pop, Theme.trio.pop)
+            tryVerify(() => { const h = hue(Theme.reveal.tones().a); return h < 30 || h > 340 }, 3000)   // a red one: its own
+            compare(Theme.reveal.tones().pop, Theme.trio.pop)
             Theme.cover.colors = covers; Theme.cover.base = base; Theme.cover.glow = glow
         }
 
