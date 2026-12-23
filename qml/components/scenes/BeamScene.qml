@@ -58,9 +58,10 @@ Scene {
     // ---- one cover to the next: two photographs of the art, crossed in the slide
     property real turn: 0
     property bool second: false
-    Behavior on turn { NumberAnimation { duration: Theme.motion.coverFade; easing.type: Easing.InOutQuad } }
+    property bool lit: false                       // the first cover is there from the start, not out of black
+    Behavior on turn { enabled: scene.lit; NumberAnimation { duration: Theme.motion.coverFade; easing.type: Easing.InOutQuad } }
     onArtChanged: load()
-    Component.onCompleted: load()
+    Component.onCompleted: if (!lit) load()        // the binding may have loaded it already
     function load() {
         if (!art)
             return
@@ -69,6 +70,7 @@ Scene {
         back.scheduleUpdate()
         second = !second
         turn = second ? 1 : 0
+        lit = true
     }
     onLiveChanged: {                               // the window may have dropped it while hidden
         const photo = second ? photoB : photoA

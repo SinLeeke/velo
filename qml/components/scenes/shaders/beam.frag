@@ -136,10 +136,12 @@ void main() {
         vec3 tint = mix(light / top, vec3(1.0), 0.16 + 0.62 * smoothstep(0.8, 5.0, top));
         lin = mix(min(paper, 1.0), tint, (1.0 - exp(-1.5 * top)) * mix(0.95, 0.7, q));
     }
-    lin = settle(lin, q, quietLum, dark);
+    // The dim ink lets some of the background through, and a pure colour costs it more than a grey.
+    float purest = max(lin.r, max(lin.g, lin.b)), least = min(lin.r, min(lin.g, lin.b));
+    lin = settle(lin, q, quietLum * (dark > 0.5 ? mix(0.92, 0.74, (purest - least) / max(purest, 1e-4)) : 1.0), dark);
 
     vec3 srgb = toSrgb(lin);
     float grain = hash(floor(px * pulse.w) + floor(flow * 240.0) * 7.0) - 0.5;
-    srgb += grain * 0.022;
+    srgb += grain * mix(0.022, 0.012, q);
     fragColor = vec4(srgb, 1.0) * qt_Opacity;
 }

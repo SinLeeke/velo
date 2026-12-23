@@ -42,12 +42,21 @@ vec3 finish(vec2 p, vec3 col, vec3 shine, float solid, float q)
             col *= (knee + (L - knee) / (1.0 + (L - knee) / knee)) / L;
         L = max(lumOf(col), 1e-5);
         col = vivid(col, 1.0 + 0.4 * q);           // less light there, so a little more colour
-        col *= mix(1.0, quietLum * (1.0 - exp(-mix(0.22, 0.62, solid) * L / quietLum)) / L, q);
+        col *= mix(1.0, inkLum(col, quietLum, dark) * (1.0 - exp(-mix(0.22, 0.62, solid) * L / quietLum)) / L, q);
     }
-    col = settle(col + shine, q, quietLum, dark);
+    col += shine;
+    // Nothing clips harshly: the brightest light rolls off to white (before the text's
+    // limit, which is the last word).
+    col = min(col / (1.0 + max(col - 0.8, 0.0)), 1.0);
+    float limit = inkLum(col, quietLum, dark);
+    if (dark < 0.5) {
+        // By day shadows under the text are lifted, not cut: their drawing stays.
+        float L = lumOf(col), x = L / limit;
+        if (x < 1.3333)
+            col += q * (limit * (1.0 + 0.1055 * x * x * x * x) - L) / max(1.0 - L, 1e-3) * (vec3(1.0) - col);
+    }
+    col = settle(col, q, limit, dark);
     col = settle(col, quiet(p, quietD, 24.0), mix(0.34, 0.20, dark), dark);   // the icon there needs 3:1
-    // Nothing clips harshly: the brightest light rolls off to white.
-    col = col / (1.0 + max(col - 0.8, 0.0));
     float grain = fract(52.9829189 * fract(dot(p * unit, vec2(0.06711056, 0.00583715)))) - 0.5;
     return toSrgb(clamp(col, 0.0, 1.0)) + grain / 255.0;
 }
