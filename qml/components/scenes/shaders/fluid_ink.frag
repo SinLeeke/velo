@@ -89,7 +89,7 @@ void main() {
         ink = mix(ink, stain(c, n, 0.75 * pulse.y + 0.12 * pulse.z + 0.35 * drag.w, spin), 1.0 - exp(-dt * (16.0 + 40.0 * drag.w) * under));
         vec3 fresh = step(waves.xyz, vec3(SPARK));
         float strike = max(step(0.975, drag.w) * smoothstep(0.05, 0.30, boil(c * 5.0 + 2.0, spin)), max(fresh.x * arc(c, hitA), max(fresh.y * arc(c, hitB), fresh.z * arc(c, hitC))));
-        ink.z = max(ink.z, 1.3 * strike * exp(-pow((edge - 0.006) / 0.0045, 2.0)));
+        ink.z = max(ink.z, 1.5 * strike * exp(-pow((edge - 0.006) / 0.0050, 2.0)));
     }
     fragColor = clamp(ink, 0.0, 2.0);
 }

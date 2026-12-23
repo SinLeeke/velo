@@ -59,7 +59,7 @@ void main() {
     float edge = rim(p, cover, corner), away = max(edge, 0.0);
     vec2 n = rimNormal(p, cover, corner);
 
-    vec2 lean = 9.0 * skin.xy * (1.0 - 0.5 * q);
+    vec2 lean = 9.0 * skin.xy * (1.0 - 0.65 * q);
     vec2 slope = lean / (1.0 + 0.5 * length(lean)) - 1.2 * n * exp(-away / 0.006);
     vec3 N = normalize(vec3(-slope, 1.0));
 
@@ -119,12 +119,14 @@ void main() {
     }
 
     // A hit: a hot thread of light, white-hot in the middle, and the glow it throws on the liquid.
-    float hot = ink.z, halo = 1.0 - exp(-2.6 * skin.z);
+    // Behind the text it is only a hint: the letters rest on even water.
+    float hot = ink.z, halo = (1.0 - exp(-2.6 * skin.z)) * (1.0 - 0.6 * q);
     if (halo + hot > 0.01) {
-        float core = smoothstep(0.10, 0.34, hot), white = smoothstep(0.62, 1.25, hot);
-        vec3 glow = tone(labPop, mix(0.60, 0.74, dark));
-        vec3 lit = tone(labPop, mix(mix(0.60, 0.74, dark), mix(0.76, 0.87, dark), white));
-        col = mix(col, glow * (0.35 + 0.65 * light), 0.62 * halo * (0.35 + 0.65 * load)) + 0.10 * dark * halo * halo * glow;
+        float core = smoothstep(0.08, 0.28, hot) * (1.0 - 0.6 * q), white = smoothstep(0.70, 1.35, hot);
+        vec3 ember = vec3(0.0, 1.35 * labPop.yz);
+        vec3 glow = tone(ember, mix(0.62, 0.76, dark));
+        vec3 lit = tone(ember, mix(mix(0.60, 0.79, dark), mix(0.74, 0.90, dark), white));
+        col = mix(col, glow * (0.45 + 0.55 * light), 0.70 * halo * (0.40 + 0.60 * load)) + 0.24 * dark * halo * halo * glow;
         col = mix(col, lit, core);
     }
 
