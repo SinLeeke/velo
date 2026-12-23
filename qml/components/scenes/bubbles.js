@@ -299,7 +299,9 @@ function wall(b, deep, nx, ny) {
     const into = -(b.vx * nx + b.vy * ny)
     b.ax += nx * (60 * deep + (into > 0 ? 5 * into : 0))
     b.ay += ny * (60 * deep + (into > 0 ? 5 * into : 0))
-    b.tx *= nx ? 0.4 : 1.3; b.ty *= ny ? 0.4 : 1.3
+    // Flattened by degrees: a jump here would make it tremble at the edge.
+    const t = Math.min(1, deep / 0.25), thinner = 1 - 0.6 * t, wider = 1 + 0.3 * t
+    b.tx *= nx ? thinner : wider; b.ty *= ny ? thinner : wider
 }
 function jelly(b, dt, w, z) {
     b.ux += (w * w * (b.tx - b.sx) - 2 * z * w * b.ux) * dt

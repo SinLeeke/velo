@@ -106,10 +106,11 @@ void main()
             // The hand's lamp: a glint that slides under it, and the light it leaves inside.
             vec3 toH = vec3(hand.xy - p, 0.55 * h);
             float hd = dot(toH.xy, toH.xy) / (h * h);
-            float gl = pow(max(dot(n, normalize(normalize(toH) + vec3(0.0, 0.0, 1.0))), 0.0), 420.0);
+            float nh = max(dot(n, normalize(normalize(toH) + vec3(0.0, 0.0, 1.0))), 0.0);
+            float gl = exp(-hd / 0.0016) * 0.55 + 0.12 * pow(nh, 160.0);      // a spark, and its bloom
             float at0 = hand.z * exp(-hd / 0.45);
             col += dye * at0 * (0.14 + 0.14 * hand.w) * (0.30 + 0.70 * rest) * level;
-            shine += at0 * (white * gl * 0.75 + (tone * 0.6 + popL * 0.6) * line * 1.2) * mix(1.0, 0.55, q);
+            shine += at0 * (mix(white, tone, 0.35) * gl + (tone * 0.6 + popL * 0.6) * line * 1.2) * mix(1.0, 0.55, q);
 
             // The treble: two lamps in the colour that stands out, seen only as glints on the edge.
             vec3 toA = vec3(sparks.xy - p, 0.45 * h), toB = vec3(sparks.zw - p, 0.45 * h);
