@@ -569,41 +569,28 @@ Item {
                 visible: artistList.count > 0
                 transform: Translate { id: artistShift }
                 ShelfEntrance { id: artistEntrance; item: artistSection; shift: artistShift }
-                HoverHandler { id: artistHover }
-                SectionHeading { text: qsTr("Tus artistas más escuchados") }
-                ListView {
+                SectionHeading { z: 1; text: qsTr("Tus artistas más escuchados") }
+                BillArtists {
                     id: artistList
                     objectName: "home_artistList"
                     x: -content.x
                     width: page.width
-                    height: Theme.stage.card + Theme.size.trackRow + Theme.space.md
-                    leftMargin: content.x - Theme.space.sm
-                    rightMargin: Theme.stage.right
-                    orientation: ListView.Horizontal
-                    spacing: Theme.space.md
-                    reuseItems: true
-                    clip: true
-                    boundsBehavior: Flickable.StopAtBounds
-                    model: Backend.Library.topArtists
-                    delegate: HomeShelfCard {
-                        id: artistCard
-                        required property int index
-                        required property string artistId
-                        required property string name
-                        required property string imageUrl
-                        y: Theme.space.xs
-                        width: Theme.stage.card
-                        artSource: imageUrl
-                        title: name
-                        subtitle: qsTr("Artista")
-                        portrait: true
-                        uri: "spotify:artist:" + artistId
-                        onActiveFocusChanged: { if (activeFocus) { artistList.currentIndex = index; viewport.revealCard(artistList, index) } }
-                        Keys.onPressed: event => viewport.tabCard(artistList, event, index)
-                        onClicked: page.navigate("artist", artistId, "")
+                    height: implicitHeight
+                    inset: content.x
+                    place: content.y + artistSection.y + y - page.scrolled
+                    tall: page.height
+                    effectsAllowed: page.effectsAllowed
+                    people: artistRows.found
+                    onOpened: artistId => page.navigate("artist", artistId, "")
+                    onFocused: piece => viewport.revealItem(piece)
+                    Rows {
+                        id: artistRows
+                        property var found: []
+                        model: Backend.Library.topArtists
+                        limit: Theme.bill.people
+                        onChanged: found = map(row => ({ objectId: row.artistId, name: row.name, imageUrl: row.imageUrl, uri: "spotify:artist:" + row.artistId }))
                     }
                 }
-                ShelfArrows { pageViewport: viewport; list: artistList; hovered: artistHover.hovered }
             }
 
             Column {
@@ -611,37 +598,20 @@ Item {
                 width: parent.width
                 spacing: Theme.space.md
                 visible: topList.count > 0
-                property bool expanded: false
-                readonly property int shown: expanded ? topList.count : Math.min(topList.count, Theme.home.topTracksShown)
                 transform: Translate { id: topShift }
                 ShelfEntrance { id: topEntrance; item: topSection; shift: topShift }
-                SectionHeading { text: qsTr("Tus canciones más escuchadas") }
-                TextMetrics { id: topNumber; text: "00"; font.family: Theme.family; font.pixelSize: Theme.type.body; font.features: Theme.tabularFeatures }
-                ListView {
+                SectionHeading { z: 1; text: qsTr("Tus canciones más escuchadas") }
+                BillSongs {
                     id: topList
+                    objectName: "home_topList"
                     width: parent.width
-                    height: parent.shown * Theme.size.trackRow
-                    interactive: false
-                    clip: true
-                    reuseItems: true
+                    height: implicitHeight
+                    place: content.y + topSection.y + y - page.scrolled
+                    tall: page.height
+                    effectsAllowed: page.effectsAllowed
                     model: Backend.Library.topTracks
-                    delegate: TrackRow {
-                        id: topRow
-                        width: topList.width - Theme.space.sm
-                        visible: index < topList.parent.shown
-                        numberWidth: Math.ceil(topNumber.advanceWidth)
-                        titleWidth: Math.max(0, width - 2 * Theme.trackList.rowInset - numberWidth - Theme.trackList.rowArt
-                                    - Theme.trackList.trailingWidth - 5 * Theme.space.md)
-                        albumWidth: 0
-                        addedWidth: 0
-                        onActiveFocusChanged: if (activeFocus) viewport.revealItem(topRow)
-                        playAction: i => Backend.Library.playTopTrack(i)
-                    }
-                }
-                LibraryButton {
-                    visible: topList.count > Theme.home.topTracksShown
-                    text: parent.expanded ? qsTr("Ver menos") : qsTr("Ver más canciones")
-                    onClicked: parent.expanded = !parent.expanded
+                    count: Backend.Library.topTracks ? Backend.Library.topTracks.count : 0
+                    onFocused: piece => viewport.revealItem(piece)
                 }
             }
 
@@ -650,37 +620,20 @@ Item {
                 width: parent.width
                 spacing: Theme.space.md
                 visible: recList.count > 0
-                property bool expanded: false
-                readonly property int shown: expanded ? recList.count : Math.min(recList.count, Theme.home.topTracksShown)
                 transform: Translate { id: recShift }
                 ShelfEntrance { id: recEntrance; item: recSection; shift: recShift }
-                SectionHeading { text: qsTr("Recomendado para ti") }
-                TextMetrics { id: recNumber; text: "00"; font.family: Theme.family; font.pixelSize: Theme.type.body; font.features: Theme.tabularFeatures }
-                ListView {
+                SectionHeading { z: 1; text: qsTr("Recomendado para ti") }
+                BillCrate {
                     id: recList
+                    objectName: "home_recList"
                     width: parent.width
-                    height: parent.shown * Theme.size.trackRow
-                    interactive: false
-                    clip: true
-                    reuseItems: true
+                    height: implicitHeight
+                    place: content.y + recSection.y + y - page.scrolled
+                    tall: page.height
+                    effectsAllowed: page.effectsAllowed
                     model: Backend.Library.recommendedTracks
-                    delegate: TrackRow {
-                        id: recRow
-                        width: recList.width - Theme.space.sm
-                        visible: index < recList.parent.shown
-                        numberWidth: Math.ceil(recNumber.advanceWidth)
-                        titleWidth: Math.max(0, width - 2 * Theme.trackList.rowInset - numberWidth - Theme.trackList.rowArt
-                                    - Theme.trackList.trailingWidth - 5 * Theme.space.md)
-                        albumWidth: 0
-                        addedWidth: 0
-                        onActiveFocusChanged: if (activeFocus) viewport.revealItem(recRow)
-                        playAction: i => Backend.Library.playRecommendedTrack(i)
-                    }
-                }
-                LibraryButton {
-                    visible: recList.count > Theme.home.topTracksShown
-                    text: parent.expanded ? qsTr("Ver menos") : qsTr("Ver más canciones")
-                    onClicked: parent.expanded = !parent.expanded
+                    count: Backend.Library.recommendedTracks ? Backend.Library.recommendedTracks.count : 0
+                    onFocused: piece => viewport.revealItem(piece)
                 }
             }
         }

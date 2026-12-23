@@ -1419,6 +1419,55 @@ QtObject {
         readonly property var crateSpring: ({ spring: 3.6, damping: 0.44 })
     }
 
+    // --- bill --- Inicio under the stage: the artists' poster, the glass numbers of the top songs and
+    // the crate of recommended records (components/home/Bill*.qml).
+    readonly property QtObject bill: QtObject {
+        readonly property real seenAt: 0.80            // a piece plays its entrance when its top crosses this much of the window
+        readonly property int near: theme.px(260)      // and loads its pictures this long before
+        // Several things move as one: each takes a window of the entrance.
+        readonly property int enter: 1500 * theme.motion.scale
+        readonly property var stepSpring: ({ spring: 2.4, damping: 0.40 })      // who steps forward has weight
+        readonly property var lookSpring: ({ spring: 1.8, damping: 0.46 })
+        readonly property int dwell: 70                // ms on a name before the light turns to it
+
+        // The poster.
+        readonly property int people: 12
+        readonly property real posterShare: 0.66       // of the window's height
+        readonly property int posterMin: theme.px(392)
+        readonly property int posterMax: theme.px(660)
+        readonly property real namesShare: 0.62        // of the page's width
+        readonly property int headline: theme.px(208)  // the first name, at most
+        readonly property var tiers: ([{ from: 1, to: 3, size: 0.092 }, { from: 3, to: 6, size: 0.060 }, { from: 6, to: 12, size: 0.040 }])
+        // Where they stand, by rank (x in portraits from the middle of the group, size, depth of the floor).
+        readonly property var group: ([{ x: 0, size: 1, back: 0 }, { x: -0.56, size: 0.80, back: 0.02 }, { x: 0.52, size: 0.76, back: 0.03 },
+                                       { x: -0.90, size: 0.62, back: 0.05 }, { x: 0.90, size: 0.58, back: 0.06 }])
+        readonly property real parallax: theme.px(26)
+
+        // The songs.
+        readonly property var numbers: ([1, 0.62, 0.54, 0.475, 0.42])           // height of each number
+        readonly property var bases: ([0, 0.036, 0.066, 0.092, 0.114])          // how far back each stands on the floor
+        readonly property real numberShare: 0.42       // of the window's height
+        readonly property int numberMin: theme.px(232)
+        readonly property int numberMax: theme.px(470)
+        readonly property real firstShare: 0.455       // of the width, for number one
+        readonly property var stands: ([theme.px(600), theme.px(740)])          // narrower than these: three, four
+        readonly property int rows: 4                  // in the two columns, folded
+        readonly property int twoColumns: theme.px(760)
+        readonly property real discOut: 0.32
+        readonly property int discMs: 420 * theme.motion.scale
+
+        // The crate.
+        readonly property real crateShare: 0.66
+        readonly property int crateMin: theme.px(384)
+        readonly property int crateMax: theme.px(640)
+        readonly property real crateSide: 0.31         // of the width, a sleeve at most
+        readonly property var flipSpring: ({ spring: 2.2, damping: 0.44 })
+        readonly property int crateDepth: 18           // sleeves drawn behind the first
+        readonly property int pull: theme.px(46)       // a sleeve comes up this much under the pointer
+        readonly property int rulerH: theme.px(44)
+        readonly property int told: 1700               // ms «En la cola» stays
+    }
+
     // --- S1-2 --- Entrances of dialogs, panels, menus, pages and Inicio. Durations and curves
     // come from `motion` (so Modo rendimiento / Reducir movimiento turn them off); these are
     // only the distances and scales. Never scale from 0.
