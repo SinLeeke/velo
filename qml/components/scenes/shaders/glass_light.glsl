@@ -52,7 +52,10 @@ vec3 roomLight(vec2 p, out vec3 light)
                     + 0.35 * voice * crest * crest * mass;
         sea = mix(light, pic * 1.6 + light * 0.25, 0.45) * level;
     } else {
+        // Daylight on a wall is never neon, whatever the cover's veil is.
         vec3 paper = toLinear(mix(ground.rgb, vec3(1.0), 0.55));
+        float top = max(paper.r, max(paper.g, paper.b)), low = min(paper.r, min(paper.g, paper.b));
+        paper = vivid(paper, min(1.0, 0.42 * top / max(top - low, 0.01)));
         float level = 0.20 + (0.45 + 0.25 * swell) * mass + 0.25 * near * (0.4 + bass) + 0.2 * voice * crest;
         sea = mix(paper, paper * mix(light, pic, 0.35) * 1.5, clamp(level, 0.0, 1.0));
     }

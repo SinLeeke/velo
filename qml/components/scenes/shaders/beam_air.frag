@@ -9,7 +9,7 @@ layout(location = 0) out vec4 fragColor;
 layout(binding = 1) uniform sampler2D slide;
 layout(binding = 2) uniform sampler2D noise;
 
-const int STEPS = 26;
+const int STEPS = 20;
 const float REACH = 0.86;       // of the way to the camera
 const float THICK = 11.0;       // how fast lit haze hides what is behind it
 

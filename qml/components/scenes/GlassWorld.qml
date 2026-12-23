@@ -59,8 +59,8 @@ Scene {
     // ---- colours cross with the song
     // The blends are made to be read as ink; as light they need their colour back (a grey has none to
     // give back and stays grey), and two hues that are nearly one part a little, or nothing mixes.
-    readonly property real chromaGain: 4.2
-    readonly property real chromaMost: 0.18
+    readonly property real chromaGain: dark ? 4.2 : 2.6
+    readonly property real chromaMost: dark ? 0.18 : 0.13
     readonly property real hueApart: 24          // degrees
     readonly property var inks: {
         const a = Trio.lch(Theme.trio.a), b = Trio.lch(Theme.trio.b), gap = (b.h - a.h + 540) % 360 - 180
@@ -111,7 +111,10 @@ Scene {
         }
         printed = true
     }
-    onArtChanged: Qt.callLater(take)
-    onArtReadyChanged: Qt.callLater(take)
+    // A timer and not Qt.callLater, which may call a scene that is already gone.
+    Timer { id: takeSoon; interval: 0; onTriggered: scene.take() }
+    onArtChanged: takeSoon.restart()
+    onArtReadyChanged: takeSoon.restart()
+    onLiveChanged: if (live && printed) now.scheduleUpdate()     // the window may have dropped it while hidden
     NumberAnimation { id: cross; target: scene; property: "turn"; to: 1; duration: Theme.motion.coverFade; easing.type: Easing.InOutSine }
 }
