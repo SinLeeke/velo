@@ -50,9 +50,10 @@ Item {
         LibraryLabel {
             width: parent.width
             text: !jam.active ? qsTr("Escuchen en grupo") : Backend.Jam.isOwner || jam.hostName === "" ? qsTr("Tu Jam") : qsTr("Jam de %1").arg(jam.hostName)
-            font.pixelSize: jam.tall ? Theme.type.title : Theme.type.display
+            readonly property int size: jam.tall ? Theme.type.title : Theme.type.display
+            font.pixelSize: size
             font.weight: Font.ExtraBold
-            font.letterSpacing: Theme.type.tracking(font.pixelSize)
+            font.letterSpacing: Theme.type.tracking(size)
             Accessible.role: Accessible.Heading
         }
         LibraryLabel {

@@ -96,24 +96,6 @@ Item {
         SpringAnimation { id: springLift; spring: Theme.motion.tiltSpring; damping: Theme.motion.tiltDamping; epsilon: 0.0005 }
     }
 
-    // Untransformed zone around the art: hover positions stay stable while the art tilts. G4: it
-    // covers the whole slot (in circular mode the visualizer ring too) and the art at its lifted
-    // size plus Theme.motion.tiltSlop, so the lift never pulls the edge out from under the pointer
-    // (which used to make it flicker or ignore the rim). The handler is always on (passive, it
-    // costs nothing at rest): when the tilt comes back on (after the cover's flight, on restore)
-    // `hovered` is already right, even if the pointer has not moved.
-    Item {
-        id: hoverZone
-        anchors.centerIn: parent
-        width: Math.max(root.width, root.artSize * Math.max(1, Theme.motion.tiltLift)) + 2 * Theme.motion.tiltSlop
-        height: Math.max(root.height, root.artSize * Math.max(1, Theme.motion.tiltLift)) + 2 * Theme.motion.tiltSlop
-        HoverHandler {
-            id: hover
-            onPointChanged: root.aim()
-            onHoveredChanged: root.aim()
-        }
-    }
-
     RectangularShadow {
         readonly property var e: Theme.elevation.cover
         anchors.fill: art
@@ -317,56 +299,76 @@ Item {
     // too); transforms only, no relayout. Keyboard: a Tab stop with a ring outside the art;
     // Enter or Space presses it. No motion of its own: the visualizer's shape change is the
     // feedback.
-    T.AbstractButton {
-        id: artButton
-        objectName: "npCoverButton"
+    // Untransformed zone around the art: hover positions stay stable while the art tilts. G4: it
+    // covers the whole slot (in circular mode the visualizer ring too) and the art at its lifted
+    // size plus Theme.motion.tiltSlop, so the lift never pulls the edge out from under the pointer
+    // (which used to make it flicker or ignore the rim). The handler is always on (passive, it
+    // costs nothing at rest): when the tilt comes back on (after the cover's flight, on restore)
+    // `hovered` is already right, even if the pointer has not moved.
+    Item {
+        id: hoverZone
         anchors.centerIn: parent
-        width: root.artSize
-        height: root.artSize
-        scale: root.lift
-        transform: [
-            Matrix4x4 { matrix: root.tiltMatrix },
-            Translate {
-                x: root.aimX * Theme.v5.parallaxArt
-                y: root.aimY * Theme.v5.parallaxArt
-            }
-        ]
-        enabled: root.artEnabled
-        focusPolicy: Qt.TabFocus
-        // T8: the only pointer hint of the cover's click (the user asked for no visible chrome):
-        // the hand over the art itself (containmentMask: the circle, not the ring around it).
-        HoverHandler { cursorShape: Qt.PointingHandCursor }
-        hoverEnabled: false               // the hover zone above drives the tilt
-        text: root.artName
-        Accessible.role: Accessible.Button
-        Accessible.name: text
-        Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
-        Keys.onReturnPressed: root.artClicked()
-        Keys.onEnterPressed: root.artClicked()
-        // Pointer: decided at the press (a press that closes a popup never toggles); Space also
-        // presses it, never blocked.
-        property bool armed: true
-        onPressed: armed = !root.pressBlocked
-        onClicked: if (armed) root.artClicked()
-        containmentMask: QtObject {
-            function contains(point: point): bool {
-                if (!root.circular)
-                    return point.x >= 0 && point.y >= 0 && point.x <= artButton.width && point.y <= artButton.height
-                const r = artButton.width / 2, dx = point.x - r, dy = point.y - r
-                return dx * dx + dy * dy <= r * r
-            }
+        width: Math.max(root.width, root.artSize * Math.max(1, Theme.motion.tiltLift)) + 2 * Theme.motion.tiltSlop
+        height: Math.max(root.height, root.artSize * Math.max(1, Theme.motion.tiltLift)) + 2 * Theme.motion.tiltSlop
+        HoverHandler {
+            id: hover
+            onPointChanged: root.aim()
+            onHoveredChanged: root.aim()
         }
-        background: Rectangle {
-            readonly property real gap: Theme.nowPlayingClicks.focusGap + Theme.stroke.focus
-            x: -gap
-            y: -gap
-            width: artButton.width + 2 * gap
-            height: artButton.height + 2 * gap
-            radius: root.circular ? width / 2 : Theme.radius.xl + gap
-            visible: artButton.visualFocus
-            color: Theme.library.clearPaint
-            border.width: Theme.stroke.focus
-            border.color: Theme.cover.ink
+
+        // The button lives in here: only one item under the pointer is hovered, and its ancestors. As
+        // a sibling on top it took the pointer from the handler and the art answered at its rim only.
+        T.AbstractButton {
+            id: artButton
+            objectName: "npCoverButton"
+            anchors.centerIn: parent
+            width: root.artSize
+            height: root.artSize
+            scale: root.lift
+            transform: [
+                Matrix4x4 { matrix: root.tiltMatrix },
+                Translate {
+                    x: root.aimX * Theme.v5.parallaxArt
+                    y: root.aimY * Theme.v5.parallaxArt
+                }
+            ]
+            enabled: root.artEnabled
+            focusPolicy: Qt.TabFocus
+            // T8: the only pointer hint of the cover's click (the user asked for no visible chrome):
+            // the hand over the art itself (containmentMask: the circle, not the ring around it).
+            HoverHandler { cursorShape: Qt.PointingHandCursor }
+            hoverEnabled: false               // the hover zone above drives the tilt
+            text: root.artName
+            Accessible.role: Accessible.Button
+            Accessible.name: text
+            Keys.onShortcutOverride: event => { if (event.key === Qt.Key_Space) event.accepted = true }
+            Keys.onReturnPressed: root.artClicked()
+            Keys.onEnterPressed: root.artClicked()
+            // Pointer: decided at the press (a press that closes a popup never toggles); Space also
+            // presses it, never blocked.
+            property bool armed: true
+            onPressed: armed = !root.pressBlocked
+            onClicked: if (armed) root.artClicked()
+            containmentMask: QtObject {
+                function contains(point: point): bool {
+                    if (!root.circular)
+                        return point.x >= 0 && point.y >= 0 && point.x <= artButton.width && point.y <= artButton.height
+                    const r = artButton.width / 2, dx = point.x - r, dy = point.y - r
+                    return dx * dx + dy * dy <= r * r
+                }
+            }
+            background: Rectangle {
+                readonly property real gap: Theme.nowPlayingClicks.focusGap + Theme.stroke.focus
+                x: -gap
+                y: -gap
+                width: artButton.width + 2 * gap
+                height: artButton.height + 2 * gap
+                radius: root.circular ? width / 2 : Theme.radius.xl + gap
+                visible: artButton.visualFocus
+                color: Theme.library.clearPaint
+                border.width: Theme.stroke.focus
+                border.color: Theme.cover.ink
+            }
         }
     }
 }
