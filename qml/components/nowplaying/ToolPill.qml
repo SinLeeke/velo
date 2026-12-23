@@ -26,6 +26,7 @@ Rectangle {
     property bool pressBlocked: false
     readonly property alias devicesButton: devices
     readonly property alias fxButton: fx
+    readonly property alias themeButton: themeTool
 
     signal devicesClicked()
     signal lyricsClicked()

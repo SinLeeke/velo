@@ -10,11 +10,12 @@
     48,
     48
   ],
-  "frames": 27,
-  "from": 3,
+  "frames": 39,
+  "from": 9,
+  "to": 33,
   "fps": 10,
   "loop": true,
-  "still": 18,
+  "still": 12,
   "beats": 4,
   "family": "sing",
   "pivot": [

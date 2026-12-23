@@ -109,7 +109,7 @@ FocusScope {
     // User 2026-10-10: with the background moving the text panels step aside (the moving art is
     // the point); they come back, fading, when the motion is turned off.
     readonly property bool backdropMoving: Settings.coverBlur && Theme.driftActive
-    property real scrimShown: backdropMoving ? 0 : 1
+    property real scrimShown: backdropMoving || stage.covering ? 0 : 1
     Behavior on scrimShown { NumberAnimation { duration: Math.max(1, Theme.motion.base); easing.type: Easing.Bezier; easing.bezierCurve: Theme.motion.easeInOut } }
     // Opening/closing the docked queue resizes the left column: the cover and controls slide to
     // their new centre (with their panel, which lives in the same column) like the lyrics slide.
@@ -183,6 +183,7 @@ FocusScope {
     readonly property real queueBottomReserve: bandReserve
     // T8: the title strip's sleep timer stays left of the tool pill (Main → TitleBar).
     readonly property real titleTrailingReserve: width - toolPill.x + Theme.space.md
+    readonly property Item themeButton: toolPill.themeButton   // light/dark is born here (Main → ThemeReveal)
 
     // ------------------------------------------------------------ S1-NP choreography
     property real presence: 1
@@ -317,6 +318,7 @@ FocusScope {
         quietB: rightStage.visible ? Qt.vector4d(rightStage.x, rightStage.y, rightStage.width, rightStage.height)
                                    : Qt.vector4d(0, 0, 0, 0)
         quietC: Qt.vector4d(toolPill.x, toolPill.y, toolPill.width, toolPill.height)
+        quietD: Qt.vector4d(closeButton.x, closeButton.y, closeButton.width, closeButton.height)
     }
 
     // T4: background clicks. Under everything else, so a press any control (or the lyrics list)

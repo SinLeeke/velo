@@ -23,6 +23,7 @@ FocusScope {
         return -1
     }
     readonly property string currentLabel: currentIndex >= 0 ? model[currentIndex].label : ""
+    readonly property Item selectedItem: track.selectedSeg   // where a theme change is born (ThemeReveal)
     property bool mouseFocus: false
 
     implicitWidth: track.implicitWidth

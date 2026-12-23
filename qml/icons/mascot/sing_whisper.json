@@ -1,0 +1,25 @@
+{
+  "image": "sing_whisper.png",
+  "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
+    48,
+    48
+  ],
+  "frames": 35,
+  "from": 3,
+  "to": 35,
+  "fps": 10,
+  "loop": true,
+  "still": 5,
+  "beats": 4,
+  "family": "sing_whisper",
+  "pivot": [
+    24,
+    40
+  ]
+}

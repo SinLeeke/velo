@@ -51,7 +51,8 @@ pub mod ffi {
         #[qproperty(bool, mascot_enabled)]
         #[qproperty(QString, color_theme)]
         #[qproperty(QList_QString, dj_voice_ids, READ, CONSTANT)]
-        #[qproperty(QList_QString, dj_voice_names, READ, CONSTANT)]
+        #[qproperty(QList_QString, dj_voice_names, READ, NOTIFY)]
+        #[qproperty(QList_QString, dj_voice_descriptions, READ, NOTIFY)]
         #[qproperty(bool, audio_cache_enabled)]
         #[qproperty(bool, sidebar_compact)]
         #[qproperty(bool, compact_tracks)]
@@ -151,6 +152,7 @@ pub struct SettingsRust {
     color_theme: QString,
     dj_voice_ids: QList<QString>,
     dj_voice_names: QList<QString>,
+    dj_voice_descriptions: QList<QString>,
     audio_cache_enabled: bool,
     sidebar_compact: bool,
     compact_tracks: bool,
@@ -219,13 +221,11 @@ impl Default for SettingsRust {
             mascot_enabled: s.playback.mascot_enabled,
             color_theme: QString::from(s.playback.color_theme.as_str()),
             dj_voice_ids: std::iter::once("auto")
-                .chain(velo_domain::DJ_VOICES.iter().map(|&(id, _)| id))
+                .chain(velo_domain::DJ_VOICES.iter().copied())
                 .map(QString::from)
                 .collect(),
-            dj_voice_names: std::iter::once("Automática")
-                .chain(velo_domain::DJ_VOICES.iter().map(|&(_, name)| name))
-                .map(QString::from)
-                .collect(),
+            dj_voice_names: dj_voice_labels(&s.playback.dj_language).0,
+            dj_voice_descriptions: dj_voice_labels(&s.playback.dj_language).1,
             audio_cache_enabled: s.cache.audio_enabled,
             sidebar_compact: s.appearance.sidebar_compact,
             compact_tracks: s.appearance.compact_tracks,
@@ -260,6 +260,27 @@ impl Default for SettingsRust {
 /// Bytes → whole MB, rounded up so a non-empty cache never reads 0.
 pub fn bytes_to_mb(bytes: u64) -> i32 {
     i32::try_from(bytes.div_ceil(1024 * 1024)).unwrap_or(i32::MAX)
+}
+
+/// Nombres y descripciones de las voces según quién habla en el idioma del DJ, en el orden de
+/// `djVoiceIds`.
+fn dj_voice_labels(last_language: &str) -> (QList<QString>, QList<QString>) {
+    let language = velo_player::dj::expected_language(last_language);
+    let labels = || {
+        velo_domain::DJ_VOICES
+            .iter()
+            .map(|id| velo_domain::dj_voice_label(id, &language))
+    };
+    (
+        std::iter::once("Automática")
+            .chain(labels().map(|(name, _)| name))
+            .map(QString::from)
+            .collect(),
+        std::iter::once("La que elige Spotify")
+            .chain(labels().map(|(_, description)| description))
+            .map(QString::from)
+            .collect(),
+    )
 }
 
 /// «auto» (o un id desconocido) deja la voz que manda Spotify.
@@ -518,6 +539,14 @@ impl ffi::Settings {
         self.as_mut().set_mix_auto(s.playback.mix_auto);
         self.as_mut()
             .set_dj_voice(QString::from(s.playback.dj_voice.as_str()));
+        let (names, descriptions) = dj_voice_labels(&s.playback.dj_language);
+        set_ro!(self, dj_voice_names, dj_voice_names_changed, names);
+        set_ro!(
+            self,
+            dj_voice_descriptions,
+            dj_voice_descriptions_changed,
+            descriptions
+        );
         self.as_mut().set_mascot_enabled(s.playback.mascot_enabled);
         self.as_mut()
             .set_color_theme(QString::from(s.playback.color_theme.as_str()));

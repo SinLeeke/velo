@@ -80,13 +80,11 @@ TestCase {
         compare(Brain.danceFor(-1, 0, 0.95), "dance")
         compare(Brain.danceFor(0.9, 130, 0.05), "headbang")    // no low end: guitars, not a club
     }
-    function test_program_steps_lyrics_and_dj() {
-        verify(Brain.program("dance", false, false).includes("dance_spin"))
-        verify(!Brain.program("dance", false, false).includes("sing"))
-        verify(Brain.program("sway", false, true).includes("sing"))
-        verify(!Brain.program("hype", false, true).includes("sing"))
-        compare(Brain.program("groove", true, false)[0], "dj")
-        verify(Brain.program("groove", true, false).includes("groove"))
+    function test_program_steps_and_dj() {
+        verify(Brain.program("dance", false).includes("dance_spin"))
+        verify(!Brain.program("dance", false).some(p => p.startsWith("sing")))     // singing answers to the lyrics, not to a turn
+        compare(Brain.program("groove", true)[0], "dj")
+        verify(Brain.program("groove", true).includes("groove"))
         Backend.Player.djActive = true
         compare(makeMascot().pose, "dj")
     }
@@ -95,7 +93,7 @@ TestCase {
         for (const r of Brain.moods) if (r.pose) names.push(r.pose)
         for (const r of Brain.idles) names.push(r.pose || r.move)
         for (const k in Brain.reactions) names.push(Brain.reactions[k])
-        for (const k in Brain.dances) for (const dj of [true, false]) names.push(...Brain.program(k, dj, true))
+        for (const k in Brain.dances) for (const dj of [true, false]) names.push(...Brain.program(k, dj))
         for (const n of names.concat(["pet", "gaze", "grabbed", "fall", "idle"])) {
             const s = Sheets.states[n]
             verify(s, n)

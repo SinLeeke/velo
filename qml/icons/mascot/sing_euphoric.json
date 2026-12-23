@@ -1,0 +1,25 @@
+{
+  "image": "sing_euphoric.png",
+  "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
+    48,
+    48
+  ],
+  "frames": 63,
+  "from": 9,
+  "to": 57,
+  "fps": 10,
+  "loop": true,
+  "still": 15,
+  "beats": 8,
+  "family": "sing_euphoric",
+  "pivot": [
+    24,
+    46
+  ]
+}

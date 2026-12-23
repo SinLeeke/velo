@@ -17,6 +17,7 @@ Item {
     property vector4d quietA: Qt.vector4d(0, 0, 0, 0)
     property vector4d quietB: Qt.vector4d(0, 0, 0, 0)
     property vector4d quietC: Qt.vector4d(0, 0, 0, 0)
+    property vector4d quietD: Qt.vector4d(0, 0, 0, 0)
 
     readonly property var names: ["fluid", "glass", "beam", "matter"]
     readonly property var labels: ({ fluid: qsTr("Fluido"), beam: qsTr("Proyector"), glass: qsTr("Cristal"), matter: qsTr("Materia"), calm: qsTr("Calma") })
@@ -60,6 +61,7 @@ Item {
         Binding { target: slot.item; property: "quietA"; value: stage.quietA; when: slot.item !== null }
         Binding { target: slot.item; property: "quietB"; value: stage.quietB; when: slot.item !== null }
         Binding { target: slot.item; property: "quietC"; value: stage.quietC; when: slot.item !== null }
+        Binding { target: slot.item; property: "quietD"; value: stage.quietD; when: slot.item !== null }
     }
     Slot { id: slotA }
     Slot { id: slotB }

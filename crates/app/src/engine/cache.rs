@@ -14,8 +14,9 @@ pub fn start(env: &Arc<Env>) {
             if previous != Some(limit) {
                 previous = Some(limit);
                 env.covers.set_limit_bytes(u64::from(limit) * 1024 * 1024);
+                // Limpieza interna: si falla, se reintenta en el próximo arranque.
                 if let Err(e) = env.covers.prune_to_limit().await {
-                    env.report(&e);
+                    tracing::warn!(error = %e, "cover cache prune failed");
                 }
             }
             if settings.changed().await.is_err() {

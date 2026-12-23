@@ -458,7 +458,8 @@ Rectangle {
                         + Math.ceil(Math.max(liveTitle.implicitWidth, liveArtist.implicitWidth)))
         height: Theme.stage.islandArt
         // E2: with nothing playing and Velo's own audio off, the button offers to turn it on.
-        readonly property bool offerAudio: !Backend.Player.hasSession && Backend.Account.signedIn && !Backend.Account.audioReady
+        readonly property bool offerAudio: !Backend.Player.hasSession && Backend.Account.signedIn
+            && !Backend.Account.audioReady && Backend.Account.audioNeedsLogin
         text: offerAudio ? qsTr("Activar la reproducción en Velo") : Backend.Player.hasSession
             ? qsTr("Reproduciendo ahora: %1").arg(Backend.Player.title) : qsTr("Elige algo de tu biblioteca")
         enabled: Backend.Player.hasSession || offerAudio
@@ -528,7 +529,8 @@ Rectangle {
                         onTextChanged: Qt.callLater(bar.crossText) }
                     LibraryLabel { id: liveArtist; width: parent.width; text: Backend.Player.hasSession ? Backend.Player.artist
                         : track.offerAudio ? (Backend.Account.audioBusy ? qsTr("Termina el inicio de sesión en el navegador") : qsTr("Escucha aquí sin abrir la app de Spotify"))
-                        : Backend.Account.audioReady ? qsTr("Elige algo de tu biblioteca") : qsTr("Inicia sesión para escuchar"); color: track.offerAudio ? Theme.accent : Theme.textSecondary; font.pixelSize: Theme.type.caption
+                        : Backend.Account.audioReady ? qsTr("Elige algo de tu biblioteca")
+                        : Backend.Account.signedIn ? qsTr("Conectando…") : qsTr("Inicia sesión para escuchar"); color: track.offerAudio ? Theme.accent : Theme.textSecondary; font.pixelSize: Theme.type.caption
                         onTextChanged: Qt.callLater(bar.crossText) }
                 }
             }
@@ -573,7 +575,7 @@ Rectangle {
                 iconSource: Backend.Player.isPlaying ? Qt.resolvedUrl("../../icons/pause_fill.svg") : Qt.resolvedUrl("../../icons/play_arrow_fill.svg")
                 // E2b: also before Velo's audio is enabled (play opens its one-time login).
                 enabled: Backend.Player.canControl || (Backend.Account.signedIn && Backend.Account.isPremium
-                         && !Backend.Account.audioReady && !Backend.Player.hasSession)
+                         && !Backend.Account.audioReady && Backend.Account.audioNeedsLogin && !Backend.Player.hasSession)
                 onClicked: Backend.Player.playPause()
                 glassLensName: "playerBarPlayLens"
             }

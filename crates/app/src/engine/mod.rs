@@ -134,6 +134,24 @@ impl Env {
         let _ = self.errors.send(user_message(e));
     }
 
+    /// Fallo de una carga que nadie pidió (arranque, refrescos de fondo). Cuenta, plan,
+    /// permisos y cupo solo van al log: el usuario no pidió nada y no puede arreglarlo desde
+    /// un cartel. Lo demás (sin conexión, por ejemplo) se sigue contando.
+    pub fn report_background(&self, e: &VeloError) {
+        if matches!(
+            e,
+            VeloError::NotAuthenticated
+                | VeloError::PremiumRequired
+                | VeloError::Forbidden(_)
+                | VeloError::RateLimited(_)
+                | VeloError::NoActiveDevice
+        ) {
+            tracing::warn!(error = %e, "background load failed");
+            return;
+        }
+        self.report(e);
+    }
+
     pub fn update_flags(&self, f: impl FnOnce(&mut Flags)) {
         self.flags.send_if_modified(|flags| {
             let before = *flags;

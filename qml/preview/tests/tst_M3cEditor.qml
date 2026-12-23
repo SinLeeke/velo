@@ -1,4 +1,5 @@
 import QtQuick
+import QtCore
 import QtTest
 import Velo.Backend as Backend
 import "../../theme"
@@ -40,7 +41,7 @@ TestCase {
     }
     function press(item) { verify(item); item.forceActiveFocus(); keyClick(Qt.Key_Return) }
     function shoot(item,name) {
-        const path = Qt.resolvedUrl("../../../.orquestar/logs/M3c-"+name+".png").toString()
+        const path = StandardPaths.writableLocation(StandardPaths.TempLocation).toString() + "/velo-m3c-" + name + ".png"
         const local = decodeURIComponent(path.replace(/^file:\/\/\/(?=[A-Z]:)/i,"").replace(/^file:\/\//,""))
         let done = false, saved = false
         verify(item.grabToImage(result => { saved = result.saveToFile(local); done = true }))

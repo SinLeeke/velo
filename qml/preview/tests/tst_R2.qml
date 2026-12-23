@@ -312,7 +312,7 @@ TestCase {
     function test_minimum_height(data) {
         Visualizer.style = data.style
         const np = make(npComponent)
-        verify(np.coverSize * np.slotRatio + np.controlsHeight + np.gaps(np.compact) <= np.columnRoom)
+        verify(np.coverSize + np.controlsHeight + np.gaps(np.compact) <= np.columnRoom)
         verify(np.coverArt.mapToItem(np, 0, 0).y >= Theme.size.titleBar)
     }
     function test_no_session_has_action_and_no_lyrics() {

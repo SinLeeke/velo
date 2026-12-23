@@ -10,11 +10,12 @@
     48,
     48
   ],
-  "frames": 27,
+  "frames": 35,
   "from": 3,
-  "fps": 7,
+  "to": 35,
+  "fps": 10,
   "loop": true,
-  "still": 3,
+  "still": 24,
   "beats": 4,
   "family": "sway",
   "pivot": [

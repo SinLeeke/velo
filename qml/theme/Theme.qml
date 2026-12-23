@@ -508,6 +508,38 @@ QtObject {
         readonly property real artFadeZoom: 0.97
     }
 
+    // Light ↔ dark (components/window/ThemeReveal.qml): the new theme is born in the button and
+    // floods the window. Reducir movimiento and high contrast keep the short crossfade
+    // (`themeFade`); Modo rendimiento and the software renderer change at once or fade.
+    property Item revealFrom: null          // who asked, if not the view's theme button (taken and cleared by Main)
+    property bool flipping: false           // true while every token flips at once under the photo:
+                                            // colours that usually glide jump, so nothing is left halfway
+    readonly property QtObject reveal: QtObject {
+        readonly property bool on: theme.motion.scale > 0 && !theme.highContrast
+        readonly property int ink: 860 * theme.motion.scale     // ms, to dark
+        readonly property int dawn: 900 * theme.motion.scale    // ms, to light
+        readonly property int back: 520 * theme.motion.scale    // ms from the far corner back to the button
+        readonly property int gather: 110 * theme.motion.scale  // the drop swells while the theme flips
+        readonly property int settleFrames: 2                   // frames the new theme gets under the photo
+        readonly property int giveUp: 400                       // ms without a frame: change at once (not motion)
+        readonly property int rim: theme.px(34)                 // the liquid's rounded edge
+        readonly property int push: theme.px(15)                // how far it shoves the interface ahead
+        readonly property int bend: theme.px(46)                // how far its edge bends the picture
+        readonly property int glow: theme.px(88)                // light ahead of the dawn, colour behind the edge
+        readonly property int drop: theme.px(20)                // the biggest loose drop
+        readonly property real wave: 0.42                       // longest the wave of colour gets, share of the way to the far corner
+        // Its three colours: the cover's, or the preset's own when the cover has none to give (a
+        // grey wave is no wave of colour). Same hues, vivid enough to fill the window.
+        function tones() {
+            const t = theme.trio, grey = Trio.dull(t.a) && Trio.dull(t.b)
+            return { a: Trio.flood(grey ? theme.blendA : t.a, 0.54), b: Trio.flood(grey ? theme.blendB : t.b, 0.66), pop: t.pop }
+        }
+        readonly property int glyph: 620 * theme.motion.scale   // the sun / the moon comes up in the button
+        readonly property real glyphTurn: -110                  // deg
+        readonly property real glyphFrom: 0.35
+        readonly property real glyphOvershoot: 2.2
+    }
+
     // Inicio de sesión / primer uso: mismo lenguaje de las referencias.
     readonly property QtObject login: QtObject {
         readonly property int formWidth: theme.px(520)

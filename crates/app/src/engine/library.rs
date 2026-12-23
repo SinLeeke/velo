@@ -920,7 +920,7 @@ impl LibraryCtl {
                     }
                 }
                 Err(e) => {
-                    self.env.report(&e);
+                    self.env.report_background(&e);
                     break;
                 }
             }
@@ -2051,7 +2051,7 @@ impl LibraryCtl {
                 Err(e) => {
                     this.set_meta(|m| m.recent_source = "local".into());
                     this.history_changed();
-                    this.env.report(&e);
+                    this.env.report_background(&e);
                 }
             }
             match top_tracks {
@@ -2062,7 +2062,7 @@ impl LibraryCtl {
                 Err(e) => {
                     this.home
                         .set_top(home_ticket, Vec::new(), Vec::new(), Vec::new());
-                    this.env.report(&e);
+                    this.env.report_background(&e);
                 }
             }
             match top {
@@ -2071,7 +2071,7 @@ impl LibraryCtl {
                     let images = page.items.iter().map(|a| image_of(&a.images)).collect();
                     this.set_rows(LibModel::TopArtists, rows, images);
                 }
-                Err(e) => this.env.report(&e),
+                Err(e) => this.env.report_background(&e),
             }
         });
     }

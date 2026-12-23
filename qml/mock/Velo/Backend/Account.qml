@@ -13,6 +13,8 @@ QtObject {
     property bool busy: false
     property bool audioReady: false
     property bool audioBusy: false
+    // The user has to authorize the audio (false while it is just connecting or reconnecting).
+    property bool audioNeedsLogin: !audioReady
 
     signal signInFailed(string reason)
     signal audioFailed(string reason)
