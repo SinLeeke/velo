@@ -1,0 +1,25 @@
+{
+  "image": "bounce.png",
+  "frameSize": [
+    64,
+    64
+  ],
+  "bodyBox": [
+    8,
+    16,
+    48,
+    48
+  ],
+  "frames": 39,
+  "from": 9,
+  "to": 33,
+  "fps": 10,
+  "loop": true,
+  "still": 25,
+  "beats": 4,
+  "family": "bounce",
+  "pivot": [
+    24,
+    46
+  ]
+}

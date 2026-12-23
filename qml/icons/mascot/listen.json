@@ -10,9 +10,10 @@
     48,
     48
   ],
-  "frames": 27,
+  "frames": 35,
   "from": 3,
-  "fps": 9,
+  "to": 35,
+  "fps": 10,
   "loop": true,
   "still": 3,
   "beats": 4,

@@ -229,6 +229,8 @@ def st_mope():
 
 def flower(img, f, petal, lift):
     """A tulip that gave up: the stem in her wing, the head hanging, one petal on its way down."""
+    if f["wl"] is None:
+        return
     x, y = tip_px(f)
     x, y = round(x), round(y)
     stem = [(0, 2), (0, 1), (0, 0), (0, -1), (0, -2), (0, -3), (0, -4), (-1, -5), (-1, -6), (-2, -7), (-3, -7), (-4, -7), (-5, -6)]
@@ -556,7 +558,7 @@ def st_sing_rock():
 
 def st_sing_rock_scream():
     """The long shout: drags the stand back with her, shakes with it, and comes down like a door."""
-    back = dict(sy=1.13, sx=0.94, rot=-15, bend=-24, tx=-4, ty=-14, wl=-22, ll=1.1, eyes="squeeze", mouth="loud.m", l=(-12, 0, 0), r=(8, 0, -6), e="out")
+    back = dict(sy=1.13, sx=0.94, rot=-15, bend=-24, tx=-4, ty=-14, wl=-22, ll=1.1, eyes="squeeze", mouth="flat", l=(-12, 0, 0), r=(8, 0, -6), e="out")
     ks = [(0, ROCK0), (4, back), (8, {**back, "rot": -17}), (13, {**back, "rot": -18, "sy": 1.15}), (17, {**back, "rot": -16}), (20, {**back, "rot": -4, "bend": -4, "sy": 1.05, "wl": 40, "e": "in"})]
     fr = rock(ks, range(5, 18))
     for i, f in enumerate(fr):
