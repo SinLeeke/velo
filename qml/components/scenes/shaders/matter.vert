@@ -100,8 +100,8 @@ void main()
         hits = vec3(blow(waves.x), blow(waves.y), blow(waves.z)) * wake;
         hit = 0.30 * (hits.x + hits.y + hits.z);
         hits *= 0.35;
-        len = h * (mix(1.45, 0.62, depth) * (0.75 + 0.5 * a.x)) * clear * (1.0 + 0.10 * voice + 0.10 * swell);
-        wide = h * mix(0.30, 0.13, depth) * (0.75 + 0.5 * a.y);
+        len = h * (mix(1.45, 0.62, depth) * (0.75 + 0.5 * a.x)) * clear * step(0.35, clear) * (1.0 + 0.10 * voice + 0.10 * swell);
+        wide = min(h * mix(0.30, 0.13, depth) * (0.75 + 0.5 * a.y), 0.24 * len);
         foot = p - dir * h * (0.22 - 0.30 * hit);
         lean = 0.5 * b.y;
         blur = mix(2.6, 1.4, depth);
@@ -127,5 +127,5 @@ void main()
     struck = vec4(hits, depth);
     sparks = vec4(cc + (rimAt(beat.w) - cc) * 1.35, cc + (rimAt(0.5 - beat.w * 0.7) - cc) * 1.6);
     // One with no room to grow is not drawn at all.
-    gl_Position = len < 0.12 * h ? vec4(2.0, 2.0, 0.0, 1.0) : qt_Matrix * vec4(at, 0.0, 1.0);
+    gl_Position = len < 0.05 * h ? vec4(2.0, 2.0, 0.0, 1.0) : qt_Matrix * vec4(at, 0.0, 1.0);
 }
