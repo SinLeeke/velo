@@ -63,9 +63,8 @@ FocusScope {
     Behavior on shiftNow { enabled: doors.effectsAllowed; SpringAnimation { spring: Theme.scenes.doorSpring.spring; damping: Theme.scenes.doorSpring.damping; epsilon: 0.2 } }
 
     function step(by) {
-        const to = Math.max(first, Math.min(list.count - 1, front + by))
-        chosen = to
-        Qt.callLater(() => { if (doors.frontDoor) doors.frontDoor.forceActiveFocus(Qt.TabFocusReason) })
+        const to = Math.max(first, Math.min(list.count - 1, front + by)), next = to < 0 ? djDoor.item : list.itemAt(to)
+        if (next) next.forceActiveFocus(Qt.TabFocusReason)    // the one that takes the focus opens
     }
 
     // They come in one after another, shut, and the first one opens.
@@ -86,7 +85,16 @@ FocusScope {
 
     // The pointer rests on a door for a breath and it opens; the wheel moving doors under it does not.
     property int pointed: -2
-    HoverHandler { id: hand; onPointChanged: if (doors.steady && doors.pointed > -2 && doors.pointed !== doors.front && !hold.running) hold.start() }
+    HoverHandler {
+        id: hand
+        property point last
+        onHoveredChanged: if (hovered) last = point.scenePosition
+        onPointChanged: {
+            const still = point.scenePosition.x === last.x && point.scenePosition.y === last.y
+            last = point.scenePosition
+            if (!still && hovered && doors.steady && doors.pointed > -2 && doors.pointed !== doors.front && !hold.running) hold.start()
+        }
+    }
     Timer { id: hold; interval: Theme.scenes.hoverHold; onTriggered: if (doors.pointed > -2 && doors.steady) doors.chosen = doors.pointed }
     WheelHandler {
         enabled: doors.spill > 0
@@ -117,7 +125,7 @@ FocusScope {
         open: doors.front === place && doors.entrance > 0.30
         arrived: doors.arrival(place - doors.first)
         phase: doors.front === place ? doors.phase : 0.6
-        focusPolicy: doors.front === place ? Qt.TabFocus : Qt.NoFocus
+        focusPolicy: doors.front === place || activeFocus ? Qt.TabFocus : Qt.NoFocus
         onHoveredChanged: {
             if (hovered) doors.pointed = place
             else if (doors.pointed === place) { doors.pointed = -2; hold.stop() }
@@ -145,7 +153,7 @@ FocusScope {
                     open: doors.front === place && doors.entrance > 0.30
                     arrived: doors.arrival(0)
                     phase: doors.front === place ? doors.phase : 0.6
-                    focusPolicy: doors.front === place ? Qt.TabFocus : Qt.NoFocus
+                    focusPolicy: doors.front === place || activeFocus ? Qt.TabFocus : Qt.NoFocus
                     onHoveredChanged: {
                         if (hovered) doors.pointed = place
                         else if (doors.pointed === place) { doors.pointed = -2; hold.stop() }

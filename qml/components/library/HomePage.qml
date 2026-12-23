@@ -88,7 +88,9 @@ Item {
     function bring(section) {
         const top = content.y + section.y, bottom = top + section.height
         if (top >= scrolled && bottom <= scrolled + height - Theme.stage.reserve) return
-        viewport.contentY = viewport.originY + Math.max(0, Math.min(top - Theme.stage.strip * 0.5, viewport.contentHeight - height))
+        // Clear of the strip if it fits; if not, its foot wins, but never over half of its title.
+        const to = Math.max(top - Theme.stage.strip, Math.min(bottom - height + Theme.stage.reserve, top - Theme.stage.strip * 0.5))
+        viewport.contentY = viewport.originY + Math.max(0, Math.min(to, viewport.contentHeight - height))
     }
     // The scenes' menu, built the first time one is asked for.
     function openMenu(piece, of, x, y) {
