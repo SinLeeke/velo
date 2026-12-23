@@ -63,7 +63,7 @@ float field(vec2 q, out float core)
     float big = noise(n * mix(2.3, 1.5, dawn) + vec2(seed * 31.0, t * 0.9));
     float round_ = sqrt(big * big + 0.006) * 2.6 - 0.62;
     float lobe = mix(round_, big * 1.7, dawn);
-    float small = noise(q / (170.0 * unit) + vec2(-t * 1.6, seed * 17.0 + t));
+    float small = noise(q / (170.0 * drop1.w) + vec2(-t * 1.6, seed * 17.0 + t));
     lobe *= smoothstep(0.10, 0.65, r / max(front.x, 1.0));      // calm in the middle: they would crease it
     float f = core - front.y * lobe - 30.0 * unit * light.w * small * mix(1.0, 0.55, dawn);
     // Heavy fingers that hang from the ink's lower side.
@@ -118,13 +118,12 @@ void main()
     }
     vec2 n = g / max(slope, 1e-3);            // outwards, to the old theme
     float strength = mix(0.80, 1.0, light.x) * smoothstep(0.0, 1.0, front.x / max(bud, 1.0));
-    float unit = rim / 34.0;
     float reachIn = clamp(front.x / (rim * 2.5), 0.22, 1.0);   // a drop the size of a button bends less
 
     // The surface of the liquid: two layers of folds, one dragged by the other. They tilt the
     // light and they marble the two colours; nothing else sets a hue.
-    vec3 s1 = noised(q / (250.0 * unit) + vec2(seed * 9.0 - t * 0.9, seed * 4.0 + t * 1.3));
-    vec3 s2 = noised(q / (120.0 * unit) + s1.yz * 0.55 + vec2(t * 1.7, seed * 21.0 - t * 0.6));
+    vec3 s1 = noised(q / (250.0 * drop1.w) + vec2(seed * 9.0 - t * 0.9, seed * 4.0 + t * 1.3));
+    vec3 s2 = noised(q / (120.0 * drop1.w) + s1.yz * 0.55 + vec2(t * 1.7, seed * 21.0 - t * 0.6));
     vec3 tone = mix(toneA.rgb, toneB.rgb, smoothstep(-0.30, 0.30, s1.x + 0.55 * s2.x));
     float popDrop = drop0.z > 0.0 ? 1.0 - smoothstep(drop0.z * 0.8, drop0.z * 1.7, length(q - drop0.xy)) : 0.0;
     popDrop *= drop0.w;

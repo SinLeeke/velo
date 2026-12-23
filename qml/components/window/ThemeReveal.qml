@@ -30,6 +30,8 @@ Item {
     property bool photoDark: false       // the theme in the photo
     property var apply: null
     property bool flipped: false         // the live theme under the photo is already the new one
+    // The live theme is not the one asked for: it will be once the photo hides the flip.
+    readonly property bool pending: phase === "back" || phase === "shoot" || (phase === "hold" && !flipped && !leaving)
     property int ticks: 0
     property Item glyph: null
     property Item asked: null
@@ -166,10 +168,9 @@ Item {
     // Straight to the end, whatever it was doing: the live theme is the one last asked for.
     function settle() {
         if (phase === "idle") return
-        const pending = !flipped || phase === "back"
-        const change = apply
+        const late = pending, change = apply
         clear()
-        if (pending && change) change()
+        if (late && change) change()
     }
 
     function clear() {

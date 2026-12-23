@@ -402,15 +402,9 @@ QtObject {
     // Light ↔ dark (components/window/ThemeReveal.qml): the new theme is born in the button and
     // floods the window. Reducir movimiento and high contrast keep the short crossfade
     // (`themeFade`); Modo rendimiento and the software renderer change at once or fade.
-    property Item revealFrom: null          // who asked for the change (taken and cleared by Main)
+    property Item revealFrom: null          // who asked, if not the view's theme button (taken and cleared by Main)
     property bool flipping: false           // true while every token flips at once under the photo:
                                             // colours that usually glide jump, so nothing is left halfway
-    function switchTheme(from) {
-        const now = Backend.Settings.theme
-        revealFrom = from || null
-        // The theme asked for, not the one on screen: while the liquid goes back they differ.
-        Backend.Settings.theme = now === "dark" || (now !== "light" && systemDark) ? "light" : "dark"
-    }
     readonly property QtObject reveal: QtObject {
         readonly property bool on: theme.motion.scale > 0 && !theme.highContrast
         readonly property int ink: 860 * theme.motion.scale     // ms, to dark
@@ -429,7 +423,7 @@ QtObject {
         // grey wave is no wave of colour). Same hues, vivid enough to fill the window.
         function tones() {
             const t = theme.trio, grey = Trio.dull(t.a) && Trio.dull(t.b)
-            return { a: Trio.vivid(grey ? theme.blendA : t.a, 0.54), b: Trio.vivid(grey ? theme.blendB : t.b, 0.66), pop: t.pop }
+            return { a: Trio.flood(grey ? theme.blendA : t.a, 0.54), b: Trio.flood(grey ? theme.blendB : t.b, 0.66), pop: t.pop }
         }
         readonly property int glyph: 620 * theme.motion.scale   // the sun / the moon comes up in the button
         readonly property real glyphTurn: -110                  // deg

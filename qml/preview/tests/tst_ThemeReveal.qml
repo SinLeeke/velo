@@ -18,7 +18,7 @@ Item {
         anchors.fill: parent
         Rectangle { anchors.fill: parent; color: Theme.dark ? "#101014" : "#F4F4F8" }
         Item { id: button; x: 580; y: 10; width: 34; height: 34 }
-        ToolPill { id: pill; x: 20; y: 60; onThemeClicked: Theme.switchTheme(themeButton) }
+        ToolPill { id: pill; x: 20; y: 60; onThemeClicked: Backend.Settings.theme = Theme.dark ? "light" : "dark" }
         VSegmented {
             id: choice
             x: 20; y: 120
@@ -176,12 +176,19 @@ Item {
         }
 
         function test_the_buttons_say_where_it_is_born() {
-            mouseClick(pill.themeButton)
+            const tool = pill.themeButton
+            mouseClick(tool)
             compare(Backend.Settings.theme, "light")
-            compare(Theme.revealFrom, pill.themeButton)
-            mouseClick(pill.themeButton)                        // the theme asked for, not the one on screen
-            compare(Backend.Settings.theme, "dark")
-            Backend.Settings.theme = "light"
+            reveal.run(() => { Theme.mode = "light" }, false, tool)
+            tryCompare(opened, "count", 1, 3000)
+            compare(reveal.effect.origin, tool.mapToItem(reveal, tool.width / 2, tool.height / 2))
+            compare(reveal.glyph, tool.contentItem)             // its sun or moon takes part
+            tryCompare(finished, "count", 1, 3000)
+            compare(tool.contentItem.rotation, 0)
+            compare(tool.contentItem.scale, 1)
+
+            opened.clear()                                      // the segment chosen in Ajustes
+            Theme.mode = "dark"
             verify(choice.selectedItem)
             reveal.run(() => { Theme.mode = "light" }, false, choice)
             tryCompare(opened, "count", 1, 3000)

@@ -41,7 +41,7 @@ function make(l, c, h) {
 // No hue worth filling a window with.
 function dull(color) { return lch(color).c < 0.055 }
 // Same hue at the given lightness, with enough chroma to fill a large surface.
-function vivid(color, l) { const c = lch(color); return make(l, Math.max(0.13, Math.min(0.19, c.c * 1.3)), c.h) }
+function flood(color, l) { const c = lch(color); return make(l, Math.max(0.13, Math.min(0.19, c.c * 1.3)), c.h) }
 function apart(a, b) { const d = Math.abs(a - b) % 360; return Math.min(d, 360 - d) }
 
 // Same hue and chroma, moved in lightness (away from `ground`) until it reaches `minimum`:1 on it.

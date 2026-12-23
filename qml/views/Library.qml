@@ -384,10 +384,9 @@ Item {
         y: navigation.y
         text: Theme.dark ? qsTr("Usar tema claro") : qsTr("Usar tema oscuro")
         iconSource: Theme.dark ? Qt.resolvedUrl("../icons/light_mode.svg") : Qt.resolvedUrl("../icons/dark_mode.svg")
-        // Main.qml lets the new theme flood out of this button (ThemeReveal).
-        onClicked: Theme.switchTheme(themeButton)
+        // Main.qml photographs the window and crossfades to the new theme (A1).
+        onClicked: Backend.Settings.theme = Theme.dark ? "light" : "dark"
     }
-    readonly property alias themeButton: themeButton
     // No hay settings.svg de Material Symbols Rounded en el repo: tune.svg es el más cercano.
     IconButton {
         id: settingsButton
@@ -611,6 +610,7 @@ Item {
     // E6: "Ver créditos" from the song menus of this view (Nav.showCredits).
     CreditsDialog { id: creditsDialog }
     readonly property alias creditsDialog: creditsDialog
+    readonly property alias themeButton: themeButton   // light/dark is born here (Main → ThemeReveal)
     Shortcut { sequence: "Alt+Left"; enabled: root.visible; onActivated: root.goBack() }
     Shortcut { sequence: "Alt+Right"; enabled: root.visible; onActivated: root.goForward() }
     Component.onCompleted: { noticeOn = noticeWanted; navigate("home", "", "") }

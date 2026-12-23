@@ -9,7 +9,7 @@ layout(location = 1) in vec2 qt_MultiTexCoord0;
 layout(location = 0) out vec2 uv;
 layout(location = 1) out vec4 front;   // radius, lobe height, drip length, rim width
 layout(location = 2) out vec4 drop0;   // centre x, y (from the origin), radius, 1 = the pop drop
-layout(location = 3) out vec4 drop1;
+layout(location = 3) out vec4 drop1;   // …w here: size of folds and lobes (they grow with the window)
 layout(location = 4) out vec4 drop2;
 layout(location = 5) out vec4 light;   // open 0..1, ending 1..0, length of the wave, life of the edge
 
@@ -51,6 +51,7 @@ void main()
     float unit = rim / 34.0;
     vec2 c0 = -origin, c1 = vec2(size.x, 0.0) - origin, c2 = vec2(0.0, size.y) - origin, c3 = size - origin;
     float reach = max(max(metric(c0), metric(c1)), max(metric(c2), metric(c3)));
+    float fold = max(unit, reach / 1250.0);
     // Past the far corner, so nothing is left to pop away at the end.
     float far = reach * 1.10 + push;
     float e = travel(t);
@@ -58,7 +59,7 @@ void main()
     float R = mix(bead, far, e);
     float grown = smoothstep(bud, bud + 260.0 * unit, R);
     float ending = 1.0 - smoothstep(0.62, 0.92, e);
-    float lobes = mix(0.17, 0.07, dawn) * min(R, 620.0 * unit) * grown;
+    float lobes = mix(0.17, 0.07, dawn) * min(R, 620.0 * fold) * grown;
     float drips = (1.0 - dawn) * 3.2 * rim * grown;
     front = vec4(R, lobes, drips, min(rim, R * 0.50));
 
@@ -73,6 +74,8 @@ void main()
     drop0 = loose(d0, reach * 0.42, drop * 8.0, drop, far, R);
     drop1 = loose(d1, reach * 0.30, drop * 6.5, drop * 0.68, far, R);
     drop2 = loose(d2, reach * 0.60, drop * 8.5, drop * 0.82, far, R);
+
+    drop1.w = fold;
 
     // Where the wave ends. Shorter than its own radius while it is small: the button shows again
     // soon, with its new face.
