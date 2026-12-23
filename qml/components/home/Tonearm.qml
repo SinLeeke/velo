@@ -46,7 +46,7 @@ Item {
         id: down
         ParallelAnimation {
             NumberAnimation { target: arm; property: "up"; to: 1; duration: Math.max(1, Theme.vinyl.armUp * (1 - arm.up)); easing.type: Easing.OutCubic }
-            NumberAnimation { target: arm; property: "here"; to: 1; duration: Math.max(1, Theme.vinyl.armIn * 0.7); easing.type: Easing.OutCubic }
+            NumberAnimation { target: arm; property: "here"; to: 1; duration: Math.max(1, Theme.vinyl.armIn * 0.7 * (1 - arm.here)); easing.type: Easing.OutCubic }
             NumberAnimation { target: arm; property: "over"; to: 1; duration: Math.max(1, Theme.vinyl.armIn * (1 - 0.8 * arm.over)); easing.type: Easing.InOutCubic }
         }
         NumberAnimation { target: arm; property: "up"; to: 0; duration: Math.max(1, Theme.vinyl.armDrop); easing.type: Easing.InQuad }
