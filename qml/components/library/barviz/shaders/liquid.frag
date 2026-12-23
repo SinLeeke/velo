@@ -46,7 +46,7 @@ void main() {
     // The two colours turn slowly round each other.
     vec2 q = vec2(x * 0.012, h * 0.030);
     q += 0.9 * vec2(noise(q * 1.7 + vec2(t * 0.09, -flow.y * 0.10)), noise(q * 1.9 + vec2(5.2 - flow.y * 0.12, t * 0.07)));
-    float mixd = smoothstep(0.30, 0.70, noise(q * 2.1 + vec2(flow.y * 0.12, 3.0)));
+    float mixd = smoothstep(0.36, 0.64, noise(q * 2.1 + vec2(flow.y * 0.12, 3.0)));
     // Light nets under the surface.
     vec2 c = vec2(x * 0.058 + 0.8 * q.y - 250.0, h * 0.080 - 250.0), e = c;
     float net = 1.0, tc = t * 0.45 + flow.z * 0.45;
@@ -58,9 +58,9 @@ void main() {
     net = clamp(pow(abs(1.17 - pow(net / 5.0, 1.4)), 8.0), 0.0, 1.4);
 
     vec4 m = vec4(0.0);
-    float fill = 0.34 + 0.58 * exp(-deep / 9.0) + 0.25 * tones.x * exp(-deep / 26.0);
+    float fill = 0.20 + 0.85 * exp(-deep / 7.5) + 0.25 * tones.x * exp(-deep / 26.0);
     m.xy += wet * fill * body * 1.15 * vec2(1.0 - mixd, mixd);
-    m.xy += wet * net * (0.45 + 0.6 * tones.y) * exp(-deep / 24.0) * body * vec2(mixd, 1.0 - mixd);
+    m.xy += wet * net * (0.75 + 0.8 * tones.y) * exp(-deep / 30.0) * body * vec2(mixd, 1.0 - mixd);
     m.w += 0.10 * wet * net * exp(-deep / 12.0) * body;
     // The far side of the surface: a paler sheet between the two lines gives it a depth.
     float yb = swell(x + 9.0, 1.0);
@@ -83,7 +83,7 @@ void main() {
         vec2 cell = vec2(17.0, 46.0), g = vec2(x + 8.5 * K, h - flow.w * (6.0 + 6.0 * r0) - t * (3.0 + 5.0 * r0) + 46.0 * r0), id = floor(g / cell);
         float r = hash2(id + 23.0 * K), size = 0.6 + 1.5 * r * r;
         vec2 o = (fract(g / cell) - 0.5) * cell - vec2((hash2(id + 3.0) - 0.5) * 11.0 + sin(t * 1.7 + r * 20.0) * 1.6, (hash2(id + 7.0) - 0.5) * 34.0);
-        float bub = length(o) - size, seen = smoothstep(0.10, 0.45, level(x).x * (0.6 + 0.8 * r) + 0.25 * tones.z) * smoothstep(1.0, 5.0, deep) * wet * (1.0 - still);
+        float bub = length(o) - size, seen = smoothstep(0.10, 0.45, level(x).x * (0.6 + 0.8 * r) + 0.25 * tones.z) * smoothstep(1.0, 5.0, deep) * wet * (1.0 - still) * (1.0 - smoothstep(0.25, 0.7, s.edge));
         m.w += seen * body * (0.26 * (1.0 - smoothstep(0.2, 0.9, abs(bub))) + 0.55 * (1.0 - smoothstep(0.2, 0.8, length(o - vec2(-0.35, 0.35) * size))));
     }
     pour(m * (1.0 - 0.30 * still), s);

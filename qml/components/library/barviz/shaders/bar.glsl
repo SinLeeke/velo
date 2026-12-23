@@ -68,7 +68,7 @@ vec4 pour(vec4 m, Spot s) {
     m = max(m, 0.0);
     // The light ends softly before the roof of a tall island.
     float h = rail.z - s.at.y;
-    m *= 1.0 - smoothstep(58.0, 74.0, h) * step(90.0, pane.y);
+    m *= 1.0 - smoothstep(28.0, 73.0, h) * smoothstep(88.0, 150.0, pane.y);
     // Over the line of the rail there is ink: texts to the left, tools to the right, buttons between.
     float over = smoothstep(3.0, 20.0, h);
     float side = max(smoothstep(12.0, -12.0, s.at.x - ink.x), smoothstep(-12.0, 12.0, s.at.x - ink.y));
