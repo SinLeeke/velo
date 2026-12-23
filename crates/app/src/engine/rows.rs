@@ -4,7 +4,9 @@
 use std::path::Path;
 
 use serde_json::{Value, json};
-use velo_domain::{Album, Artist, ArtistRef, Device, ImageRef, LyricLine, Lyrics, Playlist, Track};
+use velo_domain::{
+    Album, Artist, ArtistRef, Device, ImageRef, LyricLine, Lyrics, Playlist, Track, pick_image,
+};
 
 pub const TRACK_ROLES: &str =
     "trackId,uri,title,artist,album,durationMs,imageUrl,liked,artistId,albumId,addedLabel,artistsJson";

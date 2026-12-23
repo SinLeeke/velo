@@ -8,7 +8,7 @@ use std::{
 
 use serde_json::{Value, json};
 use tokio::{sync::watch, task::AbortHandle};
-use velo_domain::{CoverArtService, MusicProvider, Result, VeloError};
+use velo_domain::{CoverArtService, Result, VeloError};
 use velo_player::session_api::{
     Session,
     social::{self, Friend, Person, Relation},

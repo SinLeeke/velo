@@ -408,11 +408,11 @@ impl SidebarCtl {
                 this.mosaic(&uri).await
             };
             drop(permit);
-            let mut inner = this.inner.lock().unwrap_or_else(|e| e.into_inner());
-            if inner.generation != ticket {
-                return;
-            }
             if let Some(path) = path {
+                let mut inner = this.inner.lock().unwrap_or_else(|e| e.into_inner());
+                if inner.generation != ticket {
+                    return;
+                }
                 inner.cached_images.insert(uri.clone(), file_url(&path));
                 if let Some(row) = inner.rows.iter_mut().find(|r| r["uri"] == uri) {
                     row["imageUrl"] = json!(file_url(&path));
@@ -422,7 +422,6 @@ impl SidebarCtl {
             }
             // Un fallo de red o el límite de Spotify no deja la fila gris hasta reiniciar: se vuelve
             // a pedir cuando la caché de portadas olvida ese fallo.
-            drop(inner);
             tokio::time::sleep(IMAGE_RETRY).await;
             let mut inner = this.inner.lock().unwrap_or_else(|e| e.into_inner());
             if inner.generation == ticket {
