@@ -15,6 +15,8 @@ ShaderEffect {
     property real shift: 0                           // px down, at once (the page scrolls)
     property real horizon: -1                        // y of the floor; < 0 = none
     property bool allowMotion: true
+    property real beams: 0                           // spotlights over the stage (0-1)
+    property real aside: 0                           // px the front has moved aside
     property real openLum: Theme.stage.lampOpen
     property color ground: Theme.bg
 
@@ -38,6 +40,8 @@ ShaderEffect {
     property real ex: Math.max(0.05, focusRect.width / 2 / Math.max(1, height))
     property real ey: Math.max(0.05, focusRect.height / 2 / Math.max(1, height))
     property real amount: level
+    property real beam: beams
+    readonly property real sway: aside / Math.max(1, height)
     property real floorAmt: horizon >= 0 ? 1 : 0
     property real _line: 0                           // stays while the floor fades
     onHorizonChanged: if (horizon >= 0) _line = horizon
@@ -47,6 +51,7 @@ ShaderEffect {
     Glide on ex {}
     Glide on ey {}
     Glide on floorAmt {}
+    Glide on beam {}
     // Not on the first frames: the room is lit from where it is.
     Component.onCompleted: Qt.callLater(() => { settled = true })
     readonly property vector4d spot: Qt.vector4d(cx, cy + shift / Math.max(1, height), ex, ey)

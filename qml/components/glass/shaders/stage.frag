@@ -22,6 +22,8 @@ layout(std140, binding = 0) uniform buf {
     float pulse;      // the music's bass, smoothed (0-1)
     float floorY;     // the horizon, in uv
     float floorAmt;   // 0 = no floor
+    float beam;       // the spotlights over the stage (0-1)
+    float sway;       // they follow what comes to the front (window heights)
     vec4 spot;        // the lamp: centre (uv), half extents (in window heights)
     vec4 ground;
     vec4 c0;
@@ -33,6 +35,12 @@ float luma(vec3 l) { return dot(l, vec3(0.2126, 0.7152, 0.0722)); }
 float lamp(vec2 d) { float k = 1.0 / (1.0 + dot(d, d)); return k * k; }
 
 vec3 A, B;
+// A spotlight from the rigging down to the front of the stage: a soft cone, brightest near its lamp.
+float cone(vec2 p, vec2 from, vec2 to, float wide) {
+    vec2 dir = normalize(to - from), v = p - from;
+    float along = dot(v, dir), across = abs(v.x * dir.y - v.y * dir.x), w = wide * (0.25 + along);
+    return exp(-across * across / (w * w)) * smoothstep(0.0, 0.25, along) * exp(-0.85 * along);
+}
 // xyz: the light at p; heart: how close to the middle of the lamp.
 vec3 lightAt(vec2 p, out float heart) {
     float t = phase;
@@ -50,6 +58,15 @@ vec3 lightAt(vec2 p, out float heart) {
     vec2 q1 = vec2(aspect * (0.10 + 0.08 * sin(2.0 * t + 4.0)), 0.98 + 0.06 * cos(t + 0.8));
     light += 0.34 * lamp((w - q0) / (0.36 * grow)) * mix(B, A, 0.15);
     light += 0.26 * lamp((w - q1) / (0.34 * grow)) * mix(A, B, 0.20);
+    if (beam > 0.0) {
+        vec2 to = vec2(fc.x + sway, spot.y + spot.w * 0.55);
+        float b0 = cone(p, vec2(fc.x - 0.62 + 0.05 * sin(2.0 * t), -0.34), to + vec2(0.05, 0.0), 0.115);
+        float b1 = cone(p, vec2(fc.x + 0.66 + 0.05 * cos(3.0 * t), -0.34), to - vec2(0.05, 0.0), 0.100);
+        float b2 = cone(p, vec2(fc.x + 0.5 * sway, -0.45), to, 0.21);
+        float all = beam * (1.0 + 0.4 * pulse);
+        light += all * (1.05 * b0 * mix(A, B, 0.15) + 0.95 * b1 * mix(B, A, 0.15) + 0.55 * b2 * mix(A, B, 0.5));
+        heart = max(heart, min(1.0, all * 0.50 * max(b0, b1)));
+    }
     return light;
 }
 

@@ -1016,21 +1016,30 @@ QtObject {
     readonly property QtObject stage: QtObject {
         id: stage
         readonly property int edge: theme.px(16)                 // from the window to a floating piece
-        readonly property int dock: theme.px(60)
-        readonly property int dockTop: theme.px(56)              // under the window controls
-        readonly property int dockRadius: dock / 2
-        readonly property int dockMax: theme.px(640)
+        readonly property int dock: theme.px(72)                 // the side bar put away: a column of pieces
+        readonly property int dockTop: theme.px(50)              // under the window controls
+        readonly property int dockRadius: theme.px(26)
+        readonly property int tile: theme.px(44)                 // one piece of the bar
+        readonly property int tileRadius: theme.px(14)
+        readonly property int tilePitch: theme.px(50)
+        readonly property int railPad: (dock - tile) / 2
+        readonly property int railGroup: theme.px(14)            // room of the short line between groups
+        readonly property int footTile: theme.px(36)
+        readonly property int footTileShort: theme.px(32)
+        readonly property int footRadius: theme.px(13)
+        readonly property int railShort: theme.px(560)           // a bar shorter than this takes smaller pieces at its foot
+        property real side: dock                                 // its width now (Library writes it: dock … drawer)
         readonly property int searchRest: theme.px(230)
         readonly property int searchOpen: theme.px(440)
-        readonly property int drawer: theme.px(300)              // the dock opened: the whole library
-        readonly property int drawerRadius: theme.px(28)
+        readonly property int drawer: theme.px(292)              // the bar open: names, filters, order
+        readonly property int pageMin: theme.px(560)             // with less than this left, it opens over the page
         readonly property int gap: theme.px(28)                  // from the dock to the page's text
-        readonly property int left: edge + dock + gap
+        readonly property real left: edge + side + gap           // where the page's text begins
         readonly property int right: theme.px(28)
         readonly property int strip: theme.px(60)                // height the top pieces take
         readonly property int stripY: theme.px(14)
         readonly property int veil: theme.px(96)                 // the ceiling's shade over what scrolls under it
-        readonly property int drawerMs: 380 * theme.motion.scale
+        readonly property int drawerMs: 420 * theme.motion.scale
 
         // The island: at rest and grown with a view inside.
         readonly property int islandGap: theme.px(16)            // from the window's foot

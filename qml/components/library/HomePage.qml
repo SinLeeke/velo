@@ -426,7 +426,7 @@ Item {
                 width: parent.width
                 visible: count > 0
                 hero: page.heroSide
-                middle: page.width / 2 - content.x + Theme.stage.dock / 2
+                middle: (page.width + Theme.stage.side) / 2 - content.x
                 effectsAllowed: page.effectsAllowed
                 model: Backend.Library.quickAccess
                 onFocused: viewport.contentY = viewport.originY

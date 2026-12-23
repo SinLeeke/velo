@@ -36,6 +36,7 @@ Item {
         category: "layout"
         // The island already says what plays: the panel is an extra, off until asked for.
         property bool nowPlayingSheet: false
+        property bool sidebarOpen: false
     }
     readonly property bool sidePanelFits: width - queueInset - Theme.stage.left - Theme.resize.minPage
                                           >= Theme.sidePanel.width + 2 * Theme.frame.gutter
@@ -49,13 +50,26 @@ Item {
     // Height of everything stuck to the bottom (player bar + «Reproduciendo en…» strip); Main docks the queue and the device picker above it.
     readonly property real bottomReserve: Theme.stage.reserve + remoteStrip.reserve
     readonly property alias remoteStrip: remoteStrip
-    // The library is a dock of glass at the left (icons and covers); «Tu biblioteca» opens the whole of
-    // it over the page (`libraryDrawer`), with its search, its filters and its order.
+    // The side bar: open (names, filters, order) or put away (a column of pieces), as the user left it.
+    // Open, the page makes room for it; where that would leave too little page it opens over it
+    // (`libraryDrawer`) and closes when it has been used.
     property bool libraryDrawer: false
-    readonly property bool sidebarRail: true
+    property alias sidebarOpen: panelStore.sidebarOpen
+    readonly property bool sidebarFits: width - rightInset - 2 * Theme.stage.edge - Theme.stage.drawer - Theme.stage.gap >= Theme.stage.pageMin
+    readonly property bool sidebarDocked: sidebarOpen && sidebarFits
+    readonly property bool sidebarRail: !sidebarDocked && !libraryDrawer
+    onSidebarFitsChanged: libraryDrawer = false
+    // One number moves the bar, its pieces and the page beside it.
+    property real sideNow: sidebarDocked ? Theme.stage.drawer : Theme.stage.dock
+    property bool sideReady: false
+    Behavior on sideNow { enabled: root.sideReady && Theme.motion.scale > 0; NumberAnimation { duration: Theme.stage.drawerMs; easing.type: Easing.OutQuint } }
+    Binding { target: Theme.stage; property: "side"; value: root.sideNow }
     readonly property real sidebarWidth: Theme.stage.left
-    function toggleRail() { libraryDrawer = !libraryDrawer }
-    readonly property real stageAxis: width / 2 + Theme.stage.dock / 2
+    function toggleRail() {
+        if (sidebarFits) sidebarOpen = !sidebarOpen
+        else libraryDrawer = !libraryDrawer
+    }
+    readonly property real stageAxis: (width + Theme.stage.side) / 2
     readonly property real titleInset: Theme.size.titleBar
     // Windows-style caption buttons sit at the top right of the title strip; keep clear of them.
     readonly property real chromeTrailing: Backend.Settings.windowControls === "windows" ? 3 * Theme.windowControls.buttonWidth : 0
@@ -351,14 +365,13 @@ Item {
         region: Qt.rect(0, 0, Theme.stage.edge * 2 + Theme.stage.drawer, root.height)
         property real slide: root.libraryDrawer ? 1 : 0
         Behavior on slide { enabled: Theme.motion.scale > 0; NumberAnimation { duration: Theme.stage.drawerMs; easing.type: Easing.OutQuint } }
-        readonly property real room: root.height - Theme.stage.dockTop - Theme.stage.edge - remoteStrip.reserve
-        readonly property real restHeight: Math.min(room, Theme.stage.dockMax)
         x: Theme.stage.edge
-        y: Theme.stage.dockTop + Math.round((room - height) / 2)
+        y: Theme.stage.dockTop
         z: root.libraryDrawer || slide > 0 ? 30 : 6
-        width: Theme.stage.dock + (Theme.stage.drawer - Theme.stage.dock) * slide
-        height: restHeight + (room - restHeight) * slide
-        rail: !root.libraryDrawer
+        width: Math.max(root.sideNow, Theme.stage.dock + (Theme.stage.drawer - Theme.stage.dock) * slide)
+        height: root.height - Theme.stage.dockTop - Theme.stage.edge - remoteStrip.reserve
+        openness: Math.max(0, Math.min(1, (width - Theme.stage.dock) / Math.max(1, Theme.stage.drawer - Theme.stage.dock)))
+        rail: root.sidebarRail
         floating: root.libraryDrawer
         onRailToggled: root.toggleRail()
         currentPage: root.pageKind
@@ -377,12 +390,63 @@ Item {
         onPressed: root.libraryDrawer = false
         onWheel: wheel => wheel.accepted = true
     }
+    Shortcut { sequence: "Ctrl+B"; enabled: root.visible; onActivated: root.toggleRail() }
+    // The name of the piece under the pointer, at its side.
+    Item {
+        id: railTag
+        objectName: "sidebarTag"
+        readonly property bool shown: librarySidebar.rail && librarySidebar.tagText !== ""
+        property string words: ""
+        property real at: 0
+        function take() { if (shown) { words = librarySidebar.tagText; at = librarySidebar.tagY } }
+        onShownChanged: take()
+        Connections { target: librarySidebar; function onTagTextChanged() { railTag.take() } function onTagYChanged() { railTag.take() } }
+        z: 32
+        enabled: false
+        x: librarySidebar.x + Theme.stage.dock + Theme.px(10) + (shown ? 0 : -Theme.px(6))
+        y: Math.round(librarySidebar.y + at - height / 2)
+        width: Math.min(Theme.px(280), tagWords.implicitWidth + 2 * Theme.px(14))
+        height: Theme.px(36)
+        opacity: shown ? 1 : 0
+        visible: opacity > 0
+        Behavior on opacity { NumberAnimation { duration: Math.max(1, Theme.motion.instant) } }
+        Behavior on x { enabled: Theme.motion.scale > 0; NumberAnimation { duration: Theme.motion.fast; easing.type: Easing.OutCubic } }
+        Rectangle {   // its beak
+            width: Theme.px(12); height: width
+            x: -width * 0.32
+            anchors.verticalCenter: parent.verticalCenter
+            rotation: 45
+            radius: Theme.px(3)
+            antialiasing: true
+            color: Theme.surface2
+        }
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.px(12)
+            color: Theme.surface2
+            RectangularShadow { z: -1; anchors.fill: parent; radius: parent.radius; offset.y: Theme.px(6); blur: Theme.px(22); color: Theme.stage.shadow }
+        }
+        LibraryLabel {
+            id: tagWords
+            x: Theme.px(14)
+            width: parent.width - 2 * x
+            anchors.verticalCenter: parent.verticalCenter
+            text: railTag.words
+            font.weight: Theme.type.semibold
+        }
+    }
     Shortcut { sequence: "Escape"; enabled: root.libraryDrawer && root.visible; onActivated: root.libraryDrawer = false }
-    // Atrás | Adelante: bare glyphs over the page's own left edge; they show when there is a way.
+    // The strip: Atrás | Adelante at the page's left edge, the search at its right; one line, one material.
+    ButtonBody {
+        kind: "field"
+        z: 6.5
+        x: navigation.x; width: navigation.width
+        y: searchBox.y; height: searchBox.height
+        rim: Theme.controlBorder
+    }
     Row {
         id: navigation
-        readonly property real beside: Theme.stage.left - Theme.space.sm
-        x: beside
+        x: Theme.stage.left
         y: Theme.stage.stripY
         z: 7
         IconButton { id: backButton; glassLensEnabled: false; text: qsTr("Atrás"); iconSource: Qt.resolvedUrl("../icons/arrow_back.svg"); enabled: root.historyIndex > 0; onClicked: root.goBack() }
@@ -392,8 +456,9 @@ Item {
     // T8: the window's sleep-timer indicator (TitleBar) sits just left of Ajustes; Main tells its
     // width here and the box keeps clear of it as of the buttons.
     property real titleTimerWidth: 0
-    readonly property real titleTrailingReserve: width - windowTools.x + Theme.space.md
-    readonly property real searchRight: windowTools.x - Theme.searchBox.gap
+    readonly property real stripEnd: width - rightInset - Theme.stage.right - chromeTrailing
+    readonly property real titleTrailingReserve: width - stripEnd + Theme.space.md
+    readonly property real searchRight: stripEnd
                                         - (titleTimerWidth > 0 ? titleTimerWidth + Theme.space.md : 0)
     SearchBox {
         id: searchBox
@@ -411,34 +476,6 @@ Item {
         onNavigate: (kind, itemId, owner) => root.navigate(kind, itemId, owner)
     }
     readonly property alias searchBox: searchBox
-    // Ajustes | tema. Only the caption buttons push them.
-    Row {
-        id: windowTools
-        anchors.right: parent.right
-        anchors.rightMargin: Theme.stage.edge + root.chromeTrailing
-        y: navigation.y
-        z: 7
-        // No hay settings.svg de Material Symbols Rounded en el repo: tune.svg es el más cercano.
-        IconButton {
-            id: settingsButton
-            objectName: "openSettingsButton"
-            glassLensEnabled: false
-            text: qsTr("Ajustes")
-            iconSource: Qt.resolvedUrl("../icons/tune.svg")
-            active: root.pageKind === "settings"
-            activeInk: Theme.accent
-            toggle: true
-            onClicked: root.openSettings("")
-        }
-        IconButton {
-            id: themeButton
-            glassLensEnabled: false
-            text: Theme.dark ? qsTr("Usar tema claro") : qsTr("Usar tema oscuro")
-            iconSource: Theme.dark ? Qt.resolvedUrl("../icons/light_mode.svg") : Qt.resolvedUrl("../icons/dark_mode.svg")
-            // Main.qml photographs the window and crossfades to the new theme (A1).
-            onClicked: Backend.Settings.theme = Theme.dark ? "light" : "dark"
-        }
-    }
     Loader {
         id: audioNotice
         objectName: "audioSetupNotice"
@@ -656,7 +693,7 @@ Item {
         }
         // On the axis of what the page shows, and never over the dock.
         readonly property real axis: root.stageAxis
-        maxWidth: 2 * Math.min(axis - Theme.stage.edge - Theme.stage.dock - Theme.space.md, root.width - Theme.stage.edge - axis)
+        maxWidth: 2 * Math.min(axis - Theme.stage.edge - Theme.stage.side - Theme.space.md, root.width - Theme.stage.edge - axis)
         maxViewHeight: root.height - Theme.stage.islandH - Theme.stage.islandGap - Theme.stage.strip - remoteStrip.reserve
         sidePanelActive: root.sidePanelWanted
         onSidePanelToggled: root.sidePanelWanted = !root.sidePanelWanted
@@ -692,5 +729,5 @@ Item {
     readonly property alias creditsDialog: creditsDialog
     Shortcut { sequence: "Alt+Left"; enabled: root.visible; onActivated: root.goBack() }
     Shortcut { sequence: "Alt+Right"; enabled: root.visible; onActivated: root.goForward() }
-    Component.onCompleted: { noticeOn = noticeWanted; navigate("home", "", "") }
+    Component.onCompleted: { noticeOn = noticeWanted; navigate("home", "", ""); Qt.callLater(() => { sideReady = true }) }
 }
