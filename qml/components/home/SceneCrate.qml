@@ -27,7 +27,7 @@ FocusScope {
     signal menuRequested(Item piece, var entry, real x, real y)
 
     readonly property real side: Math.round(Theme.scenes.crateSide * unit)
-    readonly property real floorY: side * (1 + Theme.scenes.crateRise) + Theme.px(4)
+    readonly property real floorY: side * (1 + Theme.scenes.crateRise) + Theme.scenes.crateSky * unit
     height: floorY + side * 0.26
     readonly property real climb: side * Theme.scenes.crateClimb   // the floor, seen from above, rises to the back
     function floorAt(t) { return floorY - climb * (1 - size(t)) }
@@ -89,10 +89,10 @@ FocusScope {
         const top = floorAt(t) - side * (k + size(t) * Theme.scenes.crateRise)
         const before = t > 0 ? along(t - 1) + half_ * size(t - 1) : -1e9
         if (py >= top && px <= mid + wide && px >= mid - wide && (px > before || py < floorAt(t - 1) - side * size(t - 1))) return current
-        const x = px > mid + wide ? px - apart * k : px
+        const past = px > mid + wide, x = past ? px - apart * k : px     // what shows past the one that is up is the next
         const s = (far_ - x) / (far_ - near_ - half_)
         if (s <= 0) return -1
-        const at = Math.max(0, Math.ceil((1 / s - 1) / back)), found = first + at
+        const at = Math.max(past ? t + 1 : 0, Math.ceil((1 / s - 1) / back)), found = first + at
         if (found >= count || at > deep || py < floorAt(at) - side * size(at) - Theme.px(6)) return -1
         return px < near_ - half_ ? -1 : found
     }
@@ -102,9 +102,17 @@ FocusScope {
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         property int over: -1
-        function look(mouse) { over = crate.hit(mouse.x, mouse.y); if (over >= 0 && crate.steady) crate.chosen = over }
+        property point last
+        // Only a pointer that moves chooses: the page or the keyboard may bring other sleeves under a still one.
+        function look(mouse) {
+            const at = mapToItem(null, mouse.x, mouse.y), still = at.x === last.x && at.y === last.y
+            last = at
+            over = crate.hit(mouse.x, mouse.y)
+            if (over >= 0 && crate.steady && !still) crate.chosen = over
+        }
         onPositionChanged: mouse => look(mouse)
         onPressed: mouse => { look(mouse); if (over < 0) mouse.accepted = false }
+        onEntered: { last = mapToItem(null, mouseX, mouseY); over = crate.hit(mouseX, mouseY) }     // it may be the page that moved
         onExited: over = -1
         onClicked: mouse => {
             if (!crate.piece) return
@@ -151,12 +159,12 @@ FocusScope {
             // The scene takes the mouse for all of them (`hit`).
             containmentMask: QtObject { function contains(point: point): bool { return false } }
             text: name
-            focusPolicy: index === crate.current ? Qt.TabFocus : Qt.NoFocus
+            focusPolicy: index === crate.current || activeFocus ? Qt.TabFocus : Qt.NoFocus
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("%1, %2").arg(name).arg(about)
             Accessible.description: qsTr("Abrir")
             onActiveFocusChanged: if (activeFocus) crate.chosen = index
-            function step(by) { crate.leaf(by); if (crate.piece) crate.piece.forceActiveFocus(Qt.TabFocusReason) }
+            function step(by) { const next = list.itemAt(Math.max(0, Math.min(crate.count - 1, crate.current + by))); if (next) next.forceActiveFocus(Qt.TabFocusReason) }
             Keys.onLeftPressed: step(-1)
             Keys.onRightPressed: step(1)
             Keys.onReturnPressed: clicked()
@@ -275,7 +283,7 @@ FocusScope {
                 readonly property bool sounds: crate.piece !== null && crate.piece.uri === Backend.Player.contextUri
                 text: !crate.piece ? "" : sounds ? qsTr("Sonando · %1").arg(crate.piece.about) : crate.piece.about
                 horizontalAlignment: tag.after ? Text.AlignLeft : Text.AlignRight
-                color: sounds ? Theme.accent : Theme.textSecondary
+                color: Theme.text                    // the lamp is near: a softer ink would not read
                 font.pixelSize: Theme.scenes.small(crate.unit)
                 font.weight: Theme.type.medium
             }

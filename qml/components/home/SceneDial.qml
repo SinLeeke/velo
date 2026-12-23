@@ -73,14 +73,17 @@ FocusScope {
 
     HoverHandler {
         id: hand
+        property point last
         onPointChanged: {
-            if (!dial.steady || dial.count === 0) return
+            const still = point.scenePosition.x === last.x && point.scenePosition.y === last.y
+            last = point.scenePosition
+            if (!dial.steady || still || !hovered || dial.count === 0) return     // only a pointer that moves tunes
             const f = Math.max(-0.3, Math.min(dial.count - 0.7, (point.position.x - dial.start) / dial.pitch)), k = Math.round(f), d = f - k
             dial.touched = true
             dial.tuned = Math.max(0, Math.min(dial.count - 1, k))
             dial.aim = k + 1.7 * d * Math.abs(d)     // it holds on to each station, then lets go
         }
-        onHoveredChanged: if (!hovered) { const a = dial.airing(); dial.tune(a >= 0 ? a : dial.tuned) }
+        onHoveredChanged: if (hovered) last = point.scenePosition; else { const a = dial.airing(); dial.tune(a >= 0 ? a : dial.tuned) }
     }
     WheelHandler {
         acceptedModifiers: Qt.ShiftModifier
@@ -174,12 +177,12 @@ FocusScope {
             text: name === "" ? qsTr("Radio para ti") : name
             hoverEnabled: true
             padding: 0
-            focusPolicy: index === dial.tuned ? Qt.TabFocus : Qt.NoFocus
+            focusPolicy: index === dial.tuned || activeFocus ? Qt.TabFocus : Qt.NoFocus
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("%1, %2").arg(text).arg(about)
             Accessible.description: onAir && Backend.Player.isPlaying ? qsTr("Pausar") : qsTr("Reproducir %1").arg(text)
             onActiveFocusChanged: if (activeFocus) dial.tune(index)
-            function step(by) { dial.tune(dial.tuned + by); if (dial.station) dial.station.forceActiveFocus(Qt.TabFocusReason) }
+            function step(by) { const next = list.itemAt(Math.max(0, Math.min(dial.count - 1, dial.tuned + by))); if (next) next.forceActiveFocus(Qt.TabFocusReason) }
             Keys.onLeftPressed: step(-1)
             Keys.onRightPressed: step(1)
             Keys.onReturnPressed: clicked()

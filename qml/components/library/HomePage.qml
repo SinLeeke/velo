@@ -88,7 +88,9 @@ Item {
     function bring(section) {
         const top = content.y + section.y, bottom = top + section.height
         if (top >= scrolled && bottom <= scrolled + height - Theme.stage.reserve) return
-        viewport.contentY = viewport.originY + Math.max(0, Math.min(top - Theme.stage.strip * 0.5, viewport.contentHeight - height))
+        // Clear of the strip if it fits; if not, its foot wins, but never over half of its title.
+        const to = Math.max(top - Theme.stage.strip, Math.min(bottom - height + Theme.stage.reserve, top - Theme.stage.strip * 0.5))
+        viewport.contentY = viewport.originY + Math.max(0, Math.min(to, viewport.contentHeight - height))
     }
     // The scenes' menu, built the first time one is asked for.
     function openMenu(piece, of, x, y) {
@@ -542,7 +544,7 @@ Item {
                 topPadding: Theme.scenes.air
                 spacing: Theme.scenes.titleGap
                 visible: playlistList.count > 0
-                SceneLight { page: page; section: playlistSection; art: playlistList.light; level: 1.3; spot: Qt.rect(playlistList.lampSpot.x, playlistList.y + playlistList.lampSpot.y, playlistList.lampSpot.width, playlistList.lampSpot.height); floorAt: playlistList.y + playlistList.floorY - playlistList.side * 0.1 }
+                SceneLight { page: page; section: playlistSection; art: playlistList.light; level: 1.2; beam: 0.12; spot: Qt.rect(playlistList.lampSpot.x, playlistList.y + playlistList.lampSpot.y, playlistList.lampSpot.width, playlistList.lampSpot.height); floorAt: playlistList.y + playlistList.floorY - playlistList.side * 0.1 }
                 SectionHeading { text: qsTr("Tus playlists") }
                 SceneCrate {
                     id: playlistList
