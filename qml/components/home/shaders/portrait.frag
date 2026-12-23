@@ -67,7 +67,7 @@ void main() {
             // Towards the edge only what is bright holds on (what is dark, on paper).
             float holds = mix(1.0 - l, l, dark);
             body *= mix(smoothstep(0.05, 0.55, holds + body * 0.75), 1.0, smoothstep(0.45, 0.95, body));
-            body *= smoothstep(1.0, 0.74, max(in_.x, in_.y));
+            body *= smoothstep(1.0, 0.70, max(in_.x, in_.y)) * smoothstep(-0.98, -0.48, p.y + wob * 0.5);
             // Lit: a deep curve and the two lights raking the sides. Waiting: its own colour, dim.
             vec3 deep = mix(face, face * face * (3.0 - 2.0 * face), 0.55);
             float rim = smoothstep(0.15, 0.95, length(p * vec2(1.0, 0.7)));

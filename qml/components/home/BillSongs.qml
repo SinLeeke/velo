@@ -150,11 +150,10 @@ Item {
             id: grid
             x: -Theme.trackList.rowInset
             width: parent.width + Theme.trackList.rowInset
-            columns: songs.columns
-            rows: Math.ceil(songs.shown / columns)
+            rows: Math.max(1, Math.ceil(songs.shown / songs.columns))
             flow: Grid.TopToBottom
             columnSpacing: Theme.space.lg
-            readonly property real cell: (width - (columns - 1) * columnSpacing) / columns
+            readonly property real cell: (width - (songs.columns - 1) * columnSpacing) / songs.columns
             Repeater {
                 model: songs.model
                 delegate: Loader {
