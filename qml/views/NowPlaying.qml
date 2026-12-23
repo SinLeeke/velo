@@ -576,6 +576,8 @@ FocusScope {
                 circular: root.circular
                 tiltEnabled: !root.morphing
                 reactive: !root.morphing && !root.idle
+                room: stage
+                roomRect: stage.coverRect
                 // v0.9.2: a click on the art toggles circle ↔ square.
                 artName: root.circular ? qsTr("Carátula: cambiar a cuadrada")
                                        : qsTr("Carátula: cambiar a circular")

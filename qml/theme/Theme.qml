@@ -2180,5 +2180,12 @@ QtObject {
             recoil: 1.5,           // when it snaps
             recall: 5              // pull on a droplet towards the nearest mass
         })
+        // The big cover as a block of acrylic (nowplaying/CoverArt), x its side.
+        readonly property real coverDepth: 0.020    // how much of its lower side shows at rest ...
+        readonly property real coverSwing: 0.034    // ... and how much more of a side at full tilt
+        readonly property real coverBevel: 0.030    // polished rim
+        readonly property real coverPress: 0.985    // lift while pressed
+        readonly property size coverMirror: Qt.size(64, 40)   // px of the scene it mirrors
+        readonly property var coverContact: ({ blur: theme.px(13), alpha: theme.dark ? 0.55 : 0.30 })
     }
 }
