@@ -175,7 +175,7 @@ impl ActionsCtl {
                 if !account.signed_in {
                     return Err(VeloError::NotAuthenticated);
                 }
-                if !account.is_premium {
+                if account.premium_missing() {
                     return Err(VeloError::PremiumRequired);
                 }
                 if !this.env.audio.ensure_ready().await || !this.player.playback_current(generation)
@@ -363,7 +363,7 @@ impl ActionsCtl {
         if !account.signed_in {
             return Err(super::user_message(&VeloError::NotAuthenticated));
         }
-        if !account.is_premium {
+        if account.premium_missing() {
             return Err(super::user_message(&VeloError::PremiumRequired));
         }
         if !self.env.audio.ensure_ready().await {
@@ -563,12 +563,11 @@ impl ActionsCtl {
             if speaking(&engine) {
                 return;
             }
+            let language =
+                velo_player::dj::expected_language(&this.env.prefs.settings().playback.dj_language);
             let clip = tokio::time::timeout(
                 Duration::from_secs(8),
-                velo_player::dj::fetch_phrase_voice(
-                    engine.session(),
-                    "Hola, así sueno yo cuando soy tu DJ.",
-                ),
+                velo_player::dj::fetch_sample_voice(engine.session(), &language),
             )
             .await;
             if !current() || speaking(&engine) {
@@ -1346,6 +1345,7 @@ mod tests {
             );
             env.account.view.send_modify(|v| {
                 v.signed_in = true;
+                v.user_id = "u".into();
                 v.is_premium = false;
             });
             actions.start_dj();

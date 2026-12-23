@@ -47,11 +47,14 @@ impl SessionSource for EngineSession {
     }
 }
 
-/// `Account.audioReady` / `Account.audioBusy`.
+/// `Account.audioReady` / `Account.audioBusy` / `Account.audioNeedsLogin`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AudioView {
     pub ready: bool,
     pub busy: bool,
+    /// Solo el usuario puede arreglarlo (autorizar el audio). `false` mientras conecta o
+    /// reconecta: ahí no hay nada que pedirle.
+    pub needs_login: bool,
 }
 
 /// After an unexpected stop (network loss): retry this many times, then wait for the user.
@@ -59,6 +62,13 @@ const RECONNECT_DELAYS: [Duration; 3] = [
     Duration::from_secs(2),
     Duration::from_secs(10),
     Duration::from_secs(30),
+];
+/// Al arrancar: un intento inmediato y luego el mismo backoff que al reconectar.
+const STARTUP_DELAYS: [Duration; 4] = [
+    Duration::ZERO,
+    RECONNECT_DELAYS[0],
+    RECONNECT_DELAYS[1],
+    RECONNECT_DELAYS[2],
 ];
 const EXIT_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -304,6 +314,7 @@ impl AudioCtl {
         }
         let result = self.launch_if_current(false, Some(ticket)).await;
         if let Err(e) = &result {
+            self.view.send_modify(|v| v.needs_login = true);
             self.fail(e);
         }
         result
@@ -335,12 +346,43 @@ impl AudioCtl {
         let this = self.clone();
         self.rt.spawn(async move {
             if !login::has_stored_login(login::keyring_store()).await {
+                this.view.send_modify(|v| v.needs_login = true);
                 return;
             }
-            if let Err(e) = this.launch(false).await {
-                tracing::warn!(error = %e, "audio engine unavailable at startup");
-            }
+            let generation = this.generation.load(Ordering::SeqCst);
+            let connector = this.clone();
+            let mut retry = None;
+            this.connect_stored(generation, &STARTUP_DELAYS, move || {
+                let this = connector.clone();
+                let expected = retry.replace(generation);
+                async move { this.launch_if_current(false, expected).await }
+            })
+            .await;
         });
+    }
+
+    /// Conecta con el login guardado sin molestar: reintenta con backoff y solo al rendirse
+    /// marca que hace falta el usuario.
+    async fn connect_stored<F, Fut>(&self, generation: u64, delays: &[Duration], mut launch: F)
+    where
+        F: FnMut() -> Fut,
+        Fut: std::future::Future<Output = Result<(), PlayerError>>,
+    {
+        for delay in delays {
+            tokio::time::sleep(*delay).await;
+            // Cerrar sesión o «Activar» a mano ya lo resolvieron.
+            if self.generation.load(Ordering::SeqCst) != generation || self.engine().is_some() {
+                return;
+            }
+            match launch().await {
+                Ok(()) => return,
+                Err(PlayerError::NotSignedIn) => break,
+                Err(e) => tracing::warn!(error = %e, "audio engine unavailable at startup"),
+            }
+        }
+        if self.generation.load(Ordering::SeqCst) == generation && self.engine().is_none() {
+            self.view.send_modify(|v| v.needs_login = true);
+        }
     }
 
     /// `Account.enableAudio()`: the one-time browser login, then the engine.
@@ -361,7 +403,10 @@ impl AudioCtl {
                 tracing::warn!(error = %e, "enabling audio failed");
                 this.fail(&e);
             }
-            this.view.send_modify(|v| v.busy = false);
+            this.view.send_modify(|v| {
+                v.busy = false;
+                v.needs_login |= !v.ready;
+            });
         });
     }
 
@@ -523,6 +568,7 @@ impl AudioCtl {
                     .send_modify(|v| v.playback_error = true);
                 if matches!(e, PlayerError::NotSignedIn) {
                     let _ = login::forget_login(durable).await;
+                    self.view.send_modify(|v| v.needs_login = true);
                 }
                 if !interactive {
                     self.view.send_modify(|v| v.busy = false);
@@ -572,7 +618,10 @@ impl AudioCtl {
         let mut stopped = engine.stopped();
         let availability = Arc::downgrade(&engine);
         *slot = Some(engine);
-        self.view.send_modify(|v| v.ready = true);
+        self.view.send_modify(|v| {
+            v.ready = true;
+            v.needs_login = false;
+        });
         drop(slot);
         self.rt.spawn(async move {
             if let Some(engine) = availability.upgrade() {
@@ -625,8 +674,21 @@ impl AudioCtl {
                     let _ = self.errors.send(error.to_string());
                 }
             }
+            if let Some(language) = &state.dj.language {
+                self.remember_dj_language(language);
+            }
             self.state.send_replace(state);
         })
+    }
+
+    /// Se guarda para nombrar bien las voces también antes de que el DJ vuelva a hablar.
+    fn remember_dj_language(&self, language: &str) {
+        let preferences = self.preferences.read().unwrap_or_else(|e| e.into_inner());
+        if let Some(prefs) = preferences.as_ref()
+            && prefs.settings().playback.dj_language != language
+        {
+            prefs.update_settings(|s| s.playback.dj_language = language.to_owned());
+        }
     }
 
     fn with_current_engine(&self, generation: u64, publish: impl FnOnce()) -> bool {
@@ -652,6 +714,7 @@ impl AudioCtl {
             .record(std::time::Instant::now())
         {
             let message = "La sesión de audio se desconecta repetidamente. Reactiva la reproducción en Ajustes.".to_string();
+            self.view.send_modify(|v| v.needs_login = true);
             let _ = self.failures.send(message.clone());
             let _ = self.errors.send(message);
             return;
@@ -670,6 +733,7 @@ impl AudioCtl {
             }
         }
         if self.generation.load(Ordering::SeqCst) == generation && self.engine().is_none() {
+            self.view.send_modify(|v| v.needs_login = true);
             self.fail(&PlayerError::Stopped);
         }
     }
@@ -719,7 +783,10 @@ impl AudioCtl {
     pub fn sign_out(self: &Arc<Self>) {
         let detached = self.detach();
         self.cancellation.send_modify(|v| *v = v.wrapping_add(1));
-        self.view.send_replace(AudioView::default());
+        self.view.send_replace(AudioView {
+            needs_login: true,
+            ..AudioView::default()
+        });
         let this = self.clone();
         self.rt.spawn(async move {
             let _operation = this.operation.lock().await;
@@ -787,6 +854,91 @@ fn private_session_needs_apply(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Los carteles del arranque: mientras conecta o reconecta no se pide nada al usuario.
+    #[tokio::test(start_paused = true)]
+    async fn the_login_is_asked_only_after_giving_up() {
+        let (errors, mut toasts) = broadcast::channel(8);
+        let audio = AudioCtl::new(tokio::runtime::Handle::current(), errors, "Velo");
+
+        // Sin red al arrancar: reintenta en silencio y solo al rendirse lo pide.
+        let mut attempts = 0;
+        audio
+            .connect_stored(0, &STARTUP_DELAYS, || {
+                attempts += 1;
+                assert!(!audio.view.borrow().needs_login, "intento {attempts}");
+                async { Err(PlayerError::OAuthNetwork) }
+            })
+            .await;
+        assert_eq!(attempts, 1 + RECONNECT_DELAYS.len());
+        assert!(audio.view.borrow().needs_login);
+        assert!(toasts.try_recv().is_err(), "el arranque no lanza carteles");
+
+        // El login guardado ya no vale: no tiene sentido reintentar.
+        audio.view.send_modify(|v| v.needs_login = false);
+        let mut attempts = 0;
+        audio
+            .connect_stored(0, &STARTUP_DELAYS, || {
+                attempts += 1;
+                async { Err(PlayerError::NotSignedIn) }
+            })
+            .await;
+        assert_eq!(attempts, 1);
+        assert!(audio.view.borrow().needs_login);
+
+        // Conecta al segundo intento: nunca se pidió nada.
+        audio.view.send_modify(|v| v.needs_login = false);
+        let mut attempts = 0;
+        audio
+            .connect_stored(0, &STARTUP_DELAYS, || {
+                attempts += 1;
+                let result = if attempts == 1 {
+                    Err(PlayerError::SessionTimeout)
+                } else {
+                    Ok(())
+                };
+                async move { result }
+            })
+            .await;
+        assert_eq!(attempts, 2);
+        assert!(!audio.view.borrow().needs_login);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_dropped_session_asks_for_the_login_only_when_the_budget_runs_out() {
+        let (errors, mut toasts) = broadcast::channel(8);
+        let audio = AudioCtl::new(tokio::runtime::Handle::current(), errors, "Velo");
+        audio.view.send_modify(|v| v.ready = true);
+        assert!(audio.retire(0));
+        assert!(!audio.view.borrow().needs_login, "reconectando");
+        for _ in 0..6 {
+            audio
+                .reconnects
+                .lock()
+                .unwrap()
+                .record(std::time::Instant::now());
+        }
+        audio.stopped(0).await;
+        assert!(audio.view.borrow().needs_login);
+        assert!(toasts.try_recv().is_ok(), "rendirse sí se avisa");
+    }
+
+    #[tokio::test]
+    async fn the_language_the_dj_spoke_is_kept_for_the_voice_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefs = super::super::prefs::Prefs::for_test(
+            tokio::runtime::Handle::current(),
+            dir.path().to_path_buf(),
+        );
+        let audio = AudioCtl::new(
+            tokio::runtime::Handle::current(),
+            broadcast::channel(1).0,
+            "Velo",
+        );
+        audio.bind_settings(prefs.clone());
+        audio.remember_dj_language("en-US");
+        assert_eq!(prefs.settings().playback.dj_language, "en-US");
+    }
 
     #[tokio::test]
     async fn mix_marked_context_reaches_initial_options_before_an_engine_exists() {

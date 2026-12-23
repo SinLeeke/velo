@@ -28,7 +28,7 @@ use librespot_playback::{
     player::{Player, PlayerEvent},
 };
 use tokio::{
-    sync::{broadcast, mpsc, watch},
+    sync::{Notify, broadcast, mpsc, watch},
     task::JoinHandle,
 };
 use velo_domain::{EqConfig, MixConfig, RepeatMode};
@@ -46,6 +46,7 @@ use crate::{
         TrackEndTimerState, VoiceClip, VoiceProgress, VolumeOverride,
     },
     state::{self, EngineState},
+    volume_gate::{Request, VolumeGate},
 };
 
 #[path = "preview.rs"]
@@ -250,12 +251,31 @@ impl LoadTarget {
     }
 }
 
+/// Manda a Spirc el volumen que la compuerta dejó salir.
+fn send_volume(
+    spirc: &Spirc,
+    gate: &mut VolumeGate,
+    preview: &VolumeOverride,
+    volume: u16,
+) -> Result<(), librespot_core::Error> {
+    let sent = spirc.set_volume(volume);
+    if sent.is_err() {
+        gate.abandon();
+        preview.acknowledge(volume);
+    }
+    sent
+}
+
 /// A running engine. Drop or [`Engine::shutdown`] removes the device from Spotify Connect.
 pub struct Engine {
     mixer: Arc<dyn Mixer>,
     volume_mapping: VolumeCtrl,
     volume_commands: Mutex<()>,
     volume_override: VolumeOverride,
+    /// Un solo `SetVolume` en camino hacia Spirc (ver `volume_gate`).
+    volume_gate: Arc<Mutex<VolumeGate>>,
+    /// Despierta al reenviador para que arme el plazo del eco.
+    volume_wake: Arc<Notify>,
     eq_control: EqControl,
     mix_control: MixControl,
     mix_status: watch::Receiver<MixStatus>,
@@ -268,7 +288,7 @@ pub struct Engine {
     transport_events: broadcast::Sender<librespot_playback::player::PlayerEvent>,
     output_switch: crate::output::OutputSwitch,
     output_control: OutputControl,
-    spirc: Spirc,
+    spirc: Arc<Spirc>,
     session: Session,
     connect_devices: Option<crate::connect_devices::ConnectDevices>,
     queue_origins: Option<crate::queue::ConnectOriginObserver>,
@@ -480,6 +500,11 @@ impl Engine {
             }
         };
 
+        let spirc = Arc::new(spirc);
+        let volume_gate = Arc::new(Mutex::new(VolumeGate::new(state::percent_to_volume(
+            config.initial_volume,
+        ))));
+        let volume_wake = Arc::new(Notify::new());
         let (stopped_tx, stopped) = watch::channel(false);
         tokio::spawn(async move {
             task.await;
@@ -494,6 +519,9 @@ impl Engine {
         let event_known = known.clone();
         let pause_player = Arc::downgrade(&player);
         let event_volume = volume_override.clone();
+        let event_gate = volume_gate.clone();
+        let event_wake = volume_wake.clone();
+        let event_spirc = spirc.clone();
         let event_transport = transport_events.clone();
         let event_output = output_control.clone();
         let event_session = session.clone();
@@ -509,10 +537,21 @@ impl Engine {
                 tokio::select! {
                     event = events.recv() => match event {
                         Some(event) => for event in relink.feed(event) {
+                            // Un eco de un valor que el usuario ya dejó atrás no se muestra.
+                            let mut stale_volume = false;
                             if let librespot_playback::player::PlayerEvent::VolumeChanged { volume } = &event {
                                 #[cfg(debug_assertions)]
                                 tracing::debug!(volume, latest_requested_volume = ?event_volume.requested_volume(), request_to_spirc_ack_us = ?event_volume.elapsed_us(), "volume: Spirc acknowledgement received");
                                 event_volume.acknowledge(*volume);
+                                let mut gate = event_gate.lock().unwrap_or_else(|e| e.into_inner());
+                                let echo = gate.echo(*volume, Instant::now());
+                                stale_volume = !echo.apply;
+                                if let Some(next) = echo.send {
+                                    // Si falla, `send_volume` ya soltó la compuerta.
+                                    let _ = send_volume(&event_spirc, &mut gate, &event_volume, next);
+                                } else if gate.settled() {
+                                    event_volume.clear();
+                                }
                             }
                             if let librespot_playback::player::PlayerEvent::PlayRequestIdChanged { play_request_id } = &event {
                                 request = Some(*play_request_id);
@@ -553,7 +592,7 @@ impl Engine {
                                 if fx.is_some() && matches!(&event, PlayerEvent::PositionCorrection { .. } | PlayerEvent::PositionChanged { .. }) {
                                     return false; // La posición del decoder incluye PCM aún en cola.
                                 }
-                                let changed = state::apply_event(s, &event, now);
+                                let changed = !stale_volume && state::apply_event(s, &event, now);
                                 if let Some(pos) = fx.filter(|_| matches!(&event, PlayerEvent::Playing { .. } | PlayerEvent::Paused { .. })) {
                                     s.position_ms = pos.ms;
                                 }
@@ -611,6 +650,22 @@ impl Engine {
                             std::thread::spawn(move || drop(player));
                         }
                     },
+                    // Spirc no contestó a tiempo: sale el último valor pedido. Sin nada en camino
+                    // no hay timer.
+                    () = async {
+                        let at = event_gate.lock().unwrap_or_else(|e| e.into_inner()).deadline();
+                        match at {
+                            Some(at) => tokio::time::sleep_until(at.into()).await,
+                            None => std::future::pending().await,
+                        }
+                    } => {
+                        let mut gate = event_gate.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Some(next) = gate.expire(Instant::now()) {
+                            // Si falla, `send_volume` ya soltó la compuerta.
+                            let _ = send_volume(&event_spirc, &mut gate, &event_volume, next);
+                        }
+                    },
+                    () = event_wake.notified() => {},
                     Some(()) = fault_rx.recv() => {
                         state_tx.send_modify(|s| s.audio_errors = s.audio_errors.wrapping_add(1));
                     }
@@ -624,6 +679,8 @@ impl Engine {
             volume_mapping,
             volume_commands: Mutex::new(()),
             volume_override,
+            volume_gate,
+            volume_wake,
             eq_control,
             mix_control,
             mix_status,
@@ -824,11 +881,29 @@ impl Engine {
             self.volume_override
                 .request(volume, self.volume_mapping.to_mapped(volume) as f32);
         }
-        let result = self.send(self.spirc.set_volume(volume));
-        if result.is_err() {
-            self.volume_override.acknowledge(volume);
+        // El valor del usuario manda desde ya, aunque Spirc tarde en confirmarlo.
+        let percent = percent.min(100);
+        self.state_tx.send_if_modified(|s| {
+            let changed = s.active && s.volume != percent;
+            if changed {
+                s.volume = percent;
+            }
+            changed
+        });
+        let mut gate = self.volume_gate.lock().unwrap_or_else(|e| e.into_inner());
+        gate.sync(self.mixer.volume());
+        match gate.request(volume, Instant::now()) {
+            Request::Send(next) => {
+                let sent = send_volume(&self.spirc, &mut gate, &self.volume_override, next);
+                self.volume_wake.notify_one();
+                self.send(sent)
+            }
+            Request::Wait => Ok(()),
+            Request::Unchanged => {
+                self.volume_override.clear();
+                Ok(())
+            }
         }
-        result
     }
     pub fn set_shuffle(&self, on: bool) -> Result<(), PlayerError> {
         self.send(self.spirc.shuffle(on))

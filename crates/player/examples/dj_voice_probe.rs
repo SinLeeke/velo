@@ -26,7 +26,11 @@ const SWEEP: [u64; 22] = [
 async fn main() -> Result<()> {
     // Otro nombre de dispositivo: la sonda no pisa la Velo que el usuario tenga abierta.
     let engine = Engine::from_keyring(EngineConfig::velo("Velo sonda")).await?;
-    let result = if std::env::args().any(|arg| arg == "--samples") {
+    let result = if std::env::args().any(|arg| arg == "--lexicon") {
+        lexicon(&engine).await
+    } else if std::env::args().any(|arg| arg == "--cases") {
+        cases(&engine).await
+    } else if std::env::args().any(|arg| arg == "--samples") {
         samples(&engine).await
     } else if std::env::args().any(|arg| arg == "--profile") {
         profile(&engine).await
@@ -35,6 +39,208 @@ async fn main() -> Result<()> {
     };
     engine.shutdown().await;
     result
+}
+
+/// Nombres oficiales que Spotify ha publicado para sus DJ; solo se informa cuáles aparecen.
+const PERSONAS: [&str; 17] = [
+    "X", "Livi", "Maïa", "Maia", "Ben", "Alex", "Dani", "Nico", "Fabi", "Casey", "Tess", "Lane",
+    "Sam", "Nell", "Declan", "Nisha", "Xavier",
+];
+
+/// Palabras del SSML (sin etiquetas) que son nombres de DJ. Nunca se imprime el SSML.
+fn personas_in(ssml: &str) -> BTreeSet<&'static str> {
+    let mut plain = String::new();
+    let mut tag = false;
+    for c in ssml.chars() {
+        match c {
+            '<' => tag = true,
+            '>' => {
+                tag = false;
+                plain.push(' ');
+            }
+            _ if !tag => plain.push(c),
+            _ => {}
+        }
+    }
+    let words: BTreeSet<&str> = plain.split(|c: char| !c.is_alphabetic()).collect();
+    PERSONAS.into_iter().filter(|n| words.contains(n)).collect()
+}
+
+/// Qué voz, proveedor y personaje manda la sesión del DJ según `Accept-Language`
+/// (`VELO_LANGS`). Un contexto y una página por idioma; sin TTS ni reproducción.
+async fn lexicon(engine: &Engine) -> Result<()> {
+    let spclient = engine.session().spclient();
+    let context = tokio::time::timeout(Duration::from_secs(15), spclient.get_context(DJ_LIVI_URI))
+        .await
+        .map_err(|_| anyhow!("timeout"))?
+        .map_err(|_| anyhow!("no se pudo consultar el contexto DJ"))?;
+    let url = context
+        .metadata
+        .get("lexicon_context_url")
+        .ok_or_else(|| anyhow!("sin lexicon_context_url"))?;
+    let plain = |v: &str| v.len() <= 80 && !v.contains("://") && !v.contains("<speak");
+    for (key, value) in &context.metadata {
+        if key != "lexicon_context_url" && plain(value) {
+            println!("contexto {key} = {value}");
+        }
+    }
+    let endpoint = url.trim_start_matches("hm:/").to_owned();
+    let languages = std::env::var("VELO_LANGS")
+        .unwrap_or_else(|_| "es-MX,es-CL,en-US,en-GB,fr-FR,de-DE,it-IT,pt-BR".into());
+    println!("idioma del sistema: {}", preferred_locale());
+    for language in languages.split(',').map(str::trim) {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        let mut headers = http::HeaderMap::new();
+        headers.insert(http::header::ACCEPT_LANGUAGE, language.parse()?);
+        let body = match spclient
+            .request_as_json(&http::Method::GET, &endpoint, Some(headers), None)
+            .await
+        {
+            Ok(body) => body,
+            Err(e) => {
+                println!("== {language}: la página falló ({:?})", e.kind);
+                continue;
+            }
+        };
+        let mut seen = BTreeSet::new();
+        let mut names = BTreeSet::new();
+        let mut shown = BTreeSet::new();
+        let value: Value = serde_json::from_slice(&body)?;
+        let root_meta = std::iter::once(&value["metadata"]).chain(
+            value["pages"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|p| &p["metadata"]),
+        );
+        for meta in root_meta.filter_map(Value::as_object) {
+            for (key, v) in meta {
+                if let Some(v) = v.as_str().filter(|v| plain(v)) {
+                    shown.insert(format!("{key} = {v}"));
+                }
+            }
+        }
+        for meta in narration_meta(&body)? {
+            let Some(map) = meta.as_object() else {
+                continue;
+            };
+            for kind in ["intro", "outro"] {
+                let get = |k: &str| {
+                    map.get(&format!("narration.{kind}.{k}"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("-")
+                };
+                let ssml = get("ssml");
+                if ssml == "-" {
+                    continue;
+                }
+                names.extend(personas_in(ssml));
+                seen.insert(format!(
+                    "voice={} provider={} lang={}",
+                    get("voice"),
+                    get("tts_provider"),
+                    velo_player::dj::narration_locale(ssml).unwrap_or_else(|| "-".into())
+                ));
+                for field in ["title", "artist", "album_title"] {
+                    let v = get(field);
+                    if plain(v) {
+                        shown.insert(format!("narration.{field} = {v}"));
+                    }
+                }
+            }
+        }
+        println!("== {language}: {seen:?}");
+        println!("   nombres dichos en la narración: {names:?}");
+        for line in shown.iter().take(30) {
+            println!("   {line}");
+        }
+    }
+    Ok(())
+}
+
+/// Frase de muestra en el idioma pedido.
+fn phrase_for(language: &str) -> &'static str {
+    match language.split('-').next().unwrap_or_default() {
+        "en" => "Hey, how are you? Today I am bringing you music to dance to, all night long.",
+        "fr" => "Salut, comment ça va ? Ce soir je t'apporte de la musique pour danser.",
+        "de" => "Hallo, wie geht's? Heute bringe ich dir Musik zum Tanzen, die ganze Nacht.",
+        "it" => "Ciao, come stai? Oggi ti porto musica da ballare per tutta la notte.",
+        "pt" => "Oi, tudo bem? Hoje eu trago música para você dançar a noite toda.",
+        _ => "Hola, ¿cómo estás? Hoy te traigo música para bailar durante toda la noche.",
+    }
+}
+
+fn write_wav(path: &std::path::Path, samples: &[f32], channels: u16) -> std::io::Result<()> {
+    let data = (samples.len() * 2) as u32;
+    let rate = PROFILE_RATE as u32;
+    let mut out = Vec::with_capacity(44 + data as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + data).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&channels.to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * u32::from(channels) * 2).to_le_bytes());
+    out.extend_from_slice(&(channels * 2).to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data.to_le_bytes());
+    for s in samples {
+        out.extend_from_slice(&((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
+    }
+    std::fs::write(path, out)
+}
+
+/// `VELO_CASES="voz:proveedor:idioma,…"`: qué combinaciones acepta client-tts. Las aceptadas se
+/// guardan como `{voz}.p{proveedor}-{idioma}.wav` en `VELO_VOICE_DIR`. Tope: `VELO_MAX`.
+async fn cases(engine: &Engine) -> Result<()> {
+    let dir = std::path::PathBuf::from(
+        std::env::var("VELO_VOICE_DIR").map_err(|_| anyhow!("falta VELO_VOICE_DIR"))?,
+    );
+    std::fs::create_dir_all(&dir)?;
+    let list = std::env::var("VELO_CASES").map_err(|_| anyhow!("falta VELO_CASES"))?;
+    let max: usize = std::env::var("VELO_MAX")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(80);
+    for case in list.split(',').map(str::trim).take(max) {
+        let mut parts = case.split(':');
+        let (Some(voice), Some(provider), Some(language)) =
+            (parts.next(), parts.next(), parts.next())
+        else {
+            return Err(anyhow!("caso mal escrito: {case}"));
+        };
+        let narration = Narration {
+            ssml: format!(
+                "<speak xml:lang=\"{language}\">{}</speak>",
+                phrase_for(language)
+            ),
+            voice: voice.parse()?,
+            provider: provider.parse()?,
+            sample_rate: PROFILE_RATE as u32,
+            loudness_db: None,
+            true_peak_db: None,
+            image: None,
+            title: String::new(),
+            artist: String::new(),
+            album: String::new(),
+        };
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        match fetch_voice_mp3(engine.session(), tts_request(&narration)).await {
+            Ok(mp3) => {
+                let clip = decode_voice(&mp3, 1.0)?;
+                write_wav(
+                    &dir.join(format!("{voice}.p{provider}-{language}.wav")),
+                    clip.samples(),
+                    clip.channels() as u16,
+                )?;
+                println!("OK {case}: {} ms", clip.duration_ms());
+            }
+            Err(error) => println!("NO {case}: {error}"),
+        }
+    }
+    Ok(())
 }
 
 /// Guarda el MP3 de cada voz × idioma en `VELO_VOICE_DIR`: `VELO_VOICES="1,33"`, `VELO_LANGS="es-MX,en-US"`.

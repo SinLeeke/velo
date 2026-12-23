@@ -514,7 +514,8 @@ Window {
     // E2b: with Premium and nothing playing anywhere, play also works before Velo's audio is
     // enabled (it opens the one-time audio login, then plays).
     readonly property bool canStart: root.canPlay || (root.signedIn && Backend.Account.isPremium
-                                                      && !Backend.Account.audioReady && !Backend.Player.hasSession)
+                                                      && !Backend.Account.audioReady && Backend.Account.audioNeedsLogin
+                                                      && !Backend.Player.hasSession)
     readonly property int seekStepMs: Theme.sliderInput.seekStepMs
     readonly property int volumeStep: Theme.sliderInput.volumeStep
     // Keyboard map (Ajustes should list it): Espacio reproducir/pausar · Ctrl+←/→ anterior /

@@ -223,6 +223,16 @@ impl VolumeOverride {
                 .compare_exchange(pending, 0, Ordering::AcqRel, Ordering::Acquire);
         }
     }
+    /// La compuerta confirmó el último valor: manda otra vez el softmixer (así un cambio desde
+    /// otro dispositivo no queda tapado hasta el TTL).
+    pub fn clear(&self) {
+        self.0
+            .acknowledgements
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+        self.0.packed.store(0, Ordering::Release);
+    }
     fn gain(&self, original: f32) -> f32 {
         self.expire();
         let pending = self.0.packed.load(Ordering::Acquire);
@@ -257,6 +267,10 @@ impl VoiceClip {
     }
     pub fn channels(&self) -> usize {
         self.channels
+    }
+    /// PCM intercalado a 44,1 kHz (la sonda de voces lo vuelca a WAV para medir el tono).
+    pub fn samples(&self) -> &[f32] {
+        &self.samples
     }
     pub fn duration_ms(&self) -> u64 {
         self.frames() as u64 * 1000 / u64::from(SAMPLE_RATE)

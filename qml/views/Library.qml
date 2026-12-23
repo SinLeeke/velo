@@ -413,7 +413,9 @@ Item {
     // its space is still reserved; then the space goes at once (one relayout) and the page,
     // pushed back down by a transform, glides up (`base`, ease-out). Only opacity and a
     // Translate; instant when the motion tokens are 0. Coming back mid-way restores everything.
+    // Only when the user has to authorize: while the audio connects (or reconnects) it says nothing.
     readonly property bool noticeWanted: Backend.Account.signedIn && !Backend.Account.audioReady
+        && Backend.Account.audioNeedsLogin
     property bool noticeOn: false
     onNoticeWantedChanged: {
         if (noticeWanted) {
