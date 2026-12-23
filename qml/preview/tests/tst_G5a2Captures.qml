@@ -76,7 +76,7 @@ TestCase {
         // The shader holds the light at this bound under the page (check_contrast.py solves the
         // inks against it); behind the glass of the frame it may burn more.
         compare(lava.lum, Theme.light.page)
-        verify(lava.pageRect.width > 0 && lava.open > lava.lum)
+        verify(lava.width > 0 && lava.open > lava.lum)
         Theme.mode = "light"
         compare(lava.lum, Theme.light.page)
         verify(lava.open < lava.lum)
