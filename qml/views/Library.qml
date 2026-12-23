@@ -69,7 +69,8 @@ Item {
         if (sidebarFits) sidebarOpen = !sidebarOpen
         else libraryDrawer = !libraryDrawer
     }
-    readonly property real stageAxis: (width + Theme.stage.side) / 2
+    // The middle of what the page has, between the side bar and the panel at the right.
+    readonly property real stageAxis: (width - rightInset + Theme.stage.side) / 2
     readonly property real titleInset: Theme.size.titleBar
     // Windows-style caption buttons sit at the top right of the title strip; keep clear of them.
     readonly property real chromeTrailing: Backend.Settings.windowControls === "windows" ? 3 * Theme.windowControls.buttonWidth : 0
@@ -661,7 +662,7 @@ Item {
         anchors.top: parent.top
         anchors.bottom: parent.bottom
         anchors.topMargin: Theme.stage.strip
-        anchors.bottomMargin: root.bottomReserve
+        anchors.bottomMargin: Theme.stage.edge + remoteStrip.reserve
         width: Theme.sidePanel.width
         onQueueRequested: root.queueRequested()
     }
@@ -682,7 +683,7 @@ Item {
         }
         // On the axis of what the page shows, and never over the dock.
         readonly property real axis: root.stageAxis
-        maxWidth: 2 * Math.min(axis - Theme.stage.edge - Theme.stage.side - Theme.space.md, root.width - Theme.stage.edge - axis)
+        maxWidth: 2 * Math.min(axis - Theme.stage.edge - Theme.stage.side - Theme.space.md, root.width - root.rightInset - Theme.stage.edge - axis)
         maxViewHeight: root.height - Theme.stage.islandH - Theme.stage.islandGap - Theme.stage.strip - remoteStrip.reserve
         sidePanelActive: root.sidePanelWanted
         onSidePanelToggled: root.sidePanelWanted = !root.sidePanelWanted

@@ -102,7 +102,7 @@ Item {
             width: frame.width - x - 2 * preview.u
             spacing: preview.u * 0.8
             Text {
-                text: qsTr("Buenas tardes")
+                text: qsTr("Tu música")
                 font.family: Theme.family
                 font.pixelSize: Math.max(8, Math.round(preview.u * 2.2))
                 font.weight: Theme.type.heavy

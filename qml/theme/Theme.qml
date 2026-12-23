@@ -1054,8 +1054,8 @@ QtObject {
         readonly property int islandGroup: theme.px(18)          // between its groups
         readonly property int islandGap2: theme.px(4)            // between the extras
         readonly property int islandEnd: theme.px(14)
-        readonly property int islandFxH: theme.px(250)
-        readonly property int islandView: theme.px(960)
+        readonly property int islandFxH: theme.px(214)
+        readonly property int islandView: theme.px(980)
         readonly property int islandViewH: theme.px(380)         // of what it shows inside
         readonly property int islandArt: theme.px(48)
         readonly property int islandCover: theme.px(236)

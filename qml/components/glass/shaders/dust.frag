@@ -12,16 +12,17 @@ layout(std140, binding = 0) uniform buf {
     float scale;      // px of one design pixel
     float look;       // the pointer, -1..1: near specks slide more
     vec2 itemSize;
-    vec4 lamp;        // centre and half extents, px
+    vec2 origin;      // the quad in the page: the specks stay in the air when it follows the lamp
     vec4 light;
 };
 vec3 hash3(vec2 p) { vec3 q = vec3(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)), dot(p, vec2(419.2, 371.9))); return fract(sin(q) * 43758.5453); }
 void main() {
     vec2 px = qt_TexCoord0 * itemSize;
-    vec2 d = (px - lamp.xy) / lamp.zw;
-    float lit = exp(-1.1 * dot(d, d));
+    vec2 d = (qt_TexCoord0 * 2.0 - 1.0) * 1.5;      // the quad is the lamp, and nothing else
+    float lit = max(0.0, exp(-1.1 * dot(d, d)) - 0.085) * 1.09;
+    px += origin;
     float sum = 0.0;
-    if (lit > 0.02) for (int i = 0; i < 3; ++i) {
+    if (lit > 0.0) for (int i = 0; i < 3; ++i) {
         float k = float(i), cell = (58.0 + 30.0 * k) * scale, rows = 24.0;
         // One whole wrap of `rows` cells per loop: the grid repeats itself, so nothing jumps.
         vec2 p = px / cell + vec2(0.30 * sin(phase * (2.0 + k) + k), phase / 6.2831853 * rows * (0.5 + 0.5 * k)) + vec2(-look * (0.10 + 0.12 * k), 0.0);

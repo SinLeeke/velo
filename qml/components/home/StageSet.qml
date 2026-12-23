@@ -182,14 +182,17 @@ Item {
 
     ShaderEffect {
         id: dust
-        anchors.fill: parent
+        width: Math.round(set.hero * 3.75)
+        height: Math.round(set.hero * 2.16)
+        x: set.middle + ring.sway * 0.4 - width / 2
+        y: set.floorY - set.hero * 0.55 - height / 2
         visible: set.effectsAllowed && Theme.dark && set.atTop && set.count > 0
         property real phase: 0.4
         property real level: 0.85
         property real scale: Theme.zoomFactor * Math.max(1, set.unit * 0.9)
         property real look: set.look
         property size itemSize: Qt.size(width, height)
-        property vector4d lamp: Qt.vector4d(set.middle + ring.sway * 0.4, set.floorY - set.hero * 0.55, set.hero * 1.25, set.hero * 0.72)
+        property point origin: Qt.point(x, y)
         property color light: Theme.light.a
         fragmentShader: Qt.resolvedUrl("../glass/shaders/dust.frag.qsb")
         readonly property bool drifts: visible && Theme.v6.live && Backend.Player.isPlaying
