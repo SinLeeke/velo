@@ -73,7 +73,7 @@ function count(text) {
 // 0..1 per mood: how much of the text is about it. Few words prove little, hence the floor.
 function weigh(counts, floor) {
     const out = {}
-    for (const m in words) out[m] = 1 - Math.exp(-100 * counts[m] / Math.max(floor || 70, counts.n) / 2.4)
+    for (const m in words) out[m] = 1 - Math.exp(-100 * counts[m] / Math.max(floor || 90, counts.n) / 3.6)
     return out
 }
 function genreOf(names) {

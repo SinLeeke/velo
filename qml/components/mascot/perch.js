@@ -5,23 +5,25 @@
 
 // Everything of interest that touches `band` (in `root`'s coordinates): { x, y, w, h, weight, control }.
 function survey(from, root, band, skip) {
-    const out = [], left = { n: 5000 }
-    walk(from, root, band, skip, out, left, 0)
+    const out = [], o = from.mapToItem(root, 0, 0)
+    walk(from, o.x, o.y, band, skip, out, { n: 3000 }, 0)
     return out
 }
-function walk(item, root, band, skip, out, left, depth) {
+// Positions are added up on the way down: asking each item to map itself costs far more, and nothing
+// that matters here is scaled or rotated.
+function walk(item, ox, oy, band, skip, out, left, depth) {
     const kids = item.children
     for (let i = 0; i < kids.length; ++i) {
         const c = kids[i]
-        if (!c.visible || c.opacity < 0.05 || skip.includes(c) || --left.n < 0 || depth > 48) continue
-        const p = c.mapToItem(root, 0, 0), empty = !(c.width > 0 && c.height > 0)
-        const meets = !empty && p.x < band.x + band.w && p.x + c.width > band.x && p.y < band.y + band.h && p.y + c.height > band.y
-        if (!meets && !empty) continue
+        if (--left.n < 0) return
+        const w = c.width, h = c.height, x = ox + c.x, y = oy + c.y, empty = !(w > 0 && h > 0)
+        const meets = !empty && x < band.x + band.w && x + w > band.x && y < band.y + band.h && y + h > band.y
+        if (!meets && !empty || !c.visible || c.opacity < 0.05 || depth > 48 || skip.includes(c)) continue
         if (meets) {
             const mark = read(c, band)
-            if (mark) { mark.x += p.x; mark.y = p.y; out.push(mark); if (mark.control) continue }
+            if (mark) { mark.x += x; mark.y = y; out.push(mark); if (mark.control) continue }
         }
-        walk(c, root, band, skip, out, left, depth + 1)
+        walk(c, x, y, band, skip, out, left, depth + 1)
     }
 }
 function read(c, band) {

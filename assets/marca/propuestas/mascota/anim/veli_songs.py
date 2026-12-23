@@ -630,6 +630,9 @@ def take_softly(first, n=8):
         f["sx"] *= 1 + 0.05*dip - 0.02*air
         f["eyes"] = "open" if i < 2 else "blink" if i == 2 else first["eyes"]
         f["mouth"] = "breath" if air > 0.3 else "closed" if i < 3 else first["mouth"]
+        if first["mouth"].startswith("hurt"):        # it already hurts before the first word
+            f["eyes"] = "sad" if i < 3 else first["eyes"]
+            f["mouth"] = "breath" if air > 0.3 else "frown" if i < 3 else first["mouth"]
         f["hat"], f["blush"] = first["hat"], False
         f["wl"], f["wr"], f["front"] = (None if first["wl"] is None or k < 0.2 else first["wl"]), None if first["wr"] is None or k < 0.3 else -75 + (first["wr"] + 75)*s01(k), ""
         drop = round(12*(1 - s01((k - 0.15)/0.6)))
@@ -743,6 +746,8 @@ def put_away(first, n=6):
         f["bend"] += 7*bow
         f["eyes"] = "closed" if k < 0.75 else "blink" if k < 0.95 else "open"
         f["mouth"] = "closed"
+        if first["mouth"].startswith("hurt"):
+            f["eyes"], f["mouth"] = "hurt" if k < 0.8 else "sad", "frown"
         f["hat"] = first["hat"] and k < 0.6
         f["front"] = ""
         f["blush"] = False

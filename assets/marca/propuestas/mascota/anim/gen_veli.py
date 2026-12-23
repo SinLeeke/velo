@@ -9,7 +9,7 @@ Reproducible: `python assets/marca/propuestas/mascota/anim/gen_veli.py` (Python 
 
 Outputs
   qml/icons/mascot/<state>.png + .json  one horizontal strip per state (what the app loads)
-  qml/icons/mascot/mouths.png           the mouth atlas: strips carry no mouth, Sprite.qml paints it
+  qml/icons/mascot/mouths.png           the mouth atlas: strips carry no mouth, VeliSprite.qml paints it
   qml/components/mascot/sheets.js       the table Mascot.qml reads, with where the mouth goes in each frame
   anim/gif/<state>.gif                  x4 previews (light and dark side by side)
   anim/preview.png                      every state at x4 on the light and the dark theme

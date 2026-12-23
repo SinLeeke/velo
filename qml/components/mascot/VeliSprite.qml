@@ -16,6 +16,7 @@ Item {
     readonly property var sheet: Sheets.states[name]
     readonly property int shape: {
         const own = sheet.at[frame * 3 + 2]
+        if (own === undefined) return -1          // between two strips
         return own < 0 || lips === "" ? own : Sheets.mouths.names.indexOf(lips)
     }
 

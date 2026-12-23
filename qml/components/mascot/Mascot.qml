@@ -73,7 +73,8 @@ Item {
     Singer {
         id: singer
         style: root.style
-        active: root.reactive && root.visible && Theme.windowVisible && Backend.Player.isPlaying && !root.still
+        active: root.reactive && root.visible && Theme.windowVisible && !root.still
+        timed: root.live && !root.reduced && Backend.Player.isPlaying
     }
     readonly property string feeling: singer.feeling
     readonly property string danceName: Brain.danceOf(feeling, style)
@@ -85,10 +86,11 @@ Item {
     onFeelingChanged: { bar = 0; pickSong() }
     readonly property var program: Brain.stepsFor(feeling, style, Backend.Player.djActive === true, singer.cue)
     // The mouth of this instant ("" = the frame's own). Under her breath it is always small.
-    readonly property string lips: {
+    property string lips: ""               // bound to mouthNow() once she is whole
+    function mouthNow() {
         if (phase !== "loop" || !live || reduced) return ""
         if (!reactive) return shown.startsWith("sing") ? Lips.shape("said", "aa-e-o-aiuo"[Math.floor((frame - sheet.from) / 2) % 11].replace("-", ""), -1) : ""
-        if (singing && shown.startsWith("sing")) return Lips.shape(Brain.feelings[feeling].lips, singer.v, singer.voice)
+        if (singer.cue === "sing" && shown.startsWith("sing")) return Lips.shape(Brain.feelings[feeling].lips, singer.v, singer.voice)
         return singer.cue === "murmur" && sheet.beats > 0 && !shown.startsWith("sing") ? Lips.shape("soft", singer.v, -1) : ""
     }
     readonly property bool offline: Backend.Settings.playbackStatus === "error"
@@ -398,8 +400,8 @@ Item {
     // What the page has behind her strip over the bar, looked up now and then (never per frame).
     property var marks: []
     property real tidyAt: 0
-    readonly property real bodyInset: 9 * pixelScale
-    readonly property real bodyWidth: 30 * pixelScale
+    readonly property real bodyInset: 5 * pixelScale      // with her wings half open
+    readonly property real bodyWidth: 38 * pixelScale
     function survey() {
         tidyAt = Date.now()
         marks = scene && !onStage ? Perch.survey(scene, root, { x: 0, y: barY + 4 * pixelScale, w: width, h: box - 4 * pixelScale }, [root, root.parent]) : []
@@ -430,8 +432,9 @@ Item {
     }
 
     // --- the stage -------------------------------------------------------------------------------
-    onInvitedChanged: { strayed = false; Qt.callLater(moveHouse) }
-    onGuestSpotChanged: Qt.callLater(moveHouse)
+    onInvitedChanged: { strayed = false; moving.restart() }
+    onGuestSpotChanged: moving.restart()
+    Timer { id: moving; interval: 0; onTriggered: root.moveHouse() }
     readonly property real born: Date.now()
     property bool toStage: false           // where the flight or the fall in course ends
     function stageRest() { return guestSpot.mapToItem(root, (guestSpot.width - box) / 2, guestSpot.height - box) }
@@ -486,7 +489,7 @@ Item {
         const now = Date.now(), cx = veli.x + dx, cy = veli.y + dy
         if (Math.abs(cx - cursorX) + Math.abs(cy - cursorY) < 1) return
         cursorX = cx; cursorY = cy
-        if (makeWay(cx, cy) || reduced || !live || asleep || posed !== "" || physical !== "" || oneShot !== "" || petting) return
+        if (makeWay(cx + box / 2, cy + box / 2) || reduced || !live || asleep || posed !== "" || physical !== "" || oneShot !== "" || petting) return
         const idle = base === "idle", calm = idle || base === "listen" || base === "sway" || base === "groove"
         if (!calm || (activity !== "" && activity !== "sit")) return
         if (!attending) {
@@ -571,8 +574,9 @@ Item {
         if (placed || maxX <= 0) { keepInside(); return }
         placed = true
         veli.x = Math.round(maxX * 0.62)
-        if (reactive) Qt.callLater(() => { if (!root.onStage) { root.survey(); veli.x = root.freeSpot(veli.x) } })
+        if (reactive) arriving.restart()
     }
+    Timer { id: arriving; interval: 0; onTriggered: if (!root.onStage) { root.survey(); veli.x = root.freeSpot(veli.x) } }
 
     // --- the bird ------------------------------------------------------------------------
     Item {
@@ -594,7 +598,7 @@ Item {
             y: (root.shown === "grabbed" ? -Sheets.offY : 47 - (root.onStage ? 46 : root.sheet.pivot[1]) - Sheets.offY) * root.pixelScale
             width: Sheets.cell * root.pixelScale
             height: width
-            Sprite {
+            VeliSprite {
                 anchors.fill: parent
                 name: root.shown
                 frame: root.frame
@@ -731,5 +735,5 @@ Item {
             root.moveHouse()
         }
     }
-    Component.onCompleted: { volumeSeen = Backend.Player.volume; if (posed === "") react("hello"); else enter(pose) }
+    Component.onCompleted: { lips = Qt.binding(mouthNow); volumeSeen = Backend.Player.volume; if (posed === "") react("hello"); else enter(pose) }
 }

@@ -12,6 +12,7 @@ Item {
     id: ear
     visible: false
     property bool active: true
+    property bool timed: true              // someone is watching her move: keep time with the words
     property string style: "listen"        // Brain.danceFor: what the sound alone suggests
 
     property string feeling: "calm"
@@ -43,8 +44,8 @@ Item {
         onObjectAdded: ear.later()
         onObjectRemoved: ear.later()
     }
-    property bool pending: false
-    function later() { if (!pending) { pending = true; Qt.callLater(read) } }
+    function later() { reading.restart() }
+    Timer { id: reading; interval: 0; onTriggered: ear.read() }
     onStatusChanged: later()
     onActiveChanged: later()
     onUriChanged: { analysis = null; plan = null; words = null; near = []; cue = ""; v = ""; line = -1; state = { now: "", rival: "", since: 0 }; later() }
@@ -53,7 +54,6 @@ Item {
     onStyleChanged: judge(true)
 
     function read() {
-        pending = false
         // Known tempo = the analysis is already here (without it, asking would go to the network).
         if (active && analysis === null && bpm > 0 && typeof Backend.Player.analysisJson === "function") {
             try { analysis = JSON.parse(Backend.Player.analysisJson(uri)) } catch (e) { analysis = null }
@@ -64,7 +64,7 @@ Item {
         const title = Lexicon.count(Backend.Player.title), each = lines.map(l => Lexicon.count(l.text))
         const sum = list => list.reduce((s, c) => { for (const k in c) s[k] = (s[k] || 0) + c[k]; return s }, { n: 0 })
         const all = lines.length > 0 ? sum(each) : status === "plain" && active ? Lexicon.count(Backend.Lyrics.plainText) : null
-        words = Lexicon.weigh(all ? sum([all, title, title]) : title, all ? 70 : 24)
+        words = Lexicon.weigh(all ? sum([all, title, title]) : title, all ? 90 : 30)
         near = each.map((c, i) => Lexicon.weigh(sum(each.slice(Math.max(0, i - 3), i + 5)), 40))
         plan = lines.length > 0 ? Brain.songPlan(lines, Backend.Player.durationMs, analysis ? analysis.waveform : null) : null
         judge(true)
@@ -93,7 +93,7 @@ Item {
 
     // Called on every frame of hers; the lips keep their own time while there are words to say.
     function follow(t) {
-        const c = active ? Brain.cueAt(plan, place(t)) : { cue: "", line: -1, v: "" }
+        const c = active && timed ? Brain.cueAt(plan, place(t)) : { cue: "", line: -1, v: "" }
         line = c.line
         cue = c.cue
         v = c.v
@@ -106,7 +106,7 @@ Item {
     }
     Timer { id: mouth; onTriggered: ear.follow(Date.now()) }
     readonly property alias mouthing: mouth.running
-    function hush() { mouth.stop(); v = "" }
+    onTimedChanged: if (!timed) follow(0)
 
     // How loud the voice is right now, -1 when nobody measures it.
     readonly property real voice: Theme.v6.live ? Theme.v6.tones.y : -1

@@ -115,11 +115,11 @@ function feelingScores(s) {
         w[k] = Math.min(1, (s.here ? 0.7 * whole + 0.3 * s.here[k] : whole) + (g[k] ? 0.35 : 0))
     }
     const p = priors[s.style], minor = s.minor > 0 ? 1 : 0, major = s.minor < 0 ? 1 : 0, out = {}
-    out.sad = p.sad + 0.95 * w.sad - 0.3 * (w.joy + w.party) - 0.2 * w.rage + 0.12 * minor - 0.12 * major
+    out.sad = p.sad + 0.95 * w.sad - 0.3 * (w.joy + w.party) * (1 - 0.7 * w.sad) - 0.2 * w.rage + 0.12 * minor - 0.12 * major
     out.melancholic = p.melancholic + 0.55 * w.sad + 0.12 * minor - 0.15 * w.party - 0.06 * major
     out.tender = p.tender + 0.8 * w.tender - 0.55 * w.sad - 0.3 * w.party - 0.3 * w.rage + 0.04 * major
     out.calm = p.calm - 0.2 * (w.sad + w.party + w.rage) + (g.calm ? 0.25 : 0)
-    out.happy = p.happy + 0.45 * w.joy + 0.3 * w.party - 0.9 * w.sad - 0.35 * w.rage + 0.08 * major - 0.04 * minor
+    out.happy = p.happy + 0.45 * w.joy + 0.45 * w.party - 0.9 * w.sad - 0.35 * w.rage + 0.08 * major - 0.04 * minor
     out.euphoric = (p.euphoric === undefined ? -1 : p.euphoric) + 0.4 * w.party + 0.2 * w.joy - w.sad - 0.35 * w.rage
     out.intense = (p.intense === undefined ? -1 : p.intense) + 0.6 * w.rage + 0.05 * minor - 0.15 * w.party
     out.mysterious = p.mysterious + 0.8 * w.mystery + 0.1 * minor - 0.2 * w.joy
@@ -231,12 +231,13 @@ function cueAt(plan, ms) {
     let i = -1, lo = 0, hi = lines.length - 1
     while (lo <= hi) { const mid = (lo + hi) >> 1; if (lines[mid].start <= ms) { i = mid; lo = mid + 1 } else hi = mid - 1 }
     const next = i + 1 < lines.length ? lines[i + 1] : null, now = i >= 0 ? lines[i] : null
+    // Lines often follow each other without a breath: she gets ready over the end of the one before.
+    const ready = next && next.cue === "sing" && next.start - ms <= LEAD && !(now && now.cue === "sing" && ms < now.end)
+    if (ready) return { cue: "sing", line: i + 1, v: "" }
     if (now && !now.voiceless && ms < now.end) {
         const step = Lips.stepAt(now.steps, ms)
         return { cue: now.cue, line: i, v: step < 0 ? "" : now.steps[step].v }
     }
-    // Between lines: get ready for the next, or finish this one.
-    if (next && next.cue === "sing" && next.start - ms <= LEAD) return { cue: "sing", line: i + 1, v: "" }
     const quiet = next ? next.start - (now ? Math.max(now.end, now.start) : 0) : Infinity
     if (now && !now.voiceless && (ms - now.end < TAIL || (quiet <= MUSIC_GAP && next && !next.voiceless && next.cue === now.cue))) return { cue: now.cue, line: i, v: "" }
     return { cue: quiet > MUSIC_GAP || (now && now.voiceless) ? "music" : "listen", line: -1, v: "" }

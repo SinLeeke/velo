@@ -14,7 +14,7 @@ A pose is a dict; anything missing comes from REST. Lengths are svg units (5 = 1
 Discrete: eyes, mouth, look (px), glow, back, mirror, front (wings over the body), hat, prop, air, fx.
 
 Two things are left to the app, so the same strip can sing any line and match any cover:
-  the mouth   draw_frame() only notes where it goes (f["at"]) and its shape at rest; Sprite.qml paints
+  the mouth   draw_frame() only notes where it goes (f["at"]) and its shape at rest; VeliSprite.qml paints
               one from the mouth atlas (MOUTHS below), over skin only, so a wing or a mic hides it.
   the pop     pixels in KEYS (hat, mic, heart...) are painted by the shader with Theme.trio.pop.
 """

@@ -240,7 +240,7 @@ def st_celebrate():
     # Hearts and sparks thrown up by the jump: out fast, then they fall and shrink, each at its own pace.
     hearts, sparks = ("heart", "heart2", "heart2", "heart2", "heart", "heart", "heart1"), ("spark", "spark5", "spark5", "spark", "spark", "crumb")
     for k, (deg, reach, born, life) in enumerate(((-158, 25, 5, 9), (-128, 27, 6, 11), (-100, 21, 7, 9), (-72, 24, 6, 12), (-48, 27, 5, 10), (-20, 25, 7, 10))):
-        kinds, col = (hearts, "pink") if k % 2 == 0 else (sparks, "cush")
+        kinds, col = (hearts, "pop") if k % 2 == 0 else (sparks, "cush")
         for i in range(life):
             t = i/(life - 1)
             r = 12 + reach*(1 - (1 - t)**2.4) - 9
@@ -259,7 +259,7 @@ def st_surprise():
         (7, dict(sy=0.82, sx=1.1, wl=-10, wr=-10, eyes="wide", mouth="o", e="in")), (9, dict(sy=1.05, sx=0.97, eyes="wide", mouth="o")),
         (11, dict(sy=0.98, tx=-9, look=(-1, 0), e="snap")), (12, dict(tx=9, look=(1, 0), e="snap")), (13, dict(eyes="blink"))]))
     for i, y in ((1, 6), (2, 3), (3, 1), (4, 1), (5, 1), (6, 2), (7, 4)):
-        fr[i]["fx"].append(("bang", 43, y, "pink"))
+        fr[i]["fx"].append(("bang", 43, y, "pop"))
     return fr
 
 
@@ -310,7 +310,7 @@ def st_chirp():
         (5, dict(sy=1.02, dy=-18, air=True, rot=-6, wl=30, eyes="happy", mouth="wide", ty=-5)), (7, dict(sy=0.88, sx=1.06, eyes="happy", mouth="closed", e="in")),
         (9, dict(sy=1.06, sx=0.96, rot=5, eyes=("open", "happy"), mouth="open", e="out")), (11, dict(sy=0.98, rot=3, eyes=("open", "happy"))), (13, dict())]))
     rise(fr, 3, 8, ["blip", "note"], 40, 12, 2, -9, 1.5, "cush", False)
-    rise(fr, 8, 6, ["heart1", "heart"], 41, 14, 1, -6, 1, "pink", False)
+    rise(fr, 8, 6, ["heart1", "heart"], 41, 14, 1, -6, 1, "pop", False)
     return fr
 
 
@@ -322,8 +322,8 @@ def st_pet():
         s = wave_(t)
         fr.append(pose(sy=0.9 + 0.025*wave_(2*t), sx=1.05, rot=-9 + 5*s, bend=-15 + 9*s, tx=-5, ty=-7, crest=34 + 12*wave_(t, -0.2), hy=2, fold=8*wave_(2*t),
                        r=(2, -6*max(0, wave_(2*t)), 0), eyes="happy" if i < 15 else "closed", blush=True))
-    rise(fr, 0, 12, ["heart1", "heart", "heart", "heart2", "heart2"], 37, 17, 4, -14, 2, "pink")
-    rise(fr, 9, 11, ["heart1", "heart", "heart"], 5, 16, -1, -10, 1.5, "pink")
+    rise(fr, 0, 12, ["heart1", "heart", "heart", "heart2", "heart2"], 37, 17, 4, -14, 2, "pop")
+    rise(fr, 9, 11, ["heart1", "heart", "heart"], 5, 16, -1, -10, 1.5, "pop")
     return fr
 
 
@@ -337,7 +337,7 @@ def st_ears():
     for i in range(3, 15):
         if i % 4 < 3:
             d = i % 4
-            fr[i]["fx"] += [("spark" if d == 1 else "crumb", 1 - d + 1, 13 - d*2, "pink"), ("spark" if d == 1 else "crumb", 43 + d, 11 - d*2, "pink")]
+            fr[i]["fx"] += [("spark" if d == 1 else "crumb", 1 - d + 1, 13 - d*2, "pop"), ("spark" if d == 1 else "crumb", 43 + d, 11 - d*2, "pop")]
     return fr
 
 
@@ -456,7 +456,7 @@ def st_headbang():
     for f0 in (0, 6, 12, 18):
         side = 1 if f0 < 12 else -1
         for k in range(3):
-            fr[f0 + k]["fx"].append((("spark", "spark5", "crumb")[k], 41 if side > 0 else 3 - (k == 1), 14 - 3*k, "pink"))
+            fr[f0 + k]["fx"].append((("spark", "spark5", "crumb")[k], 41 if side > 0 else 3 - (k == 1), 14 - 3*k, "pop"))
     return fr
 
 
@@ -476,7 +476,7 @@ GUITAR = ["......................kk",
 
 def guitar(img, f, dx=0, dy=0, wing=0):
     x, y = 10 + dx, 30 + dy
-    pixmap(img, GUITAR, x, y, {"k": "ink", "p": "pink", "i": "tip", "c": "cush", "w": "white"})
+    pixmap(img, GUITAR, x, y, {"k": "ink", "p": "pop", "i": "tip", "c": "cush", "w": "white"})
     for xx, yy in ((0, 0), (1, 0), (2, 0), (0, 1), (1, 1), (2, 1), (1, 2)):        # the strumming wing
         dot(img, x + 6 + xx, y + 3 + wing + yy, "wing")
     for xx, yy in ((-1, 0), (-1, 1), (3, 0), (3, 1), (0, 2), (2, 2), (1, 3), (0, -1), (1, -1), (2, -1)):
@@ -493,7 +493,7 @@ def st_solo():
         s = 3 if (i // 3) % 2 == 0 else 0
         lean = -1 if 12 <= i < 21 else 0
         f["prop"] = (guitar, lean, (-2 if lean else 0) + (1 if i % 6 < 2 else 0), s if not lean else (i % 2)*3)
-    rise(fr, 12, 9, ["blip", "note", "note2"], 38, 15, 4, -13, 1, "pink")
+    rise(fr, 12, 9, ["blip", "note", "note2"], 38, 15, 4, -13, 1, "pop")
     return fr
 
 
@@ -513,7 +513,7 @@ def st_hype():
             fr[k*BEAT + j]["fx"] += [(g, 4 - j, 44, "glow"), (g, 41 + j, 44, "glow")]
         x = (2, 43)[k % 2]
         for j, g in enumerate(("crumb", "spark", "spark5", "spark")):
-            fr[(k*BEAT + 2 + j) % BAR]["fx"].append((g, x - (g == "spark5"), 21 - 3*j, ("pink", "cush")[k % 2]))
+            fr[(k*BEAT + 2 + j) % BAR]["fx"].append((g, x - (g == "spark5"), 21 - 3*j, ("pop", "cush")[k % 2]))
     return fr
 
 
@@ -532,7 +532,7 @@ def st_hype_pump():
     for k in range(4):
         x = 43 if k < 2 else 2
         for j, g in enumerate(("spark", "spark5", "crumb")):
-            fr[k*BEAT + 2 + j]["fx"].append((g, x - (g == "spark5"), 5 - j, "pink" if k % 2 else "cush"))
+            fr[k*BEAT + 2 + j]["fx"].append((g, x - (g == "spark5"), 5 - j, "pop" if k % 2 else "cush"))
     return fr
 
 
@@ -578,7 +578,7 @@ def st_mix():
                        l=(-3, -11*max(0, math.sin(math.pi*q)), 0), r=(3, -11*max(0, -math.sin(math.pi*q)), 0),
                        eyes=("open", "happy") if s < -0.3 else ("happy", "open") if s > 0.3 else "happy", mouth="open" if d > 0.5 else "closed"))
     rise(fr, 21, 12, ["blip", "note", "note"], 3, 16, -1, -11, 1.5, "cush")
-    rise(fr, 9, 12, ["blip", "note2", "note2"], 41, 16, 1, -12, 1.5, "pink")
+    rise(fr, 9, 12, ["blip", "note2", "note2"], 41, 16, 1, -12, 1.5, "pop")
     return follow(fr, True)
 
 
@@ -603,7 +603,7 @@ def console(img, f, spin, left, right, level, drop=0):
             dot(img, round(cx + r*math.cos(a)), round(top + 4 + 1.4*math.sin(a)), "glow")
     for k, h in enumerate(level):           # meter between them
         for j in range(3):
-            dot(img, 21 + 2*k, top + 6 - j, ("cush", "cush", "pink")[j] if j < h else "ink")
+            dot(img, 21 + 2*k, top + 6 - j, ("cush", "cush", "pop")[j] if j < h else "ink")
     for x in range(6, 42, 4):
         dot(img, x, base - 3, "leg")
     for cx, on in ((10, left), (37, right)):    # wing tips on the records
@@ -634,11 +634,18 @@ def st_dj():
     return fr
 
 
+def gloomy(first):
+    """Strips she must not enter or leave with a smile."""
+    return first["mouth"] in ("frown", "soft") or first["mouth"].startswith("hurt")
+
+
 def fade(first, k):
     """In-between of the standing pose and a loop's first pose, dipping a little on the way."""
     f = mix(pose(), first, k)
     f["sy"] *= 1 - 0.07*math.sin(math.pi*k)
     f["sx"] *= 1 + 0.04*math.sin(math.pi*k)
+    if gloomy(first):
+        f["eyes"], f["mouth"] = first["eyes"], first["mouth"]
     if first["prop"] and first["prop"][0] is console:
         f["prop"] = (*first["prop"], round(11*(1 - k)))
     return f
