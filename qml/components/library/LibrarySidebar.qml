@@ -26,6 +26,7 @@ Item {
     property bool floating: false
     property real openness: rail ? 0 : 1
     signal railToggled()
+    readonly property alias themeButton: themeButton   // light/dark is born here (Main → ThemeReveal)
     readonly property int contentInset: Theme.stage.railPad
     // The inside is laid out at its open width; the glass uncovers it, so nothing reflows.
     readonly property real inner: Theme.stage.drawer

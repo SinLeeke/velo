@@ -8,6 +8,8 @@ import ".."
 import "../glass"
 import "../nowplaying"
 import "../motion"
+import "barviz"
+import "barviz/barmodes.js" as BarModes
 
 // Escenario: the player is an island of liquid glass that floats over the page. Everything it does is
 // in sight at rest, in three groups: the song (cover, name, heart) at the left, the transport on its
@@ -83,7 +85,8 @@ Rectangle {
         glintAt: hover.point.position
         Behavior on glint { enabled: Theme.motion.scale > 0; NumberAnimation { duration: Theme.relief.lightOut; easing.type: Easing.OutCubic } }
     }
-    // The bar's reactives live here (barviz): the whole island, behind every control, cut to its shape.
+    // The bar's reactives live here (barviz): the whole island, behind every control, cut to its shape
+    // (BarReactive cuts itself).
     // Nothing else goes in. `footTop` is where the controls begin when a view is open above them.
     Item {
         id: reactive
@@ -91,11 +94,18 @@ Rectangle {
         anchors.fill: parent
         readonly property real footTop: height - bar.footHeight
         readonly property real radius: Theme.stage.islandRadius
-        layer.enabled: visible && children.length > 0
-        layer.effect: ShaderEffect {
-            property size itemSize: Qt.size(width, height)
-            property real radius: reactive.radius
-            fragmentShader: Qt.resolvedUrl("../glass/shaders/roundmask.frag.qsb")
+        BarReactive {
+            objectName: "playerBarViz"
+            anchors.fill: parent
+            mode: bar.vizMode
+            active: bar.visible && bar.vizAllowed && Backend.Visualizer.enabled
+            radius: reactive.radius
+            railX: rail.inset + seek.leftPadding
+            railWidth: seek.availableWidth
+            railY: reactive.footTop + Theme.stage.islandRail
+            progress: seek.visualPosition
+            inkLeft: track.x + track.width + Theme.space.xs
+            inkRight: actions.x - Theme.space.xs
         }
     }
     readonly property alias barReactive: reactive
@@ -111,21 +121,19 @@ Rectangle {
         readonly property real side: mid - transportButtons.width / 2 - Theme.stage.islandGroup   // what each side gets
     }
 
-    // ---- S9/N1: visualizer behind the controls (Settings.playerBarVisualizer: off/bars/wave).
+    // ---- S9/N1: visualizer behind the controls (Settings.playerBarVisualizer: barviz/barmodes.js).
     // R3: chosen from the bar's context menu (right click anywhere on the bar) or in Ajustes.
-    // T4 (user's request): a plain click on free space cycles it again (off → bars → wave → off),
+    // T4 (user's request): a plain click on free space goes to the next one (barmodes.js),
     // but only clear of every control by Theme.nowPlayingClicks.barMargin, so a click that just
     // misses a button (the reason R3 had removed it) does nothing. The free-space TapHandler sits
     // under the controls: a press a control takes never reaches it.
-    // The band only exists while it can be seen (Loader) and only repaints when
-    // Visualizer.bands changes (at the screen's rate, only while Visualizer.running;
-    // VisualizerBand glides between slower updates), so with the music paused or the window
-    // minimized nothing runs here. Modo rendimiento removes it unless
+    // It only repaints while music sounds; paused it settles and stays as a still, and with the
+    // window minimized nothing runs here. Modo rendimiento removes it unless
     // Ajustes › Modo rendimiento › «Mantener el visualizador» is on.
     readonly property string vizMode: Backend.Settings.playerBarVisualizer
     function setVisualizer(mode) { Backend.Settings.playerBarVisualizer = mode }
     function cycleVisualizer() {
-        setVisualizer(vizMode === "off" ? "bars" : vizMode === "bars" ? "wave" : "off")
+        setVisualizer(BarModes.next(vizMode))
     }
     // Contract S9/N1: Visualizer.setSurfaces(nowPlayingVisible, libraryBarVisible). The bar
     // reports its own visibility; Main binds `nowPlayingVisible` (through Library) to the real Now
@@ -142,7 +150,7 @@ Rectangle {
     }
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Barra de reproducción")
-    Accessible.description: vizAllowed ? qsTr("Haz clic en una zona libre de la barra para cambiar el visualizador: espectro, forma de onda o desactivado") : ""
+    Accessible.description: vizAllowed ? qsTr("Haz clic en una zona libre de la barra para cambiar el visualizador. Ahora: %1").arg(BarModes.label(vizMode)) : ""
     // T4: free space = not within barMargin of the song button, the transport buttons, the
     // progress slider or the action buttons (their rows include the gaps between buttons).
     function freeAt(x, y) {
@@ -194,33 +202,17 @@ Rectangle {
             neutralShadowColor: Theme.library.popoverShadow
         }
         SortMenu.SectionLabel { text: qsTr("Visualizador de la barra") }
-        SortMenu.Choice { objectName: "playerBarVizOff"; text: qsTr("Desactivado"); selected: bar.vizMode === "off"; onTriggered: bar.setVisualizer("off") }
-        SortMenu.Choice { objectName: "playerBarVizBars"; text: qsTr("Espectro"); selected: bar.vizMode === "bars"; onTriggered: bar.setVisualizer("bars") }
-        SortMenu.Choice { objectName: "playerBarVizWave"; text: qsTr("Forma de onda"); selected: bar.vizMode === "wave"; onTriggered: bar.setVisualizer("wave") }
-    }
-    Loader {
-        id: vizLoader
-        objectName: "playerBarViz"
-        // The spectrum rises from the seek rail, inside the transport's own gutter.
-        parent: seek
-        z: -2
-        x: seek.leftPadding + Theme.space.xxs
-        width: Math.max(0, seek.availableWidth - 2 * Theme.space.xxs)
-        height: Theme.space.md
-        y: (seek.height - Theme.stroke.progress) / 2 - height
-        active: bar.visible && bar.vizMode !== "off" && bar.vizAllowed && Backend.Visualizer.running
-        Accessible.ignored: true
-        sourceComponent: VisualizerBand {
-            shape: bar.vizMode === "wave" ? "wave" : "bars"
-            running: Theme.v7.live
-            bands: Theme.v7.bands
-            color: Theme.accent
-            barCount: Math.max(1, Math.floor(width / (barWidth + Theme.space.xs)))
-            crestAlpha: Theme.v7.spectrumCrest
-            baseAlpha: Theme.v7.spectrumBase
+        Repeater {
+            model: BarModes.modes
+            SortMenu.Choice {
+                required property string modelData
+                objectName: "playerBarViz" + BarModes.tag(modelData)
+                text: BarModes.label(modelData)
+                selected: BarModes.known(bar.vizMode) === modelData
+                onTriggered: bar.setVisualizer(modelData)
+            }
         }
     }
-
     // ---- C8: crossfade on song change (see the track button below).
     // Only with motion on and the window on screen; otherwise the change is instant.
     function formatTime(ms) {
@@ -1082,9 +1074,17 @@ Rectangle {
             }
         }
         SortMenu.SectionLabel { text: qsTr("Visualizador de la barra") }
-        MoreItem { objectName: "playerBarMoreVizOff"; radio: true; text: qsTr("Desactivado"); active: bar.vizMode === "off"; onTriggered: bar.setVisualizer("off") }
-        MoreItem { objectName: "playerBarMoreVizBars"; radio: true; text: qsTr("Espectro"); active: bar.vizMode === "bars"; onTriggered: bar.setVisualizer("bars") }
-        MoreItem { objectName: "playerBarMoreVizWave"; radio: true; text: qsTr("Forma de onda"); active: bar.vizMode === "wave"; onTriggered: bar.setVisualizer("wave") }
+        Repeater {
+            model: BarModes.modes
+            MoreItem {
+                required property string modelData
+                objectName: "playerBarMoreViz" + BarModes.tag(modelData)
+                radio: true
+                text: BarModes.label(modelData)
+                active: BarModes.known(bar.vizMode) === modelData
+                onTriggered: bar.setVisualizer(modelData)
+            }
+        }
     }
 
     // ---- the island grown: one view at a time over the foot. The cover leaves its small place and

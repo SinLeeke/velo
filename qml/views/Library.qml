@@ -714,12 +714,14 @@ Item {
         z: 50
         active: Backend.Settings.mascotEnabled === true
         source: "../components/mascot/Mascot.qml"
-        onLoaded: { item.floorY = Qt.binding(() => player.y); item.ceilingY = Qt.binding(() => root.titleInset) }
+        onLoaded: { item.floorY = Qt.binding(() => player.y); item.ceilingY = Qt.binding(() => root.titleInset)
+            // On Inicio she sits on the stage; anywhere else, on the island.
+            item.guestSpot = Qt.binding(() => pageLoader.item && pageLoader.item.stageGuest ? pageLoader.item.stageGuest : null) }
     }
     // E6: "Ver créditos" from the song menus of this view (Nav.showCredits).
     CreditsDialog { id: creditsDialog }
     readonly property alias creditsDialog: creditsDialog
-    readonly property alias themeButton: themeButton   // light/dark is born here (Main → ThemeReveal)
+    readonly property Item themeButton: librarySidebar.themeButton   // light/dark is born here (Main → ThemeReveal)
     Shortcut { sequence: "Alt+Left"; enabled: root.visible; onActivated: root.goBack() }
     Shortcut { sequence: "Alt+Right"; enabled: root.visible; onActivated: root.goForward() }
     Component.onCompleted: { noticeOn = noticeWanted; navigate("home", "", ""); Qt.callLater(() => { sideReady = true }) }
