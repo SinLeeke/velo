@@ -7,3 +7,8 @@ StageDj 1.0 StageDj.qml
 StageFan 1.0 StageFan.qml
 StageLyric 1.0 StageLyric.qml
 StageSet 1.0 StageSet.qml
+BillArtists 1.0 BillArtists.qml
+BillDisc 1.0 BillDisc.qml
+BillGlow 1.0 BillGlow.qml
+BillSongs 1.0 BillSongs.qml
+BillStand 1.0 BillStand.qml
