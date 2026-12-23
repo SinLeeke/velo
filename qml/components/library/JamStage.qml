@@ -128,12 +128,12 @@ Item {
             id: code
             anchors.fill: parent
             anchors.margins: Theme.px(20)
-            readonly property string rows: Backend.Jam.qr
-            onRowsChanged: requestPaint()
+            readonly property string cells: Backend.Jam.qr
+            onCellsChanged: requestPaint()
             onPaint: {
-                const ctx = getContext("2d"), lines = rows.split("\n"), n = lines.length
+                const ctx = getContext("2d"), lines = cells.split("\n"), n = lines.length
                 ctx.reset()
-                if (rows === "") return
+                if (cells === "") return
                 const cell = Math.floor(width / n * 4) / 4, off = (width - cell * n) / 2
                 ctx.fillStyle = Qt.rgba(0.05, 0.05, 0.08, 1)
                 for (let y = 0; y < n; ++y)
